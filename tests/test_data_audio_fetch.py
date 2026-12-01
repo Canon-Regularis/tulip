@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from conftest import block_imports
+from conftest import FakeBigosHub, block_imports, install_fake_bigos_hub
 from tulip.core.exceptions import ConfigurationError, DataError, MissingDependencyError
 from tulip.data import DATASETS
 from tulip.data.loaders.bigos import DEFAULT_HF_DATASET
@@ -107,20 +107,10 @@ CV_TRAIN_SHARD = "audio/pl/train/pl_train_0.tar"
 
 
 def _install_fake_hub(
-    monkeypatch: pytest.MonkeyPatch, records: list[dict[str, object]]
-) -> SimpleNamespace:
-    """Stub the ``datasets`` library so ``load_dataset`` streams ``records``."""
-    calls = SimpleNamespace(args=None)
-
-    def load_dataset(name, config=None, *, split, streaming, revision=None):
-        calls.args = (name, config, split, streaming)
-        calls.revision = revision
-        return iter(list(records))
-
-    module = ModuleType("datasets")
-    module.load_dataset = load_dataset
-    monkeypatch.setitem(sys.modules, "datasets", module)
-    return calls
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, records: list[dict[str, object]]
+) -> FakeBigosHub:
+    """Serve ``records`` as BIGOS transcript TSVs from a fake ``huggingface_hub``."""
+    return install_fake_bigos_hub(monkeypatch, tmp_path, records)
 
 
 def _install_fake_tarball(
@@ -129,13 +119,14 @@ def _install_fake_tarball(
     payload: dict[str, bytes] | None = None,
     *,
     unreachable: tuple[str, ...] = (),
-) -> SimpleNamespace:
-    """Stub ``huggingface_hub`` so BIGOS audio comes from a local tarball.
+) -> FakeBigosHub:
+    """Give the fake BIGOS repository its audio tarball.
 
     Mirrors the real release layout: a flat ``.tar.gz`` whose member names are
     exactly the ``audiopath_bigos`` values, which is how the loader matches
     clips to records. Every subset shares the one archive, except those named
-    in ``unreachable``, whose fetch fails as a dropped connection would.
+    in ``unreachable``, whose fetch fails as a dropped connection would. The
+    tarball fetch log starts afresh.
     """
     payload = BIGOS_TAR_PAYLOAD if payload is None else payload
     archive = tmp_path / "fake-bigos.tar.gz"
@@ -144,19 +135,11 @@ def _install_fake_tarball(
             member = tarfile.TarInfo(name)
             member.size = len(blob)
             tar.addfile(member, io.BytesIO(blob))
-
-    calls = SimpleNamespace(requested=[], archive=archive)
-
-    def hf_hub_download(repo_id, filename, *, repo_type=None, revision=None):
-        calls.requested.append((repo_id, filename, repo_type))
-        if any(filename.startswith(f"data/{subset}/") for subset in unreachable):
-            raise OSError(f"connection reset while fetching {filename}")
-        return str(archive)
-
-    module = ModuleType("huggingface_hub")
-    module.hf_hub_download = hf_hub_download
-    monkeypatch.setitem(sys.modules, "huggingface_hub", module)
-    return calls
+    fake = install_fake_bigos_hub(monkeypatch, tmp_path)
+    fake.tarball = archive
+    fake.unreachable = unreachable
+    fake.requested = []
+    return fake
 
 
 def _tar_bytes(payload: dict[str, bytes], folder: str) -> bytes:
@@ -232,7 +215,7 @@ class TestBigosAudioFetch:
     def test_audio_is_fetched_from_the_per_subset_release_tarball(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         tar = _install_fake_tarball(monkeypatch, tmp_path)
 
         DATASETS.create("bigos").download(tmp_path / "bigos", audio=True)
@@ -245,7 +228,7 @@ class TestBigosAudioFetch:
     def test_audio_download_writes_clips_and_round_trips(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path)
         root = tmp_path / "bigos"
 
@@ -266,7 +249,7 @@ class TestBigosAudioFetch:
     ) -> None:
         # A manifest row whose clip never materialised would fail validation
         # later with a missing-file error; the row must be dropped instead.
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path, {"clip0.wav": b"RIFF-clip0-fake"})
         root = tmp_path / "bigos"
 
@@ -278,7 +261,7 @@ class TestBigosAudioFetch:
         assert samples[0].audio_path.is_file()
 
     def test_text_mode_writes_no_audio_column_or_clips(
-        self, fake_bigos_hub: SimpleNamespace, tmp_path: Path
+        self, fake_bigos_hub: FakeBigosHub, tmp_path: Path
     ) -> None:
         root = tmp_path / "bigos"
         DATASETS.create("bigos").download(root)  # default: text only
@@ -289,7 +272,7 @@ class TestBigosAudioFetch:
     def test_audio_download_respects_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path)
         root = tmp_path / "bigos"
         DATASETS.create("bigos").download(root, audio=True, limit=1)
@@ -470,7 +453,7 @@ class TestAudioFetchFailureCleanup:
             dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
             dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
         ]
-        _install_fake_hub(monkeypatch, records)
+        _install_fake_hub(monkeypatch, tmp_path, records)
         calls = _install_fake_tarball(monkeypatch, tmp_path, unreachable=("sub-b",))
         root = tmp_path / "bigos"
         with pytest.raises(DataError, match="sub-b"):
@@ -489,7 +472,7 @@ class TestAudioFetchFailureCleanup:
         # surface as a DataError so download_datasets' per-corpus handler sees it.
         # (Cleanup after a corrupt archive that follows a good one is covered by
         # test_a_corrupt_shard_is_a_tulip_error_and_leaves_nothing.)
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         calls = _install_fake_tarball(monkeypatch, tmp_path)
         calls.archive.write_bytes(b"not a gzip stream")
         root = tmp_path / "bigos"
@@ -504,12 +487,13 @@ class TestAudioFetchFailureCleanup:
         # A re-fetch that rewrites clip0 and then fails must not delete it: the
         # manifest from the earlier, successful fetch still names that clip.
         root = tmp_path / "bigos"
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
         _install_fake_tarball(monkeypatch, tmp_path)
         DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
 
         _install_fake_hub(
             monkeypatch,
+            tmp_path,
             [
                 dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
                 dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
@@ -558,7 +542,7 @@ class TestDownloadDatasetsAudioCapability:
     ) -> None:
         from tulip.data import DownloadStatus, download_datasets
 
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path)
         reports = download_datasets(["bigos"], tmp_path, options={"audio": True})
         assert reports[0].status is DownloadStatus.DOWNLOADED
@@ -573,7 +557,7 @@ class TestCliDownloadAudio:
 
         from tulip.cli.app import app
 
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path)
         result = CliRunner().invoke(
             app, ["data", "download", "bigos", "--audio", "--root", str(tmp_path)]
@@ -593,11 +577,11 @@ class TestBigosSubsetAccumulation:
         first = [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")]
         second = [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")]
 
-        _install_fake_hub(monkeypatch, first)
+        _install_fake_hub(monkeypatch, tmp_path, first)
         _install_fake_tarball(monkeypatch, tmp_path, {"clip0.wav": b"RIFF-clip0-fake"})
         DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
 
-        _install_fake_hub(monkeypatch, second)
+        _install_fake_hub(monkeypatch, tmp_path, second)
         _install_fake_tarball(monkeypatch, tmp_path, {"clip1.wav": b"RIFF-clip1-fake"})
         DATASETS.create("bigos", subsets=["sub-b"]).download(root, audio=True)
 
@@ -610,11 +594,11 @@ class TestBigosSubsetAccumulation:
         # Without a subset filter the fetch is authoritative, so a re-run must
         # not accumulate stale rows forever.
         root = tmp_path / "bigos"
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
         _install_fake_tarball(monkeypatch, tmp_path, {"clip0.wav": b"RIFF-clip0-fake"})
         DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
 
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")])
         _install_fake_tarball(monkeypatch, tmp_path, {"clip1.wav": b"RIFF-clip1-fake"})
         DATASETS.create("bigos").download(root, audio=True)  # no subsets: replaces
 
@@ -631,7 +615,7 @@ class TestBigosFailedFetchKeepsTheEarlierManifest:
 
     @staticmethod
     def _fetch_sub_a(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, root: Path) -> None:
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
         _install_fake_tarball(monkeypatch, tmp_path)
         DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
 
@@ -641,7 +625,7 @@ class TestBigosFailedFetchKeepsTheEarlierManifest:
         root = tmp_path / "bigos"
         self._fetch_sub_a(monkeypatch, tmp_path, root)
 
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")])
         _install_fake_tarball(monkeypatch, tmp_path, {"unrelated.wav": b"RIFF"})
         with pytest.raises(DataError, match="extracted no clips"):
             DATASETS.create("bigos", subsets=["sub-b"]).download(root, audio=True)
@@ -670,6 +654,7 @@ class TestBigosFailedFetchKeepsTheEarlierManifest:
         monkeypatch.setattr(RealPath, "replace", replace)
         _install_fake_hub(
             monkeypatch,
+            tmp_path,
             [
                 dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
                 dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
@@ -687,11 +672,13 @@ class TestBigosFailedFetchKeepsTheEarlierManifest:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         root = tmp_path / "bigos"
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
         DATASETS.create("bigos", subsets=["sub-a"]).download(root)
         before = (root / "manifest.csv").read_bytes()
 
-        _install_fake_hub(monkeypatch, [])
+        # sub-c exists but withholds its transcriptions, as BIGOS test splits do.
+        withheld = dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-c", ref_orig="")
+        _install_fake_hub(monkeypatch, tmp_path, [withheld])
         with pytest.raises(DataError, match="no samples"):
             DATASETS.create("bigos", subsets=["sub-c"]).download(root)
 
@@ -744,7 +731,7 @@ class TestSubsetOption:
             dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
             dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
         ]
-        _install_fake_hub(monkeypatch, records)
+        _install_fake_hub(monkeypatch, tmp_path, records)
         calls = _install_fake_tarball(monkeypatch, tmp_path)
         loader = DATASETS.create("bigos", subsets=["sub-a", "sub-b"])
         loader.download(root, audio=True, subsets=["sub-a"])
@@ -768,7 +755,7 @@ class TestSubsetOption:
             dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
             dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
         ]
-        _install_fake_hub(monkeypatch, records)
+        _install_fake_hub(monkeypatch, tmp_path, records)
         calls = _install_fake_tarball(monkeypatch, tmp_path)
         result = CliRunner().invoke(
             app,
@@ -795,7 +782,7 @@ class TestSubsetOption:
     ) -> None:
         # Dropping the blank name would leave no scope, and an unscoped fetch
         # replaces the whole manifest: the opposite of what was asked.
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path)
         with pytest.raises(ConfigurationError, match="blank"):
             DATASETS.create("bigos").download(tmp_path / "bigos", audio=True, subsets=[" "])
@@ -817,7 +804,7 @@ class TestSubsetOption:
 
         from tulip.cli.app import app
 
-        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
         _install_fake_tarball(monkeypatch, tmp_path)
         result = CliRunner().invoke(
             app, ["data", "download", "BIGOS", "--subset", "sub-a", "--root", str(tmp_path)]
@@ -859,7 +846,7 @@ class TestBigosExistingManifestIsReadSafely:
         self._write_manifest(
             root, b"id,text,speaker_id,subset\r\nold-1,Stary.,spk-9,sub-z\r\n\r\nshort,row\r\n"
         )
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
         DATASETS.create("bigos", subsets=["sub-a"]).download(root)
         subsets = sorted(s.metadata.get("subset") for s in DATASETS.create("bigos").load(root))
         assert subsets == ["sub-a", "sub-z"]
@@ -870,7 +857,7 @@ class TestBigosExistingManifestIsReadSafely:
         root = tmp_path / "bigos"
         body = b"id,text,speaker_id,subset\r\nold-1,\xff\xfe,spk-9,sub-z\r\n"
         self._write_manifest(root, body)
-        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
         with pytest.raises(DataError, match="cannot read the existing"):
             DATASETS.create("bigos", subsets=["sub-a"]).download(root)
         assert (root / "manifest.csv").read_bytes() == body

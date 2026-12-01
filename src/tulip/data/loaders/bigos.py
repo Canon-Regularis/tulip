@@ -34,15 +34,25 @@ _TEXT_FIELDS = ("ref_orig", "ref", "transcription", "sentence", "text")
 #: cannot be reached through this loader's ``train`` default at all.
 DEFAULT_HF_DATASET = "amu-cai/pl-asr-bigos-v2"
 
-#: BIGOS is published as a loading script, and ``datasets`` 4.0 removed script
-#: support, so ``load_dataset`` cannot read the dataset branch on any modern
-#: install. The Hub's automatic parquet conversion of the same data is loadable,
-#: so that is what this loader streams.
-PARQUET_REVISION = "refs/convert/parquet"
-
-#: Per-subset audio lives in release tarballs; the parquet conversion drops the
-#: audio column, so clips are matched to records on this field.
+#: Per-subset audio lives in release tarballs beside the transcript TSVs, and
+#: clips are matched to transcript rows on this field.
 _AUDIO_NAME_FIELD = "audiopath_bigos"
+
+
+def _read_transcript(path: Path) -> Iterator[dict[str, str]]:
+    """Yield the rows of one BIGOS transcript TSV as dicts.
+
+    The release TSVs are tab separated and unquoted, so a quote mark in a
+    transcript is read as text.
+
+    Raises:
+        DataError: if the file is not UTF-8 tab-separated text.
+    """
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            yield from csv.DictReader(handle, delimiter="	", quoting=csv.QUOTE_NONE)
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise DataError(f"bigos: {path.name} is not a readable transcript TSV: {exc}") from exc
 
 
 def _as_subsets(value: str | Iterable[str] | None) -> frozenset[str] | None:
@@ -73,8 +83,8 @@ class BigosLoader(ManifestBackedLoader):
 
     * **Local manifest** (default): assemble ``data/raw/bigos/manifest.csv``
       like any other corpus (see ``docs/datasets.md``).
-    * **Hugging Face Hub** (``from_hub=True``): stream transcriptions
-      directly with the ``datasets`` library (extra ``hf``). Hub mode yields
+    * **Hugging Face Hub** (``from_hub=True``): read the transcriptions
+      straight from the Hub with ``huggingface_hub`` (extra ``hf``). Hub mode yields
       *text-only* samples; to also materialise the audio use
       ``tulip data download bigos --audio`` (see :meth:`download`), which
       writes the clips locally and records their paths so the speech models
@@ -89,11 +99,13 @@ class BigosLoader(ManifestBackedLoader):
             local manifest.
         hf_dataset: Hub dataset id for hub mode (default
             :data:`DEFAULT_HF_DATASET`).
-        hf_config: Optional Hub configuration (source-corpus subset) name.
-        revision: Hub revision to stream. Defaults to
-            :data:`PARQUET_REVISION` because the dataset branch is a loading
-            script, which ``datasets>=4`` refuses to execute.
-        split: Hub split to stream (default ``"train"``).
+        hf_config: A source-corpus subset name, as the loading script's
+            configurations call them (``"all"`` means every subset). Kept for
+            configs written against the loading script; ``subsets`` is the
+            general form and wins when both are given.
+        revision: Hub branch, tag or commit to read (default: the main branch).
+        split: Release split to read: ``"train"`` (default), ``"validation"``
+            or ``"test"`` (the test split withholds its transcriptions).
         subsets: Restrict to these source corpora (e.g. ``("pwr-viu-unk",)``).
             The records stream in subset order, so this is what makes a
             partial audio fetch representative rather than just the first
@@ -130,7 +142,7 @@ class BigosLoader(ManifestBackedLoader):
         from_hub: bool = False,
         hf_dataset: str = DEFAULT_HF_DATASET,
         hf_config: str | None = None,
-        revision: str | None = PARQUET_REVISION,
+        revision: str | None = None,
         split: str = "train",
         subsets: Sequence[str] | None = None,
         limit: int | None = None,
@@ -142,6 +154,8 @@ class BigosLoader(ManifestBackedLoader):
         self._revision = revision
         self._split = split
         self._subsets = _as_subsets(subsets)
+        if self._subsets is None and hf_config not in (None, "all"):
+            self._subsets = _as_subsets(hf_config)
         self._limit = limit
 
     def is_available(self, root: Path) -> bool:
@@ -316,11 +330,9 @@ class BigosLoader(ManifestBackedLoader):
     ) -> None:
         """Write the manifest and materialise its clips from the release tarballs.
 
-        The parquet conversion this loader streams carries transcriptions and
-        speaker ids but no audio, and the dataset branch that does carry audio is
-        unreadable on ``datasets>=4``. The per-subset ``.tar.gz`` releases are
-        plain files, so the clips come from those, matched to records on
-        :data:`_AUDIO_NAME_FIELD`.
+        The transcript TSVs carry no audio. Each subset's clips are in a
+        ``.tar.gz`` beside its transcripts, so the clips come from those,
+        matched to transcript rows on :data:`_AUDIO_NAME_FIELD`.
 
         Records are collected first so each tarball is opened once and scanned
         once, and only the wanted members are extracted: the full release is
@@ -388,7 +400,7 @@ class BigosLoader(ManifestBackedLoader):
             missing = [name for _, _, name in ordered if name not in extracted]
             if missing:
                 _logger.warning(
-                    "%d clip(s) named in the parquet were absent from the tarballs (e.g. %s)",
+                    "%d clip(s) named in the transcripts were absent from the tarballs (e.g. %s)",
                     len(missing),
                     missing[0],
                 )
@@ -396,7 +408,7 @@ class BigosLoader(ManifestBackedLoader):
             if not rows:
                 raise DataError(
                     f"bigos audio download extracted no clips: none of the {len(ordered)} "
-                    f"clip(s) the parquet names were in the tarballs (e.g. {missing[0]!r})"
+                    f"clip(s) the transcripts name were in the tarballs (e.g. {missing[0]!r})"
                 )
             count = self._write_manifest(
                 root / "manifest.csv",
@@ -428,15 +440,8 @@ class BigosLoader(ManifestBackedLoader):
         for subset, names in wanted.items():
             archive = f"data/{subset}/{self._split}.tar.gz"
             _logger.info("fetching %s (%d clip(s) wanted)", archive, len(names))
-            try:
-                local = hub.hf_hub_download(
-                    self._hf_dataset, archive, repo_type="dataset", revision=None
-                )
-            except Exception as exc:  # hub raises many library-specific types
-                raise DataError(f"bigos: could not fetch {archive!r}: {exc}") from exc
-            extracted |= extract_tar_clips(
-                Path(local), names.keys() - extracted, clips_dir, created
-            )
+            local = self._hub_file(hub, archive)
+            extracted |= extract_tar_clips(local, names.keys() - extracted, clips_dir, created)
             _logger.info("%s: %d clip(s) extracted so far", subset, len(extracted))
         return extracted
 
@@ -453,56 +458,90 @@ class BigosLoader(ManifestBackedLoader):
             yield sample
 
     def _stream_records(self, subsets: frozenset[str] | None) -> Iterator[dict[str, Any]]:
-        """Stream raw Hub records (lazy ``datasets`` import).
+        """Yield raw transcript records, one subset's TSV at a time.
 
-        Records come from the parquet conversion rather than the dataset branch
-        (see :data:`PARQUET_REVISION`). That conversion carries no ``audio``
-        column, so clips are fetched separately from the release tarballs; see
-        :meth:`_download_with_audio`.
+        BIGOS is published as a loading script, which ``datasets>=4`` refuses to
+        run, and the Hub makes no parquet conversion of a gated script dataset.
+        But each source corpus ships its transcripts as a plain
+        ``data/<subset>/<split>.tsv`` beside its audio tarball, which is all the
+        loading script reads too. Those are fetched with ``huggingface_hub``.
 
-        When ``subsets`` is given, records from other source corpora are
-        skipped here, which is what keeps an audio fetch to a few tractable
-        tarballs instead of the full 28 GB.
+        Subsets are read in name order. When ``subsets`` is given, only those
+        are fetched, which is what keeps an audio fetch to a few tractable
+        tarballs instead of the full 28 GB. Each record's ``dataset`` is set to
+        the subset folder it came from, since that is what names its tarball.
+
+        Raises:
+            DataError: if the repository cannot be read, a requested subset does
+                not exist, or a transcript is not readable TSV text.
+            MissingDependencyError: without the ``hf`` extra installed.
         """
-        datasets = optional_import(
-            "datasets", extra="hf", purpose="loading BIGOS from the Hugging Face Hub"
+        hub = optional_import(
+            "huggingface_hub", extra="hf", purpose="loading BIGOS from the Hugging Face Hub"
         )
-        _logger.info(
-            "streaming %s (config=%s, split=%s) from the Hugging Face Hub",
-            self._hf_dataset,
-            self._hf_config,
-            self._split,
-        )
+        for subset in self._hub_subsets(hub, subsets):
+            transcript = f"data/{subset}/{self._split}.tsv"
+            _logger.info("reading %s from %s", transcript, self._hf_dataset)
+            for record in _read_transcript(self._hub_file(hub, transcript)):
+                record["dataset"] = subset
+                yield record
+
+    def _hub_subsets(self, hub: ModuleType, subsets: frozenset[str] | None) -> list[str]:
+        """The subsets to read: those requested, checked against the repository."""
         try:
-            stream = datasets.load_dataset(
-                self._hf_dataset,
-                self._hf_config,
-                split=self._split,
-                streaming=True,
-                revision=self._revision,
+            files = hub.list_repo_files(
+                self._hf_dataset, repo_type="dataset", revision=self._revision
             )
-        except Exception as exc:  # datasets raises many library-specific types
-            message = f"bigos: could not load {self._hf_dataset!r} from the Hub: {exc}"
-            lowered = str(exc).lower()
-            if "script" in lowered and "no longer supported" in lowered:
-                message += (
-                    "; BIGOS is published as a loading script and datasets>=4 removed "
-                    "script support. Stream the Hub's parquet conversion instead by "
-                    f"passing revision={PARQUET_REVISION!r} (this loader's default)"
-                )
-            elif "gated" in lowered or "authenticat" in lowered or "401" in lowered:
-                message += (
-                    "; this dataset is gated on the Hugging Face Hub: "
-                    f"(1) sign in at https://huggingface.co/datasets/{self._hf_dataset} "
-                    "and accept the access conditions, (2) authenticate locally with "
-                    "`hf auth login` or by setting the HF_TOKEN environment variable, "
-                    "then (3) re-run `tulip data download bigos`"
-                )
-            raise DataError(message) from exc
-        for record in stream:
-            if subsets and str(record.get("dataset") or "") not in subsets:
-                continue
-            yield record
+        except Exception as exc:  # hub raises many library-specific types
+            raise self._hub_error(f"could not list the files of {self._hf_dataset!r}", exc) from exc
+        suffix = f"/{self._split}.tsv"
+        available = sorted(
+            {
+                name.split("/")[1]
+                for name in files
+                if name.startswith("data/") and name.endswith(suffix) and name.count("/") == 2
+            }
+        )
+        if not available:
+            raise DataError(
+                f"bigos: {self._hf_dataset!r} has no data/<subset>/{self._split}.tsv "
+                "transcripts; check the split, or whether the repository changed layout"
+            )
+        if not subsets:
+            return available
+        unknown = sorted(subsets - set(available))
+        if unknown:
+            raise DataError(
+                f"bigos: no such subset(s) for split {self._split!r}: {', '.join(unknown)}. "
+                f"Available: {', '.join(available)}"
+            )
+        return sorted(subsets)
+
+    def _hub_file(self, hub: ModuleType, filename: str) -> Path:
+        """Download one repository file into the Hub cache and return its path."""
+        try:
+            local = hub.hf_hub_download(
+                self._hf_dataset, filename, repo_type="dataset", revision=self._revision
+            )
+        except Exception as exc:  # hub raises many library-specific types
+            raise self._hub_error(f"could not fetch {filename!r}", exc) from exc
+        return Path(local)
+
+    def _hub_error(self, what: str, exc: Exception) -> DataError:
+        """A DataError for a failed Hub call, with the login steps when gated."""
+        message = f"bigos: {what}: {exc}"
+        lowered = str(exc).lower()
+        if any(
+            marker in lowered for marker in ("gated", "restricted", "authenticat", "401", "403")
+        ):
+            message += (
+                "; this dataset is gated on the Hugging Face Hub: "
+                f"(1) sign in at https://huggingface.co/datasets/{self._hf_dataset} "
+                "and accept the access conditions, (2) authenticate locally with "
+                "`hf auth login` or by setting the HF_TOKEN environment variable, "
+                "then (3) re-run `tulip data download bigos`"
+            )
+        return DataError(message)
 
     def _record_to_sample(self, record: dict[str, Any], index: int) -> Sample | None:
         """Convert one Hub record to a text-only Sample."""

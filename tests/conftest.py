@@ -23,27 +23,136 @@ BIGOS_HUB_RECORDS: list[dict[str, str]] = [
 ]
 
 
-@pytest.fixture
-def fake_bigos_hub(monkeypatch: pytest.MonkeyPatch):
-    """Install a stub ``datasets`` module streaming BIGOS_HUB_RECORDS.
+#: The columns of a real BIGOS v2 transcript TSV (``data/<subset>/<split>.tsv``).
+BIGOS_TSV_HEADER = [
+    "audioname",
+    "split",
+    "dataset",
+    "speaker_id",
+    "samplingrate_orig",
+    "sampling_rate",
+    "ref_orig",
+    "audiopath_bigos",
+    "spk_sex_source",
+    "spk_age_source",
+]
 
-    Guarantees hub-touching tests never reach the network, even on machines
-    where the real ``datasets`` library is installed.
+
+class FakeBigosHub:
+    """A stand-in for ``huggingface_hub`` serving a BIGOS-shaped repository.
+
+    Mirrors the real layout: each subset (the records' ``dataset`` value) has a
+    ``data/<subset>/train.tsv`` transcript, unquoted and tab separated, and a
+    ``data/<subset>/train.tar.gz`` of clips. Every subset's tarball is the one
+    ``tarball`` archive, except subsets in ``unreachable``, whose tarball fetch
+    fails as a dropped connection would. ``error`` makes every call fail.
+    ``requested`` logs tarball fetches and ``read`` logs transcript fetches.
+    """
+
+    def __init__(self, workdir: Path) -> None:
+        self.workdir = workdir
+        self.records: list[dict[str, object]] = []
+        self.tarball: Path | None = None
+        self.unreachable: tuple[str, ...] = ()
+        self.error: Exception | None = None
+        self.requested: list[tuple[str, str, str | None]] = []
+        self.read: list[str] = []
+        self.revisions: list[str | None] = []
+
+    @property
+    def archive(self) -> Path | None:
+        return self.tarball
+
+    def _subsets(self) -> list[str]:
+        return sorted({str(record.get("dataset") or "") for record in self.records})
+
+    def list_repo_files(self, repo_id, *, repo_type=None, revision=None, token=None):
+        if self.error is not None:
+            raise self.error
+        self.revisions.append(revision)
+        files = [".gitattributes", "README.md", "pl-asr-bigos-v2.py"]
+        for subset in self._subsets():
+            files += [f"data/{subset}/train.tsv", f"data/{subset}/train.tar.gz"]
+        return files
+
+    def hf_hub_download(self, repo_id, filename, *, repo_type=None, revision=None, **_):
+        if self.error is not None:
+            raise self.error
+        self.revisions.append(revision)
+        subset = filename.split("/")[1] if filename.count("/") == 2 else ""
+        if filename.endswith(".tsv"):
+            self.read.append(filename)
+            rows = [r for r in self.records if str(r.get("dataset") or "") == subset]
+            if not rows:
+                raise FileNotFoundError(f"404 Client Error: entry not found: {filename}")
+            lines = ["\t".join(BIGOS_TSV_HEADER)]
+            lines += [
+                "\t".join(str(row.get(column, "")) for column in BIGOS_TSV_HEADER) for row in rows
+            ]
+            local = self.workdir / "hub-cache" / filename
+            local.parent.mkdir(parents=True, exist_ok=True)
+            local.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return str(local)
+        self.requested.append((repo_id, filename, repo_type))
+        if subset in self.unreachable:
+            raise OSError(f"connection reset while fetching {filename}")
+        if self.tarball is None:
+            raise FileNotFoundError(f"404 Client Error: entry not found: {filename}")
+        return str(self.tarball)
+
+
+def install_fake_bigos_hub(
+    monkeypatch: pytest.MonkeyPatch, workdir: Path, records: list[dict[str, object]] | None = None
+) -> FakeBigosHub:
+    """Install (or reuse, within one test) the fake ``huggingface_hub`` for BIGOS.
+
+    Calling it again in the same test replaces the records but keeps the
+    tarball, so a test can stage several fetches against one repository.
     """
     import sys
-    from types import ModuleType, SimpleNamespace
 
-    calls = SimpleNamespace(load_dataset_args=None)
+    current = sys.modules.get("huggingface_hub")
+    fake = current if isinstance(current, FakeBigosHub) else FakeBigosHub(workdir)
+    if records is not None:
+        fake.records = [dict(record) for record in records]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake)
+    return fake
 
-    def load_dataset(name, config, *, split, streaming, revision=None):
-        calls.load_dataset_args = (name, config, split, streaming)
-        calls.revision = revision
-        return iter(BIGOS_HUB_RECORDS)
 
-    module = ModuleType("datasets")
-    module.load_dataset = load_dataset
-    monkeypatch.setitem(sys.modules, "datasets", module)
-    return calls
+@pytest.fixture(autouse=True)
+def _no_real_hugging_face_hub(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any test that reaches the real Hub fail loudly instead.
+
+    The corpus loaders fetch with ``huggingface_hub``, which is installed in a
+    full dev environment and may hold the developer's login. A test that
+    forgets to install a fake would otherwise download gated data for real
+    (and pass or fail depending on the machine). Tests that install a fake
+    replace the module in ``sys.modules`` and never reach these stubs.
+    """
+    try:
+        import huggingface_hub
+    except ImportError:
+        return
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise RuntimeError(
+            "tests must not reach the Hugging Face Hub; install a fake "
+            "(see install_fake_bigos_hub in tests/conftest.py)"
+        )
+
+    for name in ("hf_hub_download", "list_repo_files", "snapshot_download"):
+        if hasattr(huggingface_hub, name):
+            monkeypatch.setattr(huggingface_hub, name, refuse)
+
+
+@pytest.fixture
+def fake_bigos_hub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeBigosHub:
+    """Serve BIGOS_HUB_RECORDS from a fake ``huggingface_hub``.
+
+    Guarantees hub-touching tests never reach the network, even on machines
+    where the real ``huggingface_hub`` library is installed.
+    """
+    return install_fake_bigos_hub(monkeypatch, tmp_path, BIGOS_HUB_RECORDS)
 
 
 def block_imports(monkeypatch: pytest.MonkeyPatch, *blocked: str) -> None:

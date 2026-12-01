@@ -134,12 +134,14 @@ docs, and tests refer to them.
   a mixed run still fetches everyone's text.
 - `loaders/_hub_audio.py`: `extract_tar_clips`, the one place that copies clips
   out of a release archive on the Hub. Both `bigos` and `common_voice_pl` are
-  loading-script datasets that `datasets>=4` cannot run, so their `--audio`
-  paths read the transcripts first and then extract the named clips from the
-  release tarballs. The bytes are copied as they are, so fetching needs no audio
-  extra; only reading the clips back does.
-- `loaders/_stream.py`: `stream_records_to_manifest` and `removing_on_failure`,
-  which keep a failed fetch from leaving a partial manifest or orphan clips.
+  loading-script datasets that `datasets>=4` cannot run, so both read the
+  release's plain transcript TSVs with `huggingface_hub`, and their `--audio`
+  paths then extract the named clips from the release tarballs. The bytes are
+  copied as they are, so fetching needs no audio extra; only reading the clips
+  back does.
+- `loaders/_stream.py`: `stream_records_to_manifest`, `replace_manifest` and
+  `removing_on_failure`, which keep a failed fetch from leaving a partial
+  manifest or orphan clips, or destroying a good manifest from an earlier fetch.
 - `transcribe.py`: the ASR bridge. `transcribe_samples` runs each clip through
   an injectable Whisper engine (default lazily built from the `speech` extra),
   content-addressed cache included, and `write_transcribed_manifest` writes a

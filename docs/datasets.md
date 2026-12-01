@@ -175,21 +175,34 @@ on the Hub, accept the access conditions on the dataset page, and authenticate
 locally (`hf auth login`, or set `HF_TOKEN`) first.
 
 BIGOS is published as a loading script, which current `datasets` releases cannot
-run, so tulip reads the Hub's parquet conversion of it instead. That conversion
-has the transcriptions but no audio.
+run, and the Hub makes no parquet conversion of it. But the release is a set of
+plain files, one folder per source corpus (a "subset"), and tulip reads those
+directly: `data/<subset>/<split>.tsv` holds the transcriptions and
+`data/<subset>/<split>.tar.gz` the audio. The subsets are:
+
+```text
+fair-mls-20                 pjatk-clarin_studio-15   pwr-azon_spont-20
+google-fleurs-22            polyai-minds14-21        pwr-maleset-unk
+mailabs-corpus_librivox-19  pwr-azon_read-20         pwr-shortwords-unk
+mozilla-common_voice_15-23  pjatk-clarin_mobile-15   pwr-viu-unk
+```
+
+A mistyped `--subset` is reported with this list, read from the Hub.
 
 Add `--audio` to also materialise the clips. They come from the release
-tarballs, one per source corpus, and are recorded in the manifest's `audio_path`
-column. That is what gives the neural-audio models a first-party real corpus.
-The full release is about 28 GB, so pair `--audio` with `--limit`, and use
-`--subset` to fetch only the source corpora you want:
+tarballs and are recorded in the manifest's `audio_path` column. That is what
+gives the neural-audio models a first-party real corpus. The full release is
+about 28 GB, and `--limit` caps the rows but not the download: each subset's
+tarball comes down whole. So use `--subset` to fetch only the source corpora you
+want. `pwr-viu-unk` is one of the smallest (its train tarball is about 80 MB);
+`pjatk-clarin_studio-15` is one of the largest (about 4.2 GB):
 
 ```bash
 tulip data download bigos --audio --subset pwr-viu-unk --limit 500
 ```
 
-The records arrive one source corpus at a time, so without `--subset` a limited
-fetch takes everything from the first one. A fetch scoped with `--subset` keeps
+Subsets are read in name order, so without `--subset` a limited fetch takes
+everything from the first one. A fetch scoped with `--subset` keeps
 the manifest rows of every other subset, so you can build the corpus up a few
 subsets at a time (add `--force`, since the corpus is then already present).
 This only works between fetches of the same kind: a text-only manifest and an

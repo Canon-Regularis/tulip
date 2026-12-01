@@ -7,10 +7,15 @@ own subsystem suite already exercises is not repeated here.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
 
 from tulip.core.exceptions import ConfigurationError, DataError
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_label_encoded_classifier_is_a_real_sklearn_estimator() -> None:
@@ -491,42 +496,43 @@ def test_emit_report_does_not_parse_report_markdown_as_markup() -> None:
     assert "[0.48, 0.71]" in captured.get()
 
 
-def test_bigos_defaults_are_reachable_on_modern_datasets() -> None:
-    # The loader used to default to michaljunczyk/pl-asr-bigos with split="train".
-    # That dataset ships a `test` split only, so the default configuration could
-    # never load anything; and its dataset branch is a loading script, which
-    # datasets>=4 refuses to run. Both defaults must stay on the parquet
-    # conversion of the maintained v2 release.
-    from tulip.data.loaders.bigos import (
-        DEFAULT_HF_DATASET,
-        PARQUET_REVISION,
-        BigosLoader,
+def test_bigos_reads_the_real_release_files_not_a_parquet_conversion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The loader once streamed the Hub's parquet conversion of BIGOS, assuming
+    # one existed. For this gated loading-script dataset the Hub makes none, so
+    # a live fetch failed with "Revision 'refs/convert/parquet' doesn't exist".
+    # It must read the release's own per-subset TSVs from the main branch, and
+    # never need the datasets library.
+    from conftest import block_imports, install_fake_bigos_hub
+    from tulip.data.loaders.bigos import DEFAULT_HF_DATASET, BigosLoader
+
+    block_imports(monkeypatch, "datasets")
+    fake = install_fake_bigos_hub(
+        monkeypatch, tmp_path, [{"ref_orig": "Zdanie.", "speaker_id": "s", "dataset": "sub-a"}]
     )
-
-    loader = BigosLoader()
+    loader = BigosLoader(from_hub=True)
     assert DEFAULT_HF_DATASET == "amu-cai/pl-asr-bigos-v2"
-    assert PARQUET_REVISION == "refs/convert/parquet"
-    assert loader._hf_dataset == DEFAULT_HF_DATASET
-    assert loader._revision == PARQUET_REVISION
+    assert [s.text for s in loader.load(tmp_path)] == ["Zdanie."]
+    assert fake.read == ["data/sub-a/train.tsv"]
+    assert set(fake.revisions) == {None}
 
 
-def test_bigos_script_removal_is_reported_as_itself(monkeypatch: pytest.MonkeyPatch) -> None:
-    # datasets>=4 raises "Dataset scripts are no longer supported". That used to
-    # fall through to the gated-dataset remediation, sending the user off to
-    # re-accept access conditions they already held.
-    import types
-
+def test_an_unknown_bigos_subset_names_the_real_ones(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A mistyped --subset used to mean an empty fetch with no hint. It must
+    # name the subsets that do exist.
+    from conftest import install_fake_bigos_hub
     from tulip.data.loaders.bigos import BigosLoader
 
-    def _boom(*args: object, **kwargs: object) -> object:
-        raise RuntimeError("Dataset scripts are no longer supported, but found bigos.py")
-
-    fake = types.SimpleNamespace(load_dataset=_boom)
-    monkeypatch.setattr("tulip.data.loaders.bigos.optional_import", lambda *a, **k: fake)
-
+    install_fake_bigos_hub(
+        monkeypatch,
+        tmp_path,
+        [{"ref_orig": "Zdanie.", "speaker_id": "s", "dataset": "pwr-viu-unk"}],
+    )
     with pytest.raises(DataError) as excinfo:
-        list(BigosLoader()._stream_records(None))
+        BigosLoader().download(tmp_path / "bigos", subsets=["pwr-viu"])
     message = str(excinfo.value)
-    assert "script support" in message
-    assert "refs/convert/parquet" in message
-    assert "accept the access conditions" not in message
+    assert "no such subset(s) for split 'train': pwr-viu" in message
+    assert "Available: pwr-viu-unk" in message

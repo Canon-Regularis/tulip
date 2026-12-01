@@ -76,15 +76,10 @@ class TestDatasets:
     def test_download_failure_exits_nonzero_but_still_renders_table(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        import sys
-        from types import ModuleType
+        from conftest import BIGOS_HUB_RECORDS, install_fake_bigos_hub
 
-        def gated(*args, **kwargs):
-            raise RuntimeError("gated dataset on the Hub. You must be authenticated")
-
-        module = ModuleType("datasets")
-        module.load_dataset = gated
-        monkeypatch.setitem(sys.modules, "datasets", module)
+        fake = install_fake_bigos_hub(monkeypatch, tmp_path, BIGOS_HUB_RECORDS)
+        fake.error = RuntimeError("Access to dataset amu-cai/pl-asr-bigos-v2 is restricted")
 
         result = runner.invoke(app, ["data", "download", "bigos", "dgp", "--root", str(tmp_path)])
         assert result.exit_code == 1
