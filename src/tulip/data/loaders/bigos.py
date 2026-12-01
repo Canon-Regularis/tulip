@@ -11,15 +11,16 @@ from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Sample
 from tulip.data.loaders._base import ManifestBackedLoader
 from tulip.data.loaders._hub_audio import CLIPS_DIR
-from tulip.data.loaders._stream import stream_records_to_manifest
+from tulip.data.loaders._stream import removing_on_failure, stream_records_to_manifest
 from tulip.data.manifest import surrogate_speaker_id
 from tulip.data.registry import DATASETS
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
+    from types import ModuleType
 
 _logger = get_logger(__name__)
 
@@ -165,10 +166,6 @@ class BigosLoader(ManifestBackedLoader):
             self._download_with_audio(root, limit=limit)
             return
 
-        manifest_path = root / "manifest.csv"
-        header = ["id", "text", "speaker_id", "subset"]
-        retained = self._rows_to_retain(manifest_path, header)
-
         def build_row(record: dict[str, Any], index: int) -> tuple[list[Any], list[Path]] | None:
             sample = self._record_to_sample(record, index)
             if sample is None:
@@ -181,21 +178,61 @@ class BigosLoader(ManifestBackedLoader):
             ]
             return row, []
 
-        count = stream_records_to_manifest(
+        manifest_path = root / "manifest.csv"
+        count = self._write_manifest(
             manifest_path,
             self._stream_records(),
             build_row,
-            header=header,
+            header=["id", "text", "speaker_id", "subset"],
             limit=limit,
-            source="bigos",
             empty_error=(
                 "bigos download produced no samples; check the Hub dataset "
                 f"({self._hf_dataset!r}, config={self._hf_config!r}, split={self._split!r})"
             ),
+        )
+        _logger.info("bigos download complete: %d samples -> %s", count, manifest_path)
+
+    def _write_manifest(
+        self,
+        manifest_path: Path,
+        records: Iterable[Any],
+        build_row: Callable[[Any, int], tuple[Sequence[Any], Sequence[Path]] | None],
+        *,
+        header: list[str],
+        limit: int | None,
+        empty_error: str,
+    ) -> int:
+        """Write the manifest beside the current one, then swap it in.
+
+        The current manifest is only replaced once the new one is complete,
+        with the rows :meth:`_rows_to_retain` keeps already appended. So a fetch
+        that fails or yields nothing leaves it exactly as it was, including the
+        rows of subsets an earlier fetch assembled.
+
+        Returns:
+            The number of rows this fetch wrote, not counting retained rows.
+        """
+        retained = self._rows_to_retain(manifest_path, header)
+        partial = manifest_path.with_name(f"{manifest_path.name}.partial")
+        count = stream_records_to_manifest(
+            partial,
+            records,
+            build_row,
+            header=header,
+            limit=limit,
+            source="bigos",
+            empty_error=empty_error,
             progress_every=5000,
         )
-        self._append_retained(manifest_path, retained)
-        _logger.info("bigos download complete: %d samples -> %s", count, manifest_path)
+        with removing_on_failure([partial], source="bigos"):
+            if retained:
+                with partial.open("a", encoding="utf-8", newline="") as handle:
+                    csv.writer(handle).writerows(retained)
+                _logger.info(
+                    "kept %d existing row(s) from subsets outside this fetch", len(retained)
+                )
+            partial.replace(manifest_path)
+        return count
 
     def _rows_to_retain(self, manifest_path: Path, header: list[str]) -> list[list[str]]:
         """Existing manifest rows this fetch must not delete.
@@ -226,14 +263,6 @@ class BigosLoader(ManifestBackedLoader):
                 return []
             subset_at = header.index("subset")
             return [row for row in reader if row[subset_at] not in self._subsets]
-
-    def _append_retained(self, manifest_path: Path, retained: list[list[str]]) -> None:
-        """Re-attach the rows :meth:`_rows_to_retain` set aside."""
-        if not retained:
-            return
-        with manifest_path.open("a", encoding="utf-8", newline="") as handle:
-            csv.writer(handle).writerows(retained)
-        _logger.info("kept %d existing row(s) from subsets outside this fetch", len(retained))
 
     def _download_with_audio(self, root: Path, *, limit: int | None) -> None:
         """Write the manifest and materialise its clips from the release tarballs.
@@ -284,6 +313,68 @@ class BigosLoader(ManifestBackedLoader):
 
         clips_dir = root / CLIPS_DIR
         clips_dir.mkdir(parents=True, exist_ok=True)
+
+        def build_row(
+            item: tuple[Sample, str, str], _index: int
+        ) -> tuple[list[Any], list[Path]] | None:
+            sample, subset, clip_name = item
+            row: list[Any] = [
+                sample.id,
+                sample.text,
+                sample.speaker_id,
+                subset,
+                f"{CLIPS_DIR}/{clip_name}",
+            ]
+            # Clip cleanup is owned by the block below, which knows which clips
+            # are new to this run.
+            return row, []
+
+        # On any failure, from the first tarball to the manifest swap, only the
+        # clips new to this run are removed. One that was already there belongs
+        # to an earlier fetch, whose manifest still names it.
+        created: list[Path] = []
+        with removing_on_failure(created, source="bigos"):
+            extracted = self._extract_clips(hub, wanted, clips_dir, created)
+            missing = [name for _, _, name in ordered if name not in extracted]
+            if missing:
+                _logger.warning(
+                    "%d clip(s) named in the parquet were absent from the tarballs (e.g. %s)",
+                    len(missing),
+                    missing[0],
+                )
+            rows = [item for item in ordered if item[2] in extracted]
+            if not rows:
+                raise DataError(
+                    f"bigos audio download extracted no clips: none of the {len(ordered)} "
+                    f"clip(s) the parquet names were in the tarballs (e.g. {missing[0]!r})"
+                )
+            count = self._write_manifest(
+                root / "manifest.csv",
+                rows,
+                build_row,
+                header=["id", "text", "speaker_id", "subset", "audio_path"],
+                limit=None,
+                empty_error="bigos audio download extracted no clips",
+            )
+        _logger.info("bigos audio download complete: %d clip(s) -> %s", count, clips_dir)
+
+    def _extract_clips(
+        self,
+        hub: ModuleType,
+        wanted: dict[str, dict[str, Sample]],
+        clips_dir: Path,
+        created: list[Path],
+    ) -> set[str]:
+        """Fetch each subset's tarball and extract the wanted clips from it.
+
+        Every file this writes that did not exist before is appended to
+        ``created`` before it is written, so the caller can remove it if the run
+        fails. A clip that already exists is replaced in one step, so an
+        interrupted run never leaves it cut short.
+
+        Returns:
+            The names of the clips extracted.
+        """
         extracted: set[str] = set()
         for subset, names in wanted.items():
             archive = f"data/{subset}/{self._split}.tar.gz"
@@ -304,48 +395,16 @@ class BigosLoader(ManifestBackedLoader):
                     source = tar.extractfile(member)
                     if source is None:
                         continue
-                    (clips_dir / base).write_bytes(source.read())
+                    target = clips_dir / base
+                    staged = clips_dir / f"{base}.partial"
+                    created.append(staged)
+                    if not target.exists():
+                        created.append(target)
+                    staged.write_bytes(source.read())
+                    staged.replace(target)
                     extracted.add(base)
-            _logger.info("%s: %d/%d clip(s) extracted", subset, len(extracted), len(ordered))
-
-        missing = [name for _, _, name in ordered if name not in extracted]
-        if missing:
-            _logger.warning(
-                "%d clip(s) named in the parquet were absent from the tarballs (e.g. %s)",
-                len(missing),
-                missing[0],
-            )
-
-        manifest_path = root / "manifest.csv"
-        audio_header = ["id", "text", "speaker_id", "subset", "audio_path"]
-        retained = self._rows_to_retain(manifest_path, audio_header)
-        rows = [item for item in ordered if item[2] in extracted]
-
-        def build_row(
-            item: tuple[Sample, str, str], _index: int
-        ) -> tuple[list[Any], list[Path]] | None:
-            sample, subset, clip_name = item
-            row: list[Any] = [
-                sample.id,
-                sample.text,
-                sample.speaker_id,
-                subset,
-                f"{CLIPS_DIR}/{clip_name}",
-            ]
-            return row, [clips_dir / clip_name]
-
-        count = stream_records_to_manifest(
-            manifest_path,
-            iter(rows),
-            build_row,
-            header=audio_header,
-            limit=None,
-            source="bigos",
-            empty_error="bigos audio download extracted no clips",
-            progress_every=5000,
-        )
-        self._append_retained(manifest_path, retained)
-        _logger.info("bigos audio download complete: %d clip(s) -> %s", count, clips_dir)
+            _logger.info("%s: %d clip(s) extracted so far", subset, len(extracted))
+        return extracted
 
     def _load_from_hub(self, limit: int | None = None) -> Iterator[Sample]:
         """Stream text-only samples from the Hub."""

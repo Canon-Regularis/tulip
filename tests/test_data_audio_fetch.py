@@ -125,12 +125,15 @@ def _install_fake_tarball(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     payload: dict[str, bytes] | None = None,
+    *,
+    unreachable: tuple[str, ...] = (),
 ) -> SimpleNamespace:
     """Stub ``huggingface_hub`` so BIGOS audio comes from a local tarball.
 
     Mirrors the real release layout: a flat ``.tar.gz`` whose member names are
     exactly the ``audiopath_bigos`` values, which is how the loader matches
-    clips to records.
+    clips to records. Every subset shares the one archive, except those named
+    in ``unreachable``, whose fetch fails as a dropped connection would.
     """
     import tarfile
 
@@ -142,10 +145,12 @@ def _install_fake_tarball(
             member.size = len(blob)
             tar.addfile(member, io.BytesIO(blob))
 
-    calls = SimpleNamespace(requested=[])
+    calls = SimpleNamespace(requested=[], archive=archive)
 
     def hf_hub_download(repo_id, filename, *, repo_type=None, revision=None):
         calls.requested.append((repo_id, filename, repo_type))
+        if any(filename.startswith(f"data/{subset}/") for subset in unreachable):
+            raise OSError(f"connection reset while fetching {filename}")
         return str(archive)
 
     module = ModuleType("huggingface_hub")
@@ -364,27 +369,65 @@ class TestAudioFetchFailureCleanup:
         assert not (root / "validated.tsv").exists()
         assert list((root / "clips").glob("*")) == []  # the one good clip was cleaned up
 
-    def test_bigos_midstream_error_removes_manifest_and_clips(
+    def test_bigos_failed_tarball_removes_the_clips_this_run_extracted(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Same guarantee for bigos: a payloadless audio record after a good one
-        # leaves neither a partial manifest nor an orphan clip behind.
+        # Same guarantee for bigos: sub-a's tarball yields a clip, then sub-b's
+        # fetch fails. Neither a manifest nor that orphan clip may remain.
         records = [
-            dict(BIGOS_AUDIO_RECORDS[0]),
-            {
-                "ref_orig": "Trzecie audio.",
-                "speaker_id": "spk-9",
-                "dataset": "sub-a",
-                "audioname": "bad.wav",
-                "audio": {"path": "bad.wav"},  # no bytes and no array
-            },
+            dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
+            dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
         ]
         _install_fake_hub(monkeypatch, records)
+        calls = _install_fake_tarball(monkeypatch, tmp_path, unreachable=("sub-b",))
         root = tmp_path / "bigos"
-        with pytest.raises(DataError):
+        with pytest.raises(DataError, match="sub-b"):
+            DATASETS.create("bigos").download(root, audio=True)
+        assert [filename for _, filename, _ in calls.requested] == [
+            "data/sub-a/train.tar.gz",
+            "data/sub-b/train.tar.gz",
+        ]
+        assert not (root / "manifest.csv").exists()
+        assert list((root / "clips").glob("*")) == []
+
+    def test_bigos_corrupt_tarball_is_a_tulip_error_and_leaves_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # A truncated download is a library error from tarfile, which must
+        # surface as a DataError so download_datasets' per-corpus handler sees it.
+        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        calls = _install_fake_tarball(monkeypatch, tmp_path)
+        calls.archive.write_bytes(b"not a gzip stream")
+        root = tmp_path / "bigos"
+        with pytest.raises(DataError, match="mid-stream"):
             DATASETS.create("bigos").download(root, audio=True)
         assert not (root / "manifest.csv").exists()
         assert list((root / "clips").glob("*")) == []
+
+    def test_bigos_failed_refetch_keeps_an_earlier_fetchs_clips(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # A re-fetch that rewrites clip0 and then fails must not delete it: the
+        # manifest from the earlier, successful fetch still names that clip.
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
+
+        _install_fake_hub(
+            monkeypatch,
+            [
+                dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
+                dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
+            ],
+        )
+        _install_fake_tarball(monkeypatch, tmp_path, unreachable=("sub-b",))
+        with pytest.raises(DataError):
+            DATASETS.create("bigos", subsets=["sub-a", "sub-b"]).download(root, audio=True)
+
+        assert sorted(p.name for p in (root / "clips").glob("*")) == ["clip0.wav"]
+        texts = [s.text for s in DATASETS.create("bigos").load(root)]
+        assert texts == ["Pierwsze audio."]
 
 
 class TestDownloadDatasetsAudioCapability:
@@ -483,3 +526,100 @@ class TestBigosSubsetAccumulation:
 
         subsets = sorted(s.metadata.get("subset") for s in DATASETS.create("bigos").load(root))
         assert subsets == ["sub-b"]
+
+
+class TestBigosFailedFetchKeepsTheEarlierManifest:
+    """A failed subset-scoped fetch must leave an earlier, good manifest alone.
+
+    The manifest holds every subset fetched so far, so losing it on one bad run
+    would throw away all the earlier runs' work.
+    """
+
+    @staticmethod
+    def _fetch_sub_a(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, root: Path) -> None:
+        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
+
+    def test_a_fetch_whose_clips_are_all_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        self._fetch_sub_a(monkeypatch, tmp_path, root)
+
+        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")])
+        _install_fake_tarball(monkeypatch, tmp_path, {"unrelated.wav": b"RIFF"})
+        with pytest.raises(DataError, match="extracted no clips"):
+            DATASETS.create("bigos", subsets=["sub-b"]).download(root, audio=True)
+
+        assert [s.text for s in DATASETS.create("bigos").load(root)] == ["Pierwsze audio."]
+        assert sorted(p.name for p in (root / "clips").glob("*")) == ["clip0.wav"]
+
+    def test_a_failure_while_the_manifest_is_written(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The new manifest is complete but cannot be swapped in. The earlier one
+        # stays, the clip this run added goes, and the clip it re-wrote stays.
+        from pathlib import Path as RealPath
+
+        root = tmp_path / "bigos"
+        self._fetch_sub_a(monkeypatch, tmp_path, root)
+        before = (root / "manifest.csv").read_bytes()
+
+        real_replace = RealPath.replace
+
+        def replace(self: RealPath, target: RealPath) -> RealPath:
+            if RealPath(target).name == "manifest.csv":
+                raise PermissionError("manifest.csv is open in another program")
+            return real_replace(self, target)
+
+        monkeypatch.setattr(RealPath, "replace", replace)
+        _install_fake_hub(
+            monkeypatch,
+            [
+                dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
+                dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
+            ],
+        )
+        _install_fake_tarball(monkeypatch, tmp_path)
+        with pytest.raises(DataError, match="another program"):
+            DATASETS.create("bigos", subsets=["sub-a", "sub-b"]).download(root, audio=True)
+
+        assert (root / "manifest.csv").read_bytes() == before
+        assert sorted(p.name for p in root.iterdir()) == ["clips", "manifest.csv"]
+        assert sorted(p.name for p in (root / "clips").glob("*")) == ["clip0.wav"]
+
+    def test_a_text_fetch_that_yields_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        DATASETS.create("bigos", subsets=["sub-a"]).download(root)
+        before = (root / "manifest.csv").read_bytes()
+
+        _install_fake_hub(monkeypatch, [])
+        with pytest.raises(DataError, match="no samples"):
+            DATASETS.create("bigos", subsets=["sub-c"]).download(root)
+
+        assert (root / "manifest.csv").read_bytes() == before
+        assert sorted(p.name for p in root.iterdir()) == ["manifest.csv"]
+
+
+class TestRemovingOnFailure:
+    def test_a_file_that_cannot_be_removed_does_not_stop_the_rest(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._stream import removing_on_failure
+
+        stuck = tmp_path / "stuck"  # a non-empty directory: unlink raises OSError
+        stuck.mkdir()
+        (stuck / "inner").write_bytes(b"x")
+        loose = tmp_path / "loose.wav"
+        loose.write_bytes(b"RIFF")
+
+        with (
+            pytest.raises(DataError, match="mid-stream: boom"),
+            removing_on_failure([stuck, loose], source="test"),
+        ):
+            raise ValueError("boom")
+
+        assert stuck.is_dir()
+        assert not loose.exists()

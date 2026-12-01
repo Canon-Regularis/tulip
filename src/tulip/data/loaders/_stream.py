@@ -12,19 +12,54 @@ only its header and its per-record row builder.
 from __future__ import annotations
 
 import csv
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from tulip.core.exceptions import DataError, TulipError
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
     from typing import Any
 
-__all__ = ["stream_records_to_manifest"]
+__all__ = ["removing_on_failure", "stream_records_to_manifest"]
 
 _logger = get_logger(__name__)
+
+
+@contextmanager
+def removing_on_failure(paths: list[Path], *, source: str) -> Iterator[None]:
+    """Remove every file in ``paths`` if the block fails, then re-raise.
+
+    The caller appends each file to ``paths`` before writing it, so a file cut
+    off halfway is removed too. Paths are read when the block fails, not when it
+    starts. A control-flow exception (``KeyboardInterrupt`` / ``SystemExit``) or
+    a :class:`~tulip.core.exceptions.TulipError` propagates unchanged; anything
+    else becomes a mid-stream :class:`~tulip.core.exceptions.DataError`.
+
+    Args:
+        paths: Files this run created, appended to as the block runs.
+        source: Loader name used in the error message.
+
+    Raises:
+        DataError: when the block fails with a library-specific error.
+    """
+    try:
+        yield
+    except BaseException as exc:
+        for path in paths:
+            # One file that cannot be removed (held open by a virus scanner, say)
+            # must not stop the rest from going, nor hide the error that matters.
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                _logger.warning(
+                    "could not remove %s after a failed download: %s", path, cleanup_error
+                )
+        if isinstance(exc, (KeyboardInterrupt, SystemExit, TulipError)):
+            raise
+        raise DataError(f"{source} download failed mid-stream: {exc}") from exc
 
 
 def stream_records_to_manifest(
@@ -69,32 +104,28 @@ def stream_records_to_manifest(
         DataError: on a mid-stream failure, or when nothing usable is produced.
     """
     count = 0
-    written_clips: list[Path] = []
-    try:
-        with output_path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle, delimiter=delimiter)
-            writer.writerow(list(header))
-            for index, record in enumerate(records):
-                if limit is not None and count >= limit:
-                    break
-                built = row_builder(record, index)
-                if built is None:
-                    continue
-                row, clips = built
-                written_clips.extend(clips)
-                writer.writerow(list(row))
-                count += 1
-                if progress_every is not None and count % progress_every == 0:
-                    _logger.info("%s download: %d samples written", source, count)
-    except BaseException as exc:
-        # Never leave a partial manifest (it would masquerade as a present corpus)
-        # nor clips this run wrote (they would leak on retry).
-        output_path.unlink(missing_ok=True)
-        for clip_path in written_clips:
-            clip_path.unlink(missing_ok=True)
-        if isinstance(exc, (KeyboardInterrupt, SystemExit, TulipError)):
-            raise
-        raise DataError(f"{source} download failed mid-stream: {exc}") from exc
+    # The manifest leads the list: a partial one would masquerade as a present
+    # corpus, and clips this run wrote would leak on retry. The file is closed
+    # before the cleanup runs, so the unlink also works on Windows.
+    written: list[Path] = [output_path]
+    with (
+        removing_on_failure(written, source=source),
+        output_path.open("w", encoding="utf-8", newline="") as handle,
+    ):
+        writer = csv.writer(handle, delimiter=delimiter)
+        writer.writerow(list(header))
+        for index, record in enumerate(records):
+            if limit is not None and count >= limit:
+                break
+            built = row_builder(record, index)
+            if built is None:
+                continue
+            row, clips = built
+            written.extend(clips)
+            writer.writerow(list(row))
+            count += 1
+            if progress_every is not None and count % progress_every == 0:
+                _logger.info("%s download: %d samples written", source, count)
     if count == 0:
         output_path.unlink(missing_ok=True)
         raise DataError(empty_error)
