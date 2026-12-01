@@ -129,14 +129,17 @@ docs, and tests refer to them.
   loader is `auto_downloadable` (loaders override `DatasetLoader.download`).
   It returns `MANUAL` reports carrying each remaining corpus's
   `acquisition` steps. Surfaced as `tulip data download`. The batch-wide
-  `--audio` flag reaches every loader but is dropped for those that do not
-  advertise `supports_audio_fetch`, so a mixed run still fetches everyone's
-  text.
-- `loaders/_hub_audio.py`: `write_hub_clip`, the one place that materialises a
-  Hugging Face `datasets` Audio value (raw bytes or a decoded array) to a local
-  WAV. Shared by the `bigos` and `common_voice_pl` `--audio` fetch paths, so the
-  neural-audio models have a first-party real corpus. Uses stdlib `wave`, so
-  fetching needs no audio extra; only reading the clips back does.
+  `--audio` and `--subset` flags reach every loader but are dropped for those
+  that do not advertise `supports_audio_fetch` or `supports_subset_filter`, so
+  a mixed run still fetches everyone's text.
+- `loaders/_hub_audio.py`: `extract_tar_clips`, the one place that copies clips
+  out of a release archive on the Hub. Both `bigos` and `common_voice_pl` are
+  loading-script datasets that `datasets>=4` cannot run, so their `--audio`
+  paths read the transcripts first and then extract the named clips from the
+  release tarballs. The bytes are copied as they are, so fetching needs no audio
+  extra; only reading the clips back does.
+- `loaders/_stream.py`: `stream_records_to_manifest` and `removing_on_failure`,
+  which keep a failed fetch from leaving a partial manifest or orphan clips.
 - `transcribe.py`: the ASR bridge. `transcribe_samples` runs each clip through
   an injectable Whisper engine (default lazily built from the `speech` extra),
   content-addressed cache included, and `write_transcribed_manifest` writes a

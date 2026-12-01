@@ -20,18 +20,20 @@ download does not stop the others. Most dialect corpora have no bulk download, s
 the usual path is: get the material, assemble a manifest (one row per sample),
 and let the loaders read it. `tulip data list` shows what tulip can find locally.
 
-Two flags shape a fetch. `--limit N` caps how much each loader pulls, which is
+Three flags shape a fetch. `--limit N` caps how much each loader pulls, which is
 what makes a smoke run tractable. `--audio` additionally materialises audio clips
-for the loaders that can stream them (`bigos` and `common_voice_pl`); it is a
+for the loaders that can fetch them (`bigos` and `common_voice_pl`); it is a
 no-op for the rest, so `--all --audio` still fetches everyone's text. The full
-audio corpora run to tens of GB, so always pair `--audio` with `--limit`:
+audio corpora run to tens of GB, so always pair `--audio` with `--limit`.
+`--subset NAME` limits a BIGOS fetch to one of its source corpora, and can be
+repeated:
 
 ```bash
-tulip data download bigos --audio --limit 500
+tulip data download bigos --audio --subset pwr-viu-unk --limit 500
 ```
 
 Because a corpus already present on disk is skipped, add `--force` to re-fetch a
-text-only corpus with its audio.
+text-only corpus with its audio, or to add another BIGOS subset.
 
 ## The manifest format
 
@@ -132,15 +134,21 @@ data/raw/common_voice_pl/
 speaker and accent metadata, CC0) from a community mirror. By default it does not
 fetch the audio clips, which run to tens of GB.
 
-Add `--audio` to stream the clips from the mirror with the `datasets` library
-(the `hf` extra). It writes each clip under `clips/` and a matching release TSV,
-so the standard loader then reads text and audio together with no extra setup.
-Pair it with `--limit` to fetch a tractable slice, and `--force` if a text-only
-`validated.tsv` is already present:
+Add `--audio` to also fetch the clips (needs the `hf` extra). The mirror is a
+loading-script dataset, which current `datasets` releases cannot run, so tulip
+fetches its plain release files instead: one split's TSV and that split's audio
+shard. It extracts the clips the TSV rows name into `clips/` and writes those
+rows, with all their columns, as the release TSV. The standard loader then reads
+text and audio together with no extra setup. `--limit` caps the rows, but the
+shard always downloads whole: about 0.7 GB for the Polish train split. Add
+`--force` if a text-only `validated.tsv` is already present:
 
 ```bash
 tulip data download common_voice_pl --audio --limit 500 --force
 ```
+
+For a quick check from Python, the dev split's shard is smaller (about 0.3 GB):
+`DATASETS.create("common_voice_pl").download(root, audio=True, split="dev", limit=50)`.
 
 Alternatively, download the official release from Mozilla and drop `clips/` next
 to the TSV.
@@ -159,21 +167,36 @@ datasets:
 
 ## Tier 4: ASR aggregations
 
-### bigos (<https://huggingface.co/datasets/michaljunczyk/pl-asr-bigos>)
+### bigos (<https://huggingface.co/datasets/amu-cai/pl-asr-bigos-v2>)
 
 Aggregated Polish ASR corpora. `tulip data download bigos` fetches the
 transcriptions into `data/raw/bigos/manifest.csv`. The dataset is gated: sign in
 on the Hub, accept the access conditions on the dataset page, and authenticate
 locally (`hf auth login`, or set `HF_TOKEN`) first.
 
-Add `--audio` to also materialise the clips: each streamed record's audio is
-written under `clips/` and recorded in the manifest's `audio_path` column, which
-is what gives the neural-audio models a first-party real corpus. Pair it with
-`--limit`, the full corpus is tens of GB:
+BIGOS is published as a loading script, which current `datasets` releases cannot
+run, so tulip reads the Hub's parquet conversion of it instead. That conversion
+has the transcriptions but no audio.
+
+Add `--audio` to also materialise the clips. They come from the release
+tarballs, one per source corpus, and are recorded in the manifest's `audio_path`
+column. That is what gives the neural-audio models a first-party real corpus.
+The full release is about 28 GB, so pair `--audio` with `--limit`, and use
+`--subset` to fetch only the source corpora you want:
 
 ```bash
-tulip data download bigos --audio --limit 500
+tulip data download bigos --audio --subset pwr-viu-unk --limit 500
 ```
+
+The records arrive one source corpus at a time, so without `--subset` a limited
+fetch takes everything from the first one. A fetch scoped with `--subset` keeps
+the manifest rows of every other subset, so you can build the corpus up a few
+subsets at a time (add `--force`, since the corpus is then already present).
+This only works between fetches of the same kind: a text-only manifest and an
+audio one have different columns and are never merged, so an audio fetch
+replaces a text-only manifest (tulip logs a warning when it does). A fetch
+without `--subset` replaces the whole manifest. A fetch that fails leaves the
+manifest and clips from earlier fetches as they were.
 
 You can also assemble `data/raw/bigos/manifest.csv` yourself, or stream
 transcriptions in configs with the `hf` extra:
