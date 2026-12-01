@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import math
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -12,6 +14,7 @@ from tulip.core.types import DatasetInfo, DialectLabels, Sample
 from tulip.data.catalog import get_dataset_info
 from tulip.data.download import fetch_file
 from tulip.data.loaders._hub_audio import CLIPS_DIR, extract_tar_clips
+from tulip.data.loaders._spread import spread_across_speakers
 from tulip.data.loaders._stream import removing_on_failure, replace_manifest
 from tulip.data.registry import DATASETS
 from tulip.labels.taxonomy import DialectFamily
@@ -110,7 +113,8 @@ class CommonVoiceLoader(DatasetLoader):
 
         Args:
             root: Corpus directory (``data/raw/common_voice_pl``).
-            **options: ``limit`` caps the number of rows/clips; ``locale``
+            **options: ``limit`` caps the number of rows/clips, picked across
+                speakers so a small fetch still has many; ``locale``
                 (default ``"pl"``) and ``repo`` (mirror id) apply to both
                 modes; ``url`` overrides the TSV source (text mode only);
                 ``audio`` fetches the clips and ``split`` (default ``"train"``)
@@ -172,10 +176,11 @@ class CommonVoiceLoader(DatasetLoader):
             "huggingface_hub", extra="hf", purpose="fetching Common Voice audio from the Hub"
         )
         transcript = f"transcript/{locale}/{split}.tsv"
-        header, rows = _rows_with_a_speaker(_fetch(hub, repo, transcript), limit)
+        header, rows = _rows_with_a_speaker(_fetch(hub, repo, transcript))
         if not rows:
             raise DataError(f"common_voice_pl: {transcript} in {repo!r} has no rows with a speaker")
         shards = _audio_shards(hub, repo, locale, split)
+        rows = _pick_rows(rows, limit, len(shards))
 
         clips_dir = root / CLIPS_DIR
         clips_dir.mkdir(parents=True, exist_ok=True)
@@ -216,21 +221,33 @@ class CommonVoiceLoader(DatasetLoader):
         _logger.info("common_voice_pl audio download complete: %d clips -> %s", count, clips_dir)
 
     def _validate_and_truncate(self, destination: Path, limit: int | None) -> None:
-        """Fail loudly on non-CV content; apply the optional row cap."""
-        with destination.open("r", encoding="utf-8-sig", newline="") as handle:
-            header = handle.readline()
-            columns = header.rstrip("\r\n").split("\t")
-            missing = [column for column in _REQUIRED_COLUMNS if column not in columns]
-            if missing:
-                raise DataError(
-                    f"downloaded file is not a Common Voice release TSV "
-                    f"(missing column(s): {', '.join(missing)}); the mirror may have "
-                    "changed layout; pass url=... to point at a good source"
-                )
-            if limit is None:
-                return
-            kept = [header, *(line for line, _ in zip(handle, range(limit), strict=False))]
-        destination.write_text("".join(kept), encoding="utf-8", newline="")
+        """Fail loudly on non-CV content; apply the optional row cap.
+
+        The cap keeps up to ``limit`` lines with a speaker, picked across
+        speakers (see :func:`~tulip.data.loaders._spread.spread_across_speakers`),
+        and writes them back byte for byte in their original order.
+        """
+        try:
+            with destination.open("r", encoding="utf-8-sig", newline="") as handle:
+                header = handle.readline()
+                columns = header.rstrip("\r\n").split("\t")
+                missing = [column for column in _REQUIRED_COLUMNS if column not in columns]
+                if missing:
+                    raise DataError(
+                        f"downloaded file is not a Common Voice release TSV "
+                        f"(missing column(s): {', '.join(missing)}); the mirror may have "
+                        "changed layout; pass url=... to point at a good source"
+                    )
+                if limit is None:
+                    return
+                speaker_at = columns.index("client_id")
+                lines = [line for line in handle if _field(line, speaker_at)]
+        except UnicodeDecodeError as exc:
+            raise DataError(
+                f"downloaded file is not a UTF-8 Common Voice release TSV: {exc}"
+            ) from exc
+        picked = spread_across_speakers(lines, limit, lambda line: _field(line, speaker_at))
+        destination.write_text("".join([header, *picked]), encoding="utf-8", newline="")
 
     @property
     def info(self) -> DatasetInfo:
@@ -323,13 +340,20 @@ def _fetch(hub: ModuleType, repo: str, filename: str) -> Path:
 
 
 def _audio_shards(hub: ModuleType, repo: str, locale: str, split: str) -> list[str]:
-    """The mirror's tar shards for one locale and split, in name order."""
+    """The mirror's tar shards for one locale and split, in shard-number order.
+
+    The order is numeric, so ``pl_train_2.tar`` comes before ``pl_train_10.tar``,
+    matching the transcript order the shards were cut in.
+    """
     prefix = f"audio/{locale}/{split}/"
     try:
         files = hub.list_repo_files(repo, repo_type="dataset")
     except Exception as exc:  # hub raises many library-specific types
         raise DataError(f"common_voice_pl: could not list the files of {repo!r}: {exc}") from exc
-    shards = sorted(name for name in files if name.startswith(prefix) and name.endswith(".tar"))
+    shards = sorted(
+        (name for name in files if name.startswith(prefix) and name.endswith(".tar")),
+        key=_shard_order,
+    )
     if not shards:
         raise DataError(
             f"common_voice_pl: {repo!r} has no audio shards under {prefix!r}; "
@@ -338,8 +362,8 @@ def _audio_shards(hub: ModuleType, repo: str, locale: str, split: str) -> list[s
     return shards
 
 
-def _rows_with_a_speaker(tsv: Path, limit: int | None) -> tuple[list[str], list[dict[str, str]]]:
-    """Read a release TSV: its header, and up to ``limit`` rows with a speaker.
+def _rows_with_a_speaker(tsv: Path) -> tuple[list[str], list[dict[str, str]]]:
+    """Read a release TSV: its header, and every row with a speaker.
 
     Release TSVs are not quoted, so a quote inside a sentence is read as text.
     A row needs a ``client_id`` (speaker-disjoint splitting groups on it) and a
@@ -359,18 +383,55 @@ def _rows_with_a_speaker(tsv: Path, limit: int | None) -> tuple[list[str], list[
                     f"common_voice_pl: {tsv.name} is not a Common Voice release TSV "
                     f"(missing column(s): {', '.join(missing)}); the mirror may have changed layout"
                 )
-            rows: list[dict[str, str]] = []
-            for row in reader:
-                if limit is not None and len(rows) >= limit:
-                    break
-                if (row.get("client_id") or "").strip() and (row.get("path") or "").strip():
-                    rows.append(row)
+            rows = [
+                row
+                for row in reader
+                if (row.get("client_id") or "").strip() and (row.get("path") or "").strip()
+            ]
     except (UnicodeDecodeError, csv.Error) as exc:
         raise DataError(
             f"common_voice_pl: {tsv.name} is not a readable release TSV: {exc}; "
             "the mirror may have changed layout"
         ) from exc
     return header, rows
+
+
+def _client_id(row: dict[str, str]) -> str:
+    return row["client_id"].strip()
+
+
+def _pick_rows(
+    rows: list[dict[str, str]], limit: int | None, shard_count: int
+) -> list[dict[str, str]]:
+    """Pick up to ``limit`` rows across speakers, from as few shards as possible.
+
+    A release lists each speaker's clips together, so the rows are picked one
+    speaker at a time (see
+    :func:`~tulip.data.loaders._spread.spread_across_speakers`). The mirror
+    cuts its shards in transcript order, so roughly the first ``k/n`` of the
+    rows sit in the first ``k`` of ``n`` shards. Rows are picked from the
+    smallest such leading share that holds enough of them, so a limited fetch
+    downloads no more shards than it needs, as it did before rows were spread.
+    """
+    if limit is None:
+        return rows
+    for used in range(1, shard_count):
+        window = rows[: math.ceil(len(rows) * used / shard_count)]
+        if len(window) >= limit:
+            return spread_across_speakers(window, limit, _client_id)
+    return spread_across_speakers(rows, limit, _client_id)
+
+
+def _shard_order(name: str) -> tuple[int, str]:
+    """Sort key for shard files: the shard number, then the name."""
+    match = re.search(r"(\d+)\.tar$", name)
+    return (int(match.group(1)) if match else -1, name)
+
+
+def _field(line: str, index: int) -> str:
+    """One stripped field of a raw release-TSV line, or ``""`` if it is short."""
+    fields = line.rstrip("\r\n").split("\t")
+    return fields[index].strip() if index < len(fields) else ""
 
 
 __all__ = ["CommonVoiceLoader"]

@@ -944,3 +944,157 @@ class TestExtractTarClips:
 
         assert found == {"ok.mp3"}
         assert [p.name for p in clips.iterdir()] == ["ok.mp3"]
+
+
+class TestLimitedFetchSpansSpeakers:
+    """A limited fetch picks across speakers, not the first speaker's rows.
+
+    Release transcripts list each speaker's recordings together, so the first
+    N rows used to be one speaker: useless for speaker-disjoint splits.
+    """
+
+    def test_common_voice_audio_takes_one_clip_per_speaker_first(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        rows = [
+            {"client_id": speaker, "path": f"{speaker}-{n}.mp3", "sentence": f"Zdanie {n}."}
+            for speaker, n in [("a", 1), ("a", 2), ("a", 3), ("b", 4), ("b", 5), ("c", 6)]
+        ]
+        clips = {row["path"]: b"mp3" for row in rows}
+        _install_fake_cv_mirror(monkeypatch, tmp_path, rows=rows, shards={CV_TRAIN_SHARD: clips})
+        root = tmp_path / "cv"
+        DATASETS.create("common_voice_pl").download(root, audio=True, limit=3)
+        samples = list(DATASETS.create("common_voice_pl").load(root))
+        assert [s.speaker_id for s in samples] == ["a", "b", "c"]
+        assert sorted(p.name for p in (root / "clips").iterdir()) == [
+            "a-1.mp3",
+            "b-4.mp3",
+            "c-6.mp3",
+        ]
+
+    def test_bigos_spreads_within_a_subset(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        records = [
+            dict(BIGOS_AUDIO_RECORDS[0], speaker_id="s1", audioname=f"c{n}", ref_orig=f"Z{n}.")
+            for n in range(3)
+        ] + [dict(BIGOS_AUDIO_RECORDS[1], speaker_id="s2")]
+        _install_fake_hub(monkeypatch, tmp_path, records)
+        root = tmp_path / "bigos"
+        DATASETS.create("bigos").download(root, limit=2)
+        samples = list(DATASETS.create("bigos").load(root))
+        assert [s.speaker_id for s in samples] == ["s1", "s2"]
+
+    def test_bigos_fills_subsets_in_order_and_never_touches_later_ones(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Spreading across subsets would pull one whole tarball per subset, so
+        # a limit met inside the first subset must not read the second.
+        records = [
+            dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a", speaker_id="s1"),
+            dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-a", speaker_id="s2"),
+            dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b", speaker_id="s3"),
+        ]
+        hub = _install_fake_hub(monkeypatch, tmp_path, records)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos").download(tmp_path / "bigos", audio=True, limit=2)
+        assert hub.read == ["data/sub-a/train.tsv"]
+        assert [filename for _, filename, _ in hub.requested] == ["data/sub-a/train.tar.gz"]
+
+    def test_bigos_hub_mode_load_spreads_the_same_way(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        records = [
+            dict(BIGOS_AUDIO_RECORDS[0], speaker_id="s1", audioname=f"c{n}", ref_orig=f"Z{n}.")
+            for n in range(3)
+        ] + [dict(BIGOS_AUDIO_RECORDS[1], speaker_id="s2")]
+        _install_fake_hub(monkeypatch, tmp_path, records)
+        loader = DATASETS.create("bigos", from_hub=True, limit=2)
+        assert [s.speaker_id for s in loader.load(tmp_path)] == ["s1", "s2"]
+
+    def test_bigos_carries_the_limit_into_the_next_subset(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # sub-a runs out, so the rest of the limit is spread across sub-b's
+        # speakers, and sub-c is never read.
+        def record(subset: str, speaker: str, n: int) -> dict[str, object]:
+            return dict(
+                BIGOS_AUDIO_RECORDS[0],
+                dataset=subset,
+                speaker_id=speaker,
+                audioname=f"{subset}-{n}",
+                ref_orig=f"Zdanie {n}.",
+            )
+
+        records = [record("sub-a", "s1", 0)]
+        records += [record("sub-b", speaker, n) for n, speaker in enumerate("xxxyz")]
+        records += [record("sub-c", "q", 0)]
+        hub = _install_fake_hub(monkeypatch, tmp_path, records)
+        root = tmp_path / "bigos"
+        DATASETS.create("bigos").download(root, limit=3)
+        speakers = [s.speaker_id for s in DATASETS.create("bigos").load(root)]
+        assert speakers == ["s1", "x", "y"]
+        assert hub.read == ["data/sub-a/train.tsv", "data/sub-b/train.tsv"]
+
+    def test_bigos_audio_skips_rows_without_a_clip_name(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # A row with text but no clip cannot become an audio sample, so it must
+        # not take one of the limited slots.
+        nameless = dict(BIGOS_AUDIO_RECORDS[0], speaker_id="s0", audiopath_bigos="")
+        _install_fake_hub(monkeypatch, tmp_path, [nameless, BIGOS_AUDIO_RECORDS[1]])
+        _install_fake_tarball(monkeypatch, tmp_path)
+        root = tmp_path / "bigos"
+        DATASETS.create("bigos").download(root, audio=True, limit=1)
+        assert [p.name for p in (root / "clips").iterdir()] == ["clip1.wav"]
+
+    def test_bigos_fallback_ids_do_not_depend_on_the_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Without an audioname, a sample is named by its row in its subset's
+        # transcript, so the same row keeps its id across fetches.
+        rows = [
+            {"dataset": "sub-a", "speaker_id": "s1", "ref_orig": ""},  # no text
+            {"dataset": "sub-a", "speaker_id": "s1", "ref_orig": "Pierwsze."},
+            {"dataset": "sub-a", "speaker_id": "s2", "ref_orig": "Drugie."},
+        ]
+        _install_fake_hub(monkeypatch, tmp_path, rows)
+        everything = DATASETS.create("bigos", from_hub=True).load(tmp_path)
+        limited = DATASETS.create("bigos", from_hub=True, limit=1).load(tmp_path)
+        assert [s.id for s in everything] == ["bigos-sub-a-1", "bigos-sub-a-2"]
+        assert [s.id for s in limited] == ["bigos-sub-a-1"]
+        assert all("_tulip_row" not in s.metadata for s in everything)
+
+    def test_common_voice_picks_only_from_the_shards_it_needs(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The mirror cuts shards in transcript order. Spreading over the whole
+        # transcript would need a clip from every shard, each hundreds of MB.
+        first = [("a", 1), ("a", 2), ("b", 3), ("b", 4)]
+        second = [("c", 5), ("c", 6), ("d", 7), ("d", 8)]
+        rows = [
+            {"client_id": speaker, "path": f"{speaker}{n}.mp3", "sentence": "Zdanie."}
+            for speaker, n in first + second
+        ]
+        shard_2 = "audio/pl/train/pl_train_2.tar"
+        shard_10 = "audio/pl/train/pl_train_10.tar"
+        shards = {
+            shard_2: {f"{s}{n}.mp3": b"mp3" for s, n in first},
+            shard_10: {f"{s}{n}.mp3": b"mp3" for s, n in second},
+        }
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path, rows=rows, shards=shards)
+        root = tmp_path / "cv"
+        DATASETS.create("common_voice_pl").download(root, audio=True, limit=3)
+        # pl_train_2 comes before pl_train_10 (number order, not name order).
+        # Three rows fit in it, so they are spread across its speakers only;
+        # spreading over the whole transcript would have reached c in pl_train_10.
+        speakers = [s.speaker_id for s in DATASETS.create("common_voice_pl").load(root)]
+        assert speakers == ["a", "a", "b"]
+        assert shard_10 not in calls.requested
+
+        # A limit the first shard's rows cannot meet widens to the next shard,
+        # and is spread across both shards' speakers.
+        DATASETS.create("common_voice_pl").download(root, audio=True, limit=6)
+        speakers = sorted({s.speaker_id for s in DATASETS.create("common_voice_pl").load(root)})
+        assert speakers == ["a", "b", "c", "d"]
+        assert shard_10 in calls.requested

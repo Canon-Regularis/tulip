@@ -49,7 +49,11 @@ def data_download(
     root: Path = typer.Option(Path("data/raw"), help="Local corpora root directory."),
     force: bool = typer.Option(False, "--force", help="Re-download corpora already present."),
     limit: int | None = typer.Option(
-        None, "--limit", min=1, help="Sample cap forwarded to downloaders that support it."
+        None,
+        "--limit",
+        min=1,
+        help="Sample cap forwarded to downloaders that support it; picks across speakers "
+        "so a small fetch still has many.",
     ),
     audio: bool = typer.Option(
         False,

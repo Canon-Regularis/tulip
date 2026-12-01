@@ -174,6 +174,31 @@ class TestCommonVoiceDownload:
         DATASETS.create("common_voice_pl").download(tmp_path / "cv", url=mirror.as_uri(), limit=3)
         assert len(list(DATASETS.create("common_voice_pl").load(tmp_path / "cv"))) == 3
 
+    def test_download_limit_picks_across_speakers_byte_for_byte(self, tmp_path: Path) -> None:
+        # Release TSVs list each speaker's clips together, so the first N lines
+        # used to be one speaker. A speaker-less line is unusable and skipped.
+        mirror = tmp_path / "mirror.tsv"
+        lines = [
+            self.HEADER,
+            'a\ta1.mp3\t"Cytat" pierwszy.\t2\t0\t\t\t\tpl',
+            "a\ta2.mp3\tDrugie.\t2\t0\t\t\t\tpl",
+            "\tnone.mp3\tBez mówcy.\t2\t0\t\t\t\tpl",
+            "b\tb1.mp3\tTrzecie.\t2\t0\t\t\t\tpl",
+        ]
+        mirror.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        DATASETS.create("common_voice_pl").download(tmp_path / "cv", url=mirror.as_uri(), limit=2)
+        written = (tmp_path / "cv" / "validated.tsv").read_text(encoding="utf-8").splitlines()
+        assert written == [lines[0], lines[1], lines[4]]
+
+    def test_a_limited_download_that_is_not_utf8_is_a_tulip_error(self, tmp_path: Path) -> None:
+        mirror = self._mirror_tsv(tmp_path / "mirror.tsv", rows=3)
+        mirror.write_bytes(mirror.read_bytes() + bytes([0xFF, 0xFE]))
+        with pytest.raises(DataError, match="not a UTF-8 Common Voice release TSV"):
+            DATASETS.create("common_voice_pl").download(
+                tmp_path / "cv", url=mirror.as_uri(), limit=2
+            )
+        assert not (tmp_path / "cv" / "validated.tsv").exists()
+
     def test_non_cv_content_raises_and_cleans_up(self, tmp_path: Path) -> None:
         bogus = tmp_path / "bogus.tsv"
         bogus.write_text("<html>rate limited</html>\n", encoding="utf-8")
