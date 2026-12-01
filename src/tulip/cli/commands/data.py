@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from tulip.cli._context import _console, _tulip_errors, datasets_app
@@ -56,6 +57,12 @@ def data_download(
         help="Also fetch audio clips for loaders that support it (bigos, common_voice_pl); "
         "pair with --limit, the full corpora are tens of GB.",
     ),
+    subsets: list[str] | None = typer.Option(
+        None,
+        "--subset",
+        help="BIGOS source corpus to fetch (e.g. pwr-viu-unk); repeat for several. "
+        "Other subsets already in a manifest of the same kind (text-only or audio) are kept.",
+    ),
 ) -> None:
     """Download every corpus that has an automatic source; print exact steps for the rest.
 
@@ -64,15 +71,27 @@ def data_download(
     and tells you precisely what remains.
     """
     from tulip.core.exceptions import ConfigurationError
-    from tulip.data import DownloadStatus, download_datasets
+    from tulip.data import DATASETS, DownloadStatus, download_datasets
 
     if not names and not all_datasets:
         raise ConfigurationError("name at least one corpus, or pass --all")
+    if subsets is not None and any(not name.strip() for name in subsets):
+        raise ConfigurationError("--subset needs a source corpus name, e.g. --subset pwr-viu-unk")
+    # Named corpora win over --all, so check them whenever they are given. The
+    # registry resolves names (case, '-' for '_'), so ask it rather than compare.
+    if (
+        subsets
+        and names
+        and not any(getattr(DATASETS.get(name), "supports_subset_filter", False) for name in names)
+    ):
+        raise ConfigurationError("--subset only applies to bigos; name it, or pass --all")
     options: dict[str, object] = {}
     if limit is not None:
         options["limit"] = limit
     if audio:
         options["audio"] = True
+    if subsets:
+        options["subsets"] = subsets
     reports = download_datasets(
         names if names else None,
         root,
@@ -91,7 +110,10 @@ def data_download(
         DownloadStatus.FAILED: "[red]failed[/red]",
     }
     for report in reports:
-        table.add_row(report.name, status_styles[report.status], report.detail)
+        # The detail carries acquisition prose and upstream error text, both of
+        # which contain "[...]" (pip extras, bracketed hints); rich would read
+        # those as markup and silently drop them.
+        table.add_row(report.name, status_styles[report.status], escape(report.detail))
     _console.print(table)
 
     manual = [report for report in reports if report.status is DownloadStatus.MANUAL]

@@ -7,10 +7,15 @@ own subsystem suite already exercises is not repeated here.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pytest
 
 from tulip.core.exceptions import ConfigurationError, DataError
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_label_encoded_classifier_is_a_real_sklearn_estimator() -> None:
@@ -423,3 +428,111 @@ def test_marker_density_guards_the_denominator_not_the_marker_set() -> None:
     # ZeroDivisionError (which the earlier `if not markers` guard let through).
     assert DialectIntensityExtractor._marker_density([], frozenset({"baca"})) == 0.0
     assert DialectIntensityExtractor._marker_density(["baca", "kaj"], frozenset()) == 0.0
+
+
+def test_cli_error_boundary_keeps_the_pip_extra_in_the_install_hint() -> None:
+    # rich reads "[...]" as markup, so an unescaped MissingDependencyError
+    # rendered 'pip install "tulip-dialect[hf]"' as 'pip install "tulip-dialect"'
+    # -- a command that installs none of what the user was missing.
+    from typer.testing import CliRunner
+
+    from tulip.cli._context import _tulip_errors, app
+    from tulip.core.exceptions import MissingDependencyError
+
+    @app.command("boom-missing-extra")
+    @_tulip_errors
+    def _boom() -> None:
+        raise MissingDependencyError("datasets", extra="hf", purpose="the Hub")
+
+    try:
+        result = CliRunner().invoke(app, ["boom-missing-extra"])
+        assert result.exit_code == 1
+        assert "tulip-dialect[hf]" in result.output
+    finally:
+        app.registered_commands = [
+            command for command in app.registered_commands if command.name != "boom-missing-extra"
+        ]
+
+
+def test_download_table_keeps_bracketed_text_in_the_detail_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Same markup bug one layer up: `tulip data download` renders each report's
+    # detail into a rich table, and a failing hf-extra download puts
+    # 'pip install "tulip-dialect[hf]"' in that detail.
+    from pathlib import Path
+
+    from typer.testing import CliRunner
+
+    from tulip.cli.app import app
+    from tulip.data.download import DownloadReport, DownloadStatus
+
+    monkeypatch.setenv("COLUMNS", "200")
+    # The command imports download_datasets lazily from tulip.data, so patch it
+    # at that binding rather than on the command module.
+    monkeypatch.setattr(
+        "tulip.data.download_datasets",
+        lambda *args, **kwargs: [
+            DownloadReport(
+                name="bigos",
+                status=DownloadStatus.FAILED,
+                destination=Path("data/raw/bigos"),
+                detail='Install it with: pip install "tulip-dialect[hf]"',
+            )
+        ],
+    )
+
+    result = CliRunner().invoke(app, ["data", "download", "bigos"])
+    assert "[hf]" in result.output
+
+
+def test_emit_report_does_not_parse_report_markdown_as_markup() -> None:
+    # Report markdown is data. A bootstrap confidence interval renders as
+    # "[0.48, 0.71]", which rich would parse as a style tag and drop.
+    from tulip.cli._context import _console
+
+    with _console.capture() as captured:
+        _console.print("ci: [0.48, 0.71]", markup=False)
+    assert "[0.48, 0.71]" in captured.get()
+
+
+def test_bigos_reads_the_real_release_files_not_a_parquet_conversion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The loader once streamed the Hub's parquet conversion of BIGOS, assuming
+    # one existed. For this gated loading-script dataset the Hub makes none, so
+    # a live fetch failed with "Revision 'refs/convert/parquet' doesn't exist".
+    # It must read the release's own per-subset TSVs from the main branch, and
+    # never need the datasets library.
+    from conftest import block_imports, install_fake_bigos_hub
+    from tulip.data.loaders.bigos import DEFAULT_HF_DATASET, BigosLoader
+
+    block_imports(monkeypatch, "datasets")
+    fake = install_fake_bigos_hub(
+        monkeypatch, tmp_path, [{"ref_orig": "Zdanie.", "speaker_id": "s", "dataset": "sub-a"}]
+    )
+    loader = BigosLoader(from_hub=True)
+    assert DEFAULT_HF_DATASET == "amu-cai/pl-asr-bigos-v2"
+    assert [s.text for s in loader.load(tmp_path)] == ["Zdanie."]
+    assert fake.read == ["data/sub-a/train.tsv"]
+    assert set(fake.revisions) == {None}
+
+
+def test_an_unknown_bigos_subset_names_the_real_ones(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A mistyped --subset used to mean an empty fetch with no hint. It must
+    # name the subsets that do exist.
+    from conftest import install_fake_bigos_hub
+    from tulip.data.loaders.bigos import BigosLoader
+
+    install_fake_bigos_hub(
+        monkeypatch,
+        tmp_path,
+        [{"ref_orig": "Zdanie.", "speaker_id": "s", "dataset": "pwr-viu-unk"}],
+    )
+    with pytest.raises(DataError) as excinfo:
+        BigosLoader().download(tmp_path / "bigos", subsets=["pwr-viu"])
+    message = str(excinfo.value)
+    assert "no such subset(s) for split 'train': pwr-viu" in message
+    assert "Available: pwr-viu-unk" in message

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from tulip.core.exceptions import ConfigurationError
 from tulip.labels.geo import (
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     import folium
+    from branca.element import Figure
 
     from tulip.core.types import Prediction
 
@@ -164,7 +165,10 @@ def _add_abstention_layer(
         "Prediction abstained: no region reached the confidence threshold."
         "</div>"
     )
-    fmap.get_root().html.add_child(folium_mod.Element(note))
+    # folium 0.20 types get_root() as Element, which has no .html. At runtime
+    # it is the root Figure, which does.
+    root = cast("Figure", fmap.get_root())
+    root.html.add_child(folium_mod.Element(note))
 
 
 def prediction_map(

@@ -235,6 +235,7 @@ module = [
     "shap.*",
     "lime.*",
     "folium.*",
+    "branca.*",
     "plotly.*",
     "matplotlib.*",
     "umap.*",

@@ -126,18 +126,27 @@ class DownloadReport(BaseModel):
     detail: str
 
 
-def _options_for(loader: object, options: dict[str, Any] | None) -> dict[str, Any]:
-    """Per-loader download options, dropping ``audio`` where it is not supported.
+#: Batch-wide options only some loaders understand, each with the class flag a
+#: loader sets to say it does.
+_CAPABILITY_FOR_OPTION: dict[str, str] = {
+    "audio": "supports_audio_fetch",  # bigos, common_voice_pl
+    "subsets": "supports_subset_filter",  # bigos
+}
 
-    ``audio`` is a batch-wide flag: on ``--all`` it reaches every loader, but
-    only some (bigos, common_voice_pl) can fetch audio. Rather than fail the
-    rest on an unknown option, drop ``audio`` for loaders that do not advertise
-    ``supports_audio_fetch``, so those corpora still acquire their text. A per
+
+def _options_for(loader: object, options: dict[str, Any] | None) -> dict[str, Any]:
+    """Per-loader download options, dropping those the loader does not support.
+
+    ``audio`` and ``subsets`` are batch-wide: on ``--all`` they reach every
+    loader, but only some can use them. Rather than fail the rest on an unknown
+    option, drop each one for loaders that do not set its capability flag (see
+    :data:`_CAPABILITY_FOR_OPTION`), so those corpora are still acquired. A per
     call copy keeps one loader's pop from touching the next.
     """
     loader_options = dict(options or {})
-    if "audio" in loader_options and not getattr(loader, "supports_audio_fetch", False):
-        loader_options.pop("audio")
+    for option, capability in _CAPABILITY_FOR_OPTION.items():
+        if option in loader_options and not getattr(loader, capability, False):
+            loader_options.pop(option)
     return loader_options
 
 

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import sys
-from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 
+from conftest import BIGOS_HUB_RECORDS, FakeBigosHub, install_fake_bigos_hub
 from tulip.core.exceptions import ConfigurationError, DataError, UnknownComponentError
 from tulip.data import DATASETS, DownloadStatus, catalog, download_datasets
+from tulip.data.loaders.bigos import DEFAULT_HF_DATASET
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,19 +17,18 @@ if TYPE_CHECKING:
 
 class TestBigosDownload:
     def test_download_materialises_manifest_and_round_trips(
-        self, fake_bigos_hub: SimpleNamespace, tmp_path: Path
+        self, fake_bigos_hub: FakeBigosHub, tmp_path: Path
     ) -> None:
         loader = DATASETS.create("bigos")
         assert loader.auto_downloadable
 
         loader.download(tmp_path / "bigos")
 
-        assert fake_bigos_hub.load_dataset_args == (
-            "michaljunczyk/pl-asr-bigos",
-            None,
-            "train",
-            True,
-        )
+        # BIGOS is a loading-script dataset that datasets>=4 cannot run, and the
+        # Hub makes no parquet conversion of it. The loader reads each subset's
+        # plain transcript TSV instead, from the main branch.
+        assert fake_bigos_hub.read == ["data/sub-a/train.tsv", "data/sub-b/train.tsv"]
+        assert set(fake_bigos_hub.revisions) == {None}
         # The manifest mode (default) must now work fully offline.
         samples = list(DATASETS.create("bigos").load(tmp_path / "bigos"))
         assert len(samples) == 3  # empty-text record skipped
@@ -39,14 +38,14 @@ class TestBigosDownload:
         assert samples[2].speaker_id  # surrogate synthesised for missing speaker
 
     def test_download_respects_limit_option(
-        self, fake_bigos_hub: SimpleNamespace, tmp_path: Path
+        self, fake_bigos_hub: FakeBigosHub, tmp_path: Path
     ) -> None:
         DATASETS.create("bigos").download(tmp_path / "bigos", limit=1)
         samples = list(DATASETS.create("bigos").load(tmp_path / "bigos"))
         assert len(samples) == 1
 
     def test_download_rejects_unknown_options(
-        self, fake_bigos_hub: SimpleNamespace, tmp_path: Path
+        self, fake_bigos_hub: FakeBigosHub, tmp_path: Path
     ) -> None:
         with pytest.raises(ConfigurationError, match="unknown option"):
             DATASETS.create("bigos").download(tmp_path / "bigos", codec="flac")
@@ -54,9 +53,10 @@ class TestBigosDownload:
     def test_empty_stream_raises_and_leaves_no_partial_manifest(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        module = ModuleType("datasets")
-        module.load_dataset = lambda *args, **kwargs: iter(())
-        monkeypatch.setitem(sys.modules, "datasets", module)
+        # Every row withholds its transcription, as BIGOS test splits do.
+        install_fake_bigos_hub(
+            monkeypatch, tmp_path, [{"ref_orig": "", "speaker_id": "s", "dataset": "sub-a"}]
+        )
         with pytest.raises(DataError, match="no samples"):
             DATASETS.create("bigos").download(tmp_path / "bigos")
         assert not (tmp_path / "bigos" / "manifest.csv").exists()
@@ -64,15 +64,13 @@ class TestBigosDownload:
     def test_gated_failure_leaves_no_partial_manifest(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # Regression: _load_from_hub is a generator, so load_dataset raises on
-        # FIRST ITERATION — after the CSV header was already written. The
+        # Regression: the records are a generator, so the Hub call raises on
+        # FIRST ITERATION, after the CSV header was already written. The
         # header-only file must not survive to masquerade as a present corpus.
-        def gated(*args, **kwargs):
-            raise RuntimeError("gated dataset on the Hub. You must be authenticated")
-
-        module = ModuleType("datasets")
-        module.load_dataset = gated
-        monkeypatch.setitem(sys.modules, "datasets", module)
+        fake = install_fake_bigos_hub(monkeypatch, tmp_path, BIGOS_HUB_RECORDS)
+        fake.error = RuntimeError(
+            "403 Forbidden: Access to dataset amu-cai/pl-asr-bigos-v2 is restricted"
+        )
         with pytest.raises(DataError, match="hf auth login"):
             DATASETS.create("bigos").download(tmp_path / "bigos")
         assert not (tmp_path / "bigos" / "manifest.csv").exists()
@@ -232,7 +230,7 @@ class TestLoaderContract:
 
 class TestDownloadDatasets:
     def test_mixed_request_reports_each_outcome(
-        self, fake_bigos_hub: SimpleNamespace, tmp_path: Path
+        self, fake_bigos_hub: FakeBigosHub, tmp_path: Path
     ) -> None:
         reports = download_datasets(["bigos", "dgp"], tmp_path)
         by_name = {report.name: report for report in reports}
@@ -242,7 +240,7 @@ class TestDownloadDatasets:
         assert by_name["dgp"].destination == tmp_path / "dgp"
 
     def test_present_corpus_skipped_unless_forced(
-        self, fake_bigos_hub: SimpleNamespace, tmp_path: Path
+        self, fake_bigos_hub: FakeBigosHub, tmp_path: Path
     ) -> None:
         first = download_datasets(["bigos"], tmp_path)
         assert first[0].status is DownloadStatus.DOWNLOADED
@@ -291,19 +289,15 @@ class TestDownloadDatasets:
     ) -> None:
         # Regression: a gated BIGOS must not abort the rest of an --all run,
         # and the failure detail must carry the authentication remediation.
-        def gated(*args, **kwargs):
-            raise RuntimeError(
-                "Dataset 'michaljunczyk/pl-asr-bigos' is a gated dataset on the "
-                "Hub. You must be authenticated to access it."
-            )
-
-        module = ModuleType("datasets")
-        module.load_dataset = gated
-        monkeypatch.setitem(sys.modules, "datasets", module)
+        fake = install_fake_bigos_hub(monkeypatch, tmp_path, BIGOS_HUB_RECORDS)
+        fake.error = RuntimeError(
+            "Access to dataset amu-cai/pl-asr-bigos-v2 is restricted. You must have "
+            "access to it and be authenticated to access it. Please log in."
+        )
 
         reports = download_datasets(["bigos", "dgp"], tmp_path)
         by_name = {report.name: report for report in reports}
         assert by_name["bigos"].status is DownloadStatus.FAILED
         assert "hf auth login" in by_name["bigos"].detail
-        assert "huggingface.co/datasets/michaljunczyk/pl-asr-bigos" in by_name["bigos"].detail
+        assert f"huggingface.co/datasets/{DEFAULT_HF_DATASET}" in by_name["bigos"].detail
         assert by_name["dgp"].status is DownloadStatus.MANUAL  # run continued
