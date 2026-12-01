@@ -11,6 +11,7 @@ from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Sample
 from tulip.data.loaders._base import ManifestBackedLoader
 from tulip.data.loaders._hub_audio import CLIPS_DIR, extract_tar_clips
+from tulip.data.loaders._spread import spread_across_speakers
 from tulip.data.loaders._stream import removing_on_failure, replace_manifest
 from tulip.data.manifest import surrogate_speaker_id
 from tulip.data.registry import DATASETS
@@ -38,6 +39,9 @@ DEFAULT_HF_DATASET = "amu-cai/pl-asr-bigos-v2"
 #: clips are matched to transcript rows on this field.
 _AUDIO_NAME_FIELD = "audiopath_bigos"
 
+#: Private record key holding a row's position in its subset's transcript.
+_ROW_KEY = "_tulip_row"
+
 
 def _read_transcript(path: Path) -> Iterator[dict[str, str]]:
     """Yield the rows of one BIGOS transcript TSV as dicts.
@@ -50,9 +54,29 @@ def _read_transcript(path: Path) -> Iterator[dict[str, str]]:
     """
     try:
         with path.open("r", encoding="utf-8-sig", newline="") as handle:
-            yield from csv.DictReader(handle, delimiter="	", quoting=csv.QUOTE_NONE)
+            yield from csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
     except (UnicodeDecodeError, csv.Error) as exc:
         raise DataError(f"bigos: {path.name} is not a readable transcript TSV: {exc}") from exc
+
+
+def _first_field(record: dict[str, Any], fields: Sequence[str]) -> str:
+    """The first of ``fields`` the record fills, stripped (``""`` if none)."""
+    return next((str(record[field]).strip() for field in fields if record.get(field)), "")
+
+
+def _speaker_of(record: dict[str, Any]) -> str:
+    """The record's own speaker id, or ``""`` when the release has none."""
+    return _first_field(record, _SPEAKER_FIELDS)
+
+
+def _has_text(record: dict[str, Any]) -> bool:
+    """Whether the record carries a transcription (test splits withhold them)."""
+    return bool(_first_field(record, _TEXT_FIELDS))
+
+
+def _has_text_and_clip(record: dict[str, Any]) -> bool:
+    """Whether the record has a transcription and names its clip."""
+    return _has_text(record) and bool(str(record.get(_AUDIO_NAME_FIELD) or "").strip())
 
 
 def _as_subsets(value: str | Iterable[str] | None) -> frozenset[str] | None:
@@ -111,7 +135,9 @@ class BigosLoader(ManifestBackedLoader):
             partial audio fetch representative rather than just the first
             subset, and it bounds how many tarballs an audio fetch pulls.
         limit: Optional cap on the number of hub samples (useful for smoke
-            experiments; ``None`` streams everything).
+            experiments; ``None`` streams everything). Subsets are filled in
+            name order, and within each the samples are picked across its
+            speakers, so a small cap still spans many.
     """
 
     dataset_name: ClassVar[str] = "bigos"
@@ -187,7 +213,8 @@ class BigosLoader(ManifestBackedLoader):
 
         Args:
             root: Corpus directory (``data/raw/bigos``).
-            **options: ``limit`` overrides the constructor's sample cap;
+            **options: ``limit`` overrides the constructor's sample cap (picked
+                across speakers, see :meth:`_records`);
                 ``subsets`` overrides the constructor's source corpora for this
                 fetch (the CLI's ``--subset``); ``audio`` also fetches the clips
                 (verbatim from the release tarballs, so no audio extra is
@@ -227,10 +254,10 @@ class BigosLoader(ManifestBackedLoader):
         manifest_path = root / "manifest.csv"
         count = self._write_manifest(
             manifest_path,
-            self._stream_records(subsets),
+            self._records(subsets, limit, usable=_has_text),
             build_row,
             header=["id", "text", "speaker_id", "subset"],
-            limit=limit,
+            limit=None,  # _records has already applied it, across speakers
             subsets=subsets,
             empty_error=(
                 "bigos download produced no samples; check the Hub dataset "
@@ -344,28 +371,21 @@ class BigosLoader(ManifestBackedLoader):
 
         wanted: dict[str, dict[str, Sample]] = defaultdict(dict)
         ordered: list[tuple[Sample, str, str]] = []
-        seen = 0
-        for index, record in enumerate(self._stream_records(subsets)):
-            if limit is not None and len(ordered) >= limit:
-                break
-            seen += 1
+        records = self._records(subsets, limit, usable=_has_text_and_clip)
+        for index, record in enumerate(records):
             sample = self._record_to_sample(record, index)
             if sample is None:
                 continue
             clip_name = str(record.get(_AUDIO_NAME_FIELD) or "").strip()
-            if not clip_name:
-                continue
             subset = str(record.get("dataset") or "")
             wanted[subset][clip_name] = sample
             ordered.append((sample, subset, clip_name))
 
         if not ordered:
             detail = (
-                f"{seen} record(s) matched but none carried a transcription; BIGOS "
+                "no record has both a transcription and a clip name; BIGOS "
                 "withholds references on its benchmark test splits, so use "
                 "split='train' (or 'validation') for supervised material"
-                if seen
-                else "no records matched"
             )
             raise DataError(
                 f"bigos audio download produced no samples ({self._hf_dataset!r}, "
@@ -447,29 +467,29 @@ class BigosLoader(ManifestBackedLoader):
 
     def _load_from_hub(self, limit: int | None = None) -> Iterator[Sample]:
         """Stream text-only samples from the Hub."""
-        count = 0
-        for index, record in enumerate(self._stream_records(self._subsets)):
-            if limit is not None and count >= limit:
-                break
+        records = self._records(self._subsets, limit, usable=_has_text)
+        for index, record in enumerate(records):
             sample = self._record_to_sample(record, index)
-            if sample is None:
-                continue
-            count += 1
-            yield sample
+            if sample is not None:
+                yield sample
 
-    def _stream_records(self, subsets: frozenset[str] | None) -> Iterator[dict[str, Any]]:
-        """Yield raw transcript records, one subset's TSV at a time.
+    def _records(
+        self,
+        subsets: frozenset[str] | None,
+        limit: int | None,
+        *,
+        usable: Callable[[dict[str, Any]], bool],
+    ) -> Iterator[dict[str, Any]]:
+        """Yield up to ``limit`` usable records, spread across speakers.
 
-        BIGOS is published as a loading script, which ``datasets>=4`` refuses to
-        run, and the Hub makes no parquet conversion of a gated script dataset.
-        But each source corpus ships its transcripts as a plain
-        ``data/<subset>/<split>.tsv`` beside its audio tarball, which is all the
-        loading script reads too. Those are fetched with ``huggingface_hub``.
-
-        Subsets are read in name order. When ``subsets`` is given, only those
-        are fetched, which is what keeps an audio fetch to a few tractable
-        tarballs instead of the full 28 GB. Each record's ``dataset`` is set to
-        the subset folder it came from, since that is what names its tarball.
+        A release lists each speaker's recordings together, so the first rows
+        of a subset come from one speaker. Subsets are filled in name order, and
+        within each one the records are picked across its speakers (see
+        :func:`~tulip.data.loaders._spread.spread_across_speakers`). Once the
+        limit is reached no later subset is read, so a limited audio fetch needs
+        no more tarballs than before. Without a limit every usable record is
+        yielded, in release order. One subset's transcript is held in memory at a
+        time (the largest is about 8 MB).
 
         Raises:
             DataError: if the repository cannot be read, a requested subset does
@@ -479,12 +499,40 @@ class BigosLoader(ManifestBackedLoader):
         hub = optional_import(
             "huggingface_hub", extra="hf", purpose="loading BIGOS from the Hugging Face Hub"
         )
+        remaining = limit
         for subset in self._hub_subsets(hub, subsets):
-            transcript = f"data/{subset}/{self._split}.tsv"
-            _logger.info("reading %s from %s", transcript, self._hf_dataset)
-            for record in _read_transcript(self._hub_file(hub, transcript)):
-                record["dataset"] = subset
-                yield record
+            # Checked before the next subset's transcript is fetched at all.
+            if remaining is not None and remaining <= 0:
+                break
+            records = [r for r in self._subset_records(hub, subset) if usable(r)]
+            if remaining is None:
+                yield from records
+                continue
+            picked = spread_across_speakers(records, remaining, _speaker_of)
+            yield from picked
+            remaining -= len(picked)
+
+    def _subset_records(self, hub: ModuleType, subset: str) -> Iterator[dict[str, Any]]:
+        """Yield one subset's transcript records, each tagged with the subset.
+
+        BIGOS is published as a loading script, which ``datasets>=4`` refuses to
+        run, and the Hub makes no parquet conversion of a gated script dataset.
+        But each source corpus ships its transcripts as a plain
+        ``data/<subset>/<split>.tsv`` beside its audio tarball, which is all the
+        loading script reads too. It is fetched with ``huggingface_hub``. Each
+        record's ``dataset`` is set to the subset folder it came from, since
+        that is what names its tarball.
+
+        Raises:
+            DataError: if the transcript cannot be fetched or is not readable
+                TSV text.
+        """
+        transcript = f"data/{subset}/{self._split}.tsv"
+        _logger.info("reading %s from %s", transcript, self._hf_dataset)
+        for row, record in enumerate(_read_transcript(self._hub_file(hub, transcript))):
+            record["dataset"] = subset
+            record[_ROW_KEY] = str(row)
+            yield record
 
     def _hub_subsets(self, hub: ModuleType, subsets: frozenset[str] | None) -> list[str]:
         """The subsets to read: those requested, checked against the repository."""
@@ -545,26 +593,23 @@ class BigosLoader(ManifestBackedLoader):
 
     def _record_to_sample(self, record: dict[str, Any], index: int) -> Sample | None:
         """Convert one Hub record to a text-only Sample."""
-        text = next(
-            (str(record[f]).strip() for f in _TEXT_FIELDS if record.get(f)),
-            "",
-        )
+        text = _first_field(record, _TEXT_FIELDS)
         if not text:
             return None
-        speaker = next(
-            (str(record[f]).strip() for f in _SPEAKER_FIELDS if record.get(f)),
-            "",
-        )
+        speaker = _speaker_of(record)
         subset = str(record.get("dataset") or self._hf_config or "bigos")
         if not speaker:
             # Group by source subset: over-grouping is the safe direction for
             # speaker-disjoint splitting (see tulip.data.manifest).
             speaker = surrogate_speaker_id("bigos", subset)
-        audio_name = str(record.get("audioname") or record.get("id") or index)
+        # The fallback is the row's place in its own subset's transcript, so it
+        # stays the same whatever the limit or the other rows' filtering.
+        audio_name = str(record.get("audioname") or record.get("id") or record.get(_ROW_KEY, index))
         metadata = {
             key: value
             for key, value in record.items()
-            if key not in {"audio", *_TEXT_FIELDS} and isinstance(value, (str, int, float))
+            if key not in {"audio", _ROW_KEY, *_TEXT_FIELDS}
+            and isinstance(value, (str, int, float))
         }
         return Sample(
             id=f"bigos-{subset}-{audio_name}",

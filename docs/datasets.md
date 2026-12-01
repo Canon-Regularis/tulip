@@ -21,7 +21,10 @@ the usual path is: get the material, assemble a manifest (one row per sample),
 and let the loaders read it. `tulip data list` shows what tulip can find locally.
 
 Three flags shape a fetch. `--limit N` caps how much each loader pulls, which is
-what makes a smoke run tractable. `--audio` additionally materialises audio clips
+what makes a smoke run tractable. Release transcripts list each speaker's
+recordings together, so rather than the first N rows, `--limit` picks one row
+per speaker in turn. A small fetch then still spans many speakers, which tulip's
+speaker-disjoint splits need. `--audio` additionally materialises audio clips
 for the loaders that can fetch them (`bigos` and `common_voice_pl`); it is a
 no-op for the rest, so `--all --audio` still fetches everyone's text. The full
 audio corpora run to tens of GB, so always pair `--audio` with `--limit`.
@@ -139,8 +142,12 @@ loading-script dataset, which current `datasets` releases cannot run, so tulip
 fetches its plain release files instead: one split's TSV and that split's audio
 shard. It extracts the clips the TSV rows name into `clips/` and writes those
 rows, with all their columns, as the release TSV. The standard loader then reads
-text and audio together with no extra setup. `--limit` caps the rows, but the
-shard always downloads whole: about 0.7 GB for the Polish train split. Add
+text and audio together with no extra setup. `--limit` caps the rows (picked
+across speakers, so `--limit 50` gives about 50 speakers), but the shard always
+downloads whole: about 0.7 GB for the Polish train split. Where a split has
+several shards (other locales do), the rows are picked from the share of the
+transcript the first shard holds, widening to more shards only when that share is
+too small, so a limited fetch downloads no more shards than it needs. Add
 `--force` if a text-only `validated.tsv` is already present:
 
 ```bash
@@ -201,8 +208,13 @@ want. `pwr-viu-unk` is one of the smallest (its train tarball is about 80 MB);
 tulip data download bigos --audio --subset pwr-viu-unk --limit 500
 ```
 
-Subsets are read in name order, so without `--subset` a limited fetch takes
-everything from the first one. A fetch scoped with `--subset` keeps
+Subsets are read in name order, and a limited fetch fills them in that order: it
+picks across the speakers of the first subset, moves to the next only if the
+first runs out, and never reads a subset it does not need. So a limited audio
+fetch downloads no extra tarballs, and without `--subset` it takes everything
+from the first subset. Three subsets (`pwr-maleset-unk`, `pwr-shortwords-unk`,
+`pwr-viu-unk`) record no speaker at all, so tulip treats each as one speaker. A
+fetch scoped with `--subset` keeps
 the manifest rows of every other subset, so you can build the corpus up a few
 subsets at a time (add `--force`, since the corpus is then already present).
 This only works between fetches of the same kind: a text-only manifest and an
