@@ -1,23 +1,23 @@
 """Tests for audio fetch: materialising Hub clips for bigos and common_voice_pl.
 
-Every test runs offline: the ``datasets`` library is stubbed with in-memory
-records, and BIGOS's tarball fetch is stubbed with a local archive.
+Every test runs offline. Both corpora are loading-script datasets that
+``datasets>=4`` refuses to run, so neither loader streams audio. Each reads its
+transcripts first and then pulls the clips it wants out of the raw release
+archives with ``huggingface_hub``, and the fakes mirror that:
 
-The two loaders get their clips differently, and the fakes mirror that. Common
-Voice streams with decoding disabled (``Audio(decode=False)``), so each record
-carries the clip's original encoded ``bytes`` and the loader writes them
-verbatim, needing no audio extra. BIGOS cannot: its dataset branch is a loading
-script that ``datasets>=4`` refuses to run, so the loader streams the Hub's
-parquet conversion, which carries no audio column at all, and pulls the bytes
-from the per-subset release tarball keyed on ``audiopath_bigos``. The
-decoded-``array`` fallback is exercised directly against ``write_hub_clip``.
+* BIGOS streams the Hub's parquet conversion (``datasets`` is stubbed with
+  in-memory records), which names each clip in ``audiopath_bigos``, and fetches
+  one ``.tar.gz`` per source corpus (``huggingface_hub`` is stubbed with a local
+  archive).
+* Common Voice fetches a split's release TSV and its ``.tar`` shards from the
+  mirror (``huggingface_hub`` is stubbed with an in-memory file map).
 """
 
 from __future__ import annotations
 
 import io
 import sys
-import wave
+import tarfile
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -26,8 +26,8 @@ import pytest
 from conftest import block_imports
 from tulip.core.exceptions import ConfigurationError, DataError, MissingDependencyError
 from tulip.data import DATASETS
-from tulip.data.loaders._hub_audio import write_hub_clip
 from tulip.data.loaders.bigos import DEFAULT_HF_DATASET
+from tulip.data.loaders.common_voice import CV_MIRROR_REPO
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,65 +58,67 @@ BIGOS_TAR_PAYLOAD: dict[str, bytes] = {
     "clip1.wav": b"RIFF-clip1-fake",
 }
 
-#: Common-Voice-shaped Hub records: original mp3 bytes plus transcript and accent.
-CV_AUDIO_RECORDS: list[dict[str, object]] = [
+#: The columns of a real Common Voice 17 release TSV.
+CV_HEADER = [
+    "client_id",
+    "path",
+    "sentence_id",
+    "sentence",
+    "sentence_domain",
+    "up_votes",
+    "down_votes",
+    "age",
+    "gender",
+    "accents",
+    "variant",
+    "locale",
+    "segment",
+]
+
+#: Release-TSV rows. The middle one has no speaker, so it is skipped: splitting
+#: needs a speaker id. The first sentence carries quotes, which release TSVs do
+#: not escape.
+CV_ROWS: list[dict[str, str]] = [
     {
         "client_id": "cv-spk-1",
-        "sentence": "Pierwsze zdanie.",
         "path": "common_voice_pl_1.mp3",
+        "sentence": 'Pierwsze "zdanie".',
+        "age": "twenties",
         "accents": "Małopolska",
-        "audio": {"path": "common_voice_pl_1.mp3", "bytes": b"mp3-1"},
+        "locale": "pl",
     },
-    {
-        "client_id": "",  # no speaker: skipped (splitting needs a speaker id)
-        "sentence": "Bez mówcy.",
-        "path": "common_voice_pl_2.mp3",
-        "accents": "",
-        "audio": {"path": "common_voice_pl_2.mp3", "bytes": b"mp3-2"},
-    },
+    {"client_id": "", "path": "common_voice_pl_2.mp3", "sentence": "Bez mówcy.", "locale": "pl"},
     {
         "client_id": "cv-spk-2",
-        "sentence": "Trzecie zdanie.",
         "path": "common_voice_pl_3.mp3",
-        "accents": "",
-        "audio": {"path": "common_voice_pl_3.mp3", "bytes": b"mp3-3"},
+        "sentence": "Trzecie zdanie.",
+        "locale": "pl",
     },
 ]
 
+#: Clip bytes, keyed by the release ``path`` they belong to.
+CV_CLIPS: dict[str, bytes] = {
+    "common_voice_pl_1.mp3": b"mp3-1",
+    "common_voice_pl_2.mp3": b"mp3-2",
+    "common_voice_pl_3.mp3": b"mp3-3",
+}
 
-class _FakeHubStream:
-    """A minimal streaming ``IterableDataset`` stand-in.
-
-    Records the ``cast_column`` request (so a test can assert decoding was
-    disabled) and yields the fixed records.
-    """
-
-    def __init__(self, records: list[dict[str, object]], calls: SimpleNamespace) -> None:
-        self._records = records
-        self._calls = calls
-
-    def cast_column(self, name: str, feature: object) -> _FakeHubStream:
-        self._calls.cast = (name, feature)
-        return self
-
-    def __iter__(self):
-        return iter(self._records)
+CV_TRAIN_SHARD = "audio/pl/train/pl_train_0.tar"
 
 
 def _install_fake_hub(
     monkeypatch: pytest.MonkeyPatch, records: list[dict[str, object]]
 ) -> SimpleNamespace:
     """Stub the ``datasets`` library so ``load_dataset`` streams ``records``."""
-    calls = SimpleNamespace(args=None, cast=None)
+    calls = SimpleNamespace(args=None)
 
     def load_dataset(name, config=None, *, split, streaming, revision=None):
         calls.args = (name, config, split, streaming)
         calls.revision = revision
-        return _FakeHubStream(records, calls)
+        return iter(list(records))
 
     module = ModuleType("datasets")
     module.load_dataset = load_dataset
-    module.Audio = lambda **kwargs: ("Audio", kwargs)  # feature stub the cast records
     monkeypatch.setitem(sys.modules, "datasets", module)
     return calls
 
@@ -135,8 +137,6 @@ def _install_fake_tarball(
     clips to records. Every subset shares the one archive, except those named
     in ``unreachable``, whose fetch fails as a dropped connection would.
     """
-    import tarfile
-
     payload = BIGOS_TAR_PAYLOAD if payload is None else payload
     archive = tmp_path / "fake-bigos.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
@@ -159,56 +159,73 @@ def _install_fake_tarball(
     return calls
 
 
-class TestWriteHubClip:
-    def test_raw_bytes_are_passed_through_with_their_suffix(self, tmp_path: Path) -> None:
-        payload = b"FLACblob"
-        name = write_hub_clip({"bytes": payload, "path": "orig.flac"}, tmp_path, "sample-2")
-        assert name == "sample-2.flac"
-        assert (tmp_path / name).read_bytes() == payload
+def _tar_bytes(payload: dict[str, bytes], folder: str) -> bytes:
+    """An uncompressed tar holding ``payload`` under ``folder/``, as CV shards do."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        for name, blob in payload.items():
+            member = tarfile.TarInfo(f"{folder}/{name}")
+            member.size = len(blob)
+            tar.addfile(member, io.BytesIO(blob))
+    return buffer.getvalue()
 
-    def test_byte_suffix_is_preserved_even_when_unusual(self, tmp_path: Path) -> None:
-        # The bytes are unchanged, so keeping the real container is more honest
-        # than forcing .wav; a content-sniffing decoder reads it regardless.
-        name = write_hub_clip({"bytes": b"blob", "path": "orig.weird"}, tmp_path, "s")
-        assert name == "s.weird"
 
-    def test_extensionless_bytes_default_to_wav(self, tmp_path: Path) -> None:
-        name = write_hub_clip({"bytes": b"blob", "path": "no_extension"}, tmp_path, "s")
-        assert name == "s.wav"
+def _release_tsv(rows: list[dict[str, str]], header: list[str]) -> bytes:
+    """A release TSV: tab separated, unquoted, every column present."""
+    lines = ["\t".join(header)]
+    lines += ["\t".join(row.get(column, "") for column in header) for row in rows]
+    return ("\n".join(lines) + "\n").encode("utf-8")
 
-    def test_decoded_array_fallback_is_written_as_readable_wav(self, tmp_path: Path) -> None:
-        audio = {"array": [0.0, 0.5, -0.5], "sampling_rate": 16_000, "path": "x.wav"}
-        name = write_hub_clip(audio, tmp_path, "sample-1")
-        assert name == "sample-1.wav"
-        with wave.open(str(tmp_path / name)) as handle:
-            assert handle.getnchannels() == 1
-            assert handle.getsampwidth() == 2
-            assert handle.getframerate() == 16_000
-            assert handle.getnframes() == 3
 
-    def test_multichannel_array_is_downmixed_not_interleaved(self, tmp_path: Path) -> None:
-        # A stereo (n, 2) decode must yield n mono frames, not 2n interleaved.
-        audio = {"array": [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]], "sampling_rate": 8_000}
-        name = write_hub_clip(audio, tmp_path, "stereo")
-        with wave.open(str(tmp_path / name)) as handle:
-            assert handle.getnchannels() == 1
-            assert handle.getnframes() == 3
+def _install_fake_cv_mirror(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    rows: list[dict[str, str]] | None = None,
+    shards: dict[str, dict[str, bytes]] | None = None,
+    header: list[str] | None = None,
+    unreachable: tuple[str, ...] = (),
+) -> SimpleNamespace:
+    """Stub ``huggingface_hub`` as the Common Voice mirror's file tree.
 
-    def test_stem_is_sanitised(self, tmp_path: Path) -> None:
-        # A stem ending in an audio extension with odd characters must not yield
-        # "id.wav.wav" or a filesystem-hostile name.
-        name = write_hub_clip(
-            {"array": [0.0], "sampling_rate": 8_000, "path": "a.wav"}, tmp_path, "clip 1!.wav"
-        )
-        assert name == "clip_1_.wav"
+    Serves the train split's release TSV and one ``.tar`` per entry in
+    ``shards`` (path -> clips), next to files the loader must ignore: another
+    split's shard and the loading script. A fetch of a path in ``unreachable``
+    fails as a dropped connection would, and a path not in the tree fails as a
+    404 does. ``calls.files`` can be edited after install to corrupt a file.
+    """
+    shards = {CV_TRAIN_SHARD: CV_CLIPS} if shards is None else shards
+    files: dict[str, bytes] = {
+        "transcript/pl/train.tsv": _release_tsv(
+            CV_ROWS if rows is None else rows, CV_HEADER if header is None else header
+        ),
+        "audio/pl/dev/pl_dev_0.tar": _tar_bytes({"dev-only.mp3": b"dev"}, "pl_dev_0"),
+        "common_voice_17_0.py": b"# loading script",
+    }
+    for path, clips in shards.items():
+        files[path] = _tar_bytes(clips, path.rsplit("/", 1)[-1].removesuffix(".tar"))
+    calls = SimpleNamespace(requested=[], files=files)
 
-    def test_non_mapping_audio_is_rejected(self, tmp_path: Path) -> None:
-        with pytest.raises(DataError, match="datasets Audio mapping"):
-            write_hub_clip(None, tmp_path, "s")
+    def hf_hub_download(repo_id, filename, *, repo_type=None, revision=None):
+        assert (repo_id, repo_type) == (CV_MIRROR_REPO, "dataset")
+        calls.requested.append(filename)
+        if filename in unreachable:
+            raise OSError(f"connection reset while fetching {filename}")
+        if filename not in calls.files:
+            raise FileNotFoundError(f"404 Client Error: entry not found: {filename}")
+        local = tmp_path / "hub-cache" / filename
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(calls.files[filename])
+        return str(local)
 
-    def test_payloadless_audio_is_rejected(self, tmp_path: Path) -> None:
-        with pytest.raises(DataError, match="neither 'bytes' nor a decoded"):
-            write_hub_clip({"path": "x.wav"}, tmp_path, "s")
+    def list_repo_files(repo_id, *, repo_type=None, revision=None):
+        return list(calls.files)
+
+    module = ModuleType("huggingface_hub")
+    module.hf_hub_download = hf_hub_download
+    module.list_repo_files = list_repo_files
+    monkeypatch.setitem(sys.modules, "huggingface_hub", module)
+    return calls
 
 
 class TestBigosAudioFetch:
@@ -280,94 +297,169 @@ class TestBigosAudioFetch:
 
 
 class TestCommonVoiceAudioFetch:
-    def test_audio_download_disables_decoding(
+    def test_audio_comes_from_the_release_tsv_and_tar_shard_without_datasets(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        calls = _install_fake_hub(monkeypatch, CV_AUDIO_RECORDS)
-        DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True, limit=1)
-        assert calls.args == ("fsicoli/common_voice_17_0", "pl", "train", True)
-        assert calls.cast == ("audio", ("Audio", {"decode": False}))
+        # The crux: the mirror is a loading-script dataset that datasets>=4
+        # cannot run, so the plain release files are fetched instead and
+        # datasets is never imported.
+        block_imports(monkeypatch, "datasets")
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path)
+        DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
+        assert calls.requested == ["transcript/pl/train.tsv", CV_TRAIN_SHARD]
 
-    def test_audio_download_writes_clips_text_and_labels(
+    def test_audio_download_writes_clips_text_labels_and_metadata(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, CV_AUDIO_RECORDS)
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
         root = tmp_path / "cv"
         loader = DATASETS.create("common_voice_pl", accent_to_dialect={"małopolska": "podhale"})
 
         loader.download(root, audio=True, limit=10)
 
-        # Original mp3 bytes are written verbatim under their real extension.
-        assert len(list((root / "clips").glob("*.mp3"))) == 2
-        samples = list(
-            DATASETS.create("common_voice_pl", accent_to_dialect={"małopolska": "podhale"}).load(
-                root
-            )
-        )
-        # The speaker-less middle record is dropped, leaving two.
+        # Clips keep their release names and bytes. The speaker-less row's clip
+        # is not extracted.
+        assert sorted(p.name for p in (root / "clips").iterdir()) == [
+            "common_voice_pl_1.mp3",
+            "common_voice_pl_3.mp3",
+        ]
+        samples = list(loader.load(root))
         assert [s.speaker_id for s in samples] == ["cv-spk-1", "cv-spk-2"]
-        assert samples[0].text == "Pierwsze zdanie."
-        assert samples[0].audio_path is not None and samples[0].audio_path.is_file()
+        assert samples[0].text == 'Pierwsze "zdanie".'  # unescaped quotes survive
+        assert samples[0].audio_path is not None
         assert samples[0].audio_path.read_bytes() == b"mp3-1"
-        assert samples[0].labels.dialect == "podhale"  # mapped accent survives the round trip
-        assert samples[1].labels.dialect is None  # blank accent stays standard
+        assert samples[0].labels.dialect == "podhale"  # the mapped accent survives
+        assert samples[0].metadata["age"] == "twenties"  # every release column is kept
+        assert samples[1].labels.dialect is None  # a blank accent stays standard
 
     def test_audio_download_respects_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, CV_AUDIO_RECORDS)
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
         root = tmp_path / "cv"
         DATASETS.create("common_voice_pl").download(root, audio=True, limit=1)
-        # limit counts written rows, and the first record has a speaker.
-        assert len(list((root / "clips").glob("*.mp3"))) == 1
+        # limit counts rows with a speaker, and the first row has one.
+        assert [p.name for p in (root / "clips").iterdir()] == ["common_voice_pl_1.mp3"]
 
-    def test_empty_audio_stream_leaves_no_partial_tsv(
+    def test_clips_absent_from_the_shards_are_dropped_not_dangled(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, [])
+        shards = {CV_TRAIN_SHARD: {"common_voice_pl_1.mp3": b"mp3-1"}}
+        _install_fake_cv_mirror(monkeypatch, tmp_path, shards=shards)
         root = tmp_path / "cv"
-        with pytest.raises(DataError, match="produced no samples"):
+        DATASETS.create("common_voice_pl").download(root, audio=True)
+        samples = list(DATASETS.create("common_voice_pl").load(root))
+        assert [s.speaker_id for s in samples] == ["cv-spk-1"]
+
+    def test_clips_spread_over_several_shards_are_all_found(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        shards = {
+            "audio/pl/train/pl_train_0.tar": {"common_voice_pl_1.mp3": b"mp3-1"},
+            "audio/pl/train/pl_train_1.tar": {"common_voice_pl_3.mp3": b"mp3-3"},
+        }
+        _install_fake_cv_mirror(monkeypatch, tmp_path, shards=shards)
+        root = tmp_path / "cv"
+        DATASETS.create("common_voice_pl").download(root, audio=True)
+        assert len(list(DATASETS.create("common_voice_pl").load(root))) == 2
+
+    def test_no_further_shard_is_fetched_once_every_clip_is_found(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # A shard is hundreds of MB, so fetching one that cannot help is waste.
+        shards = {
+            "audio/pl/train/pl_train_0.tar": CV_CLIPS,
+            "audio/pl/train/pl_train_1.tar": {"other.mp3": b"other"},
+        }
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path, shards=shards)
+        DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
+        assert "audio/pl/train/pl_train_1.tar" not in calls.requested
+
+    def test_a_split_without_shards_is_an_error_that_writes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _install_fake_cv_mirror(monkeypatch, tmp_path, shards={})
+        root = tmp_path / "cv"
+        with pytest.raises(DataError, match="no audio shards"):
             DATASETS.create("common_voice_pl").download(root, audio=True)
         assert not (root / "validated.tsv").exists()
+
+    def test_a_split_without_a_transcript_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
+        with pytest.raises(DataError, match=r"could not fetch 'transcript/pl/test.tsv'"):
+            DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True, split="test")
+
+    def test_a_tsv_with_no_speakers_is_an_error_that_writes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _install_fake_cv_mirror(monkeypatch, tmp_path, rows=[CV_ROWS[1]])
+        root = tmp_path / "cv"
+        with pytest.raises(DataError, match="no rows with a speaker"):
+            DATASETS.create("common_voice_pl").download(root, audio=True)
+        assert not (root / "validated.tsv").exists()
+
+    def test_a_tsv_that_is_not_a_release_tsv_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        header = [column for column in CV_HEADER if column != "client_id"]
+        _install_fake_cv_mirror(monkeypatch, tmp_path, header=header)
+        with pytest.raises(DataError, match="not a Common Voice release TSV"):
+            DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
 
     def test_audio_download_rejects_unknown_options(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _install_fake_hub(monkeypatch, CV_AUDIO_RECORDS)
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
         with pytest.raises(ConfigurationError, match="unknown option"):
             DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True, codec="opus")
 
     def test_audio_download_needs_the_hf_extra(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        block_imports(monkeypatch, "datasets")
+        block_imports(monkeypatch, "huggingface_hub")
         with pytest.raises(MissingDependencyError, match=r"tulip-dialect\[hf\]"):
             DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
 
 
 class TestAudioFetchFailureCleanup:
-    def test_midstream_error_removes_tsv_and_clips_as_a_tulip_error(
+    def test_a_failed_shard_removes_the_tsv_and_clips_as_a_tulip_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        # A record whose audio has no payload raises mid-stream (after the first
-        # good clip was written). The partial TSV and the orphan clip must both
-        # be cleaned, and a bare library error must surface as a TulipError so
-        # download_datasets' per-corpus handler catches it.
-        records = [
-            dict(CV_AUDIO_RECORDS[0]),
-            {
-                "client_id": "cv-spk-9",
-                "sentence": "x",
-                "path": "bad.mp3",
-                "audio": {"path": "b.mp3"},
-            },
-        ]
-        _install_fake_hub(monkeypatch, records)
+        # The first shard yields a clip, then the second cannot be fetched.
+        # Neither a TSV nor that orphan clip may remain, and the error must be a
+        # TulipError so download_datasets' per-corpus handler catches it.
+        second = "audio/pl/train/pl_train_1.tar"
+        shards = {
+            CV_TRAIN_SHARD: {"common_voice_pl_1.mp3": b"mp3-1"},
+            second: {"common_voice_pl_3.mp3": b"mp3-3"},
+        }
+        _install_fake_cv_mirror(monkeypatch, tmp_path, shards=shards, unreachable=(second,))
         root = tmp_path / "cv"
-        with pytest.raises(DataError):
+        with pytest.raises(DataError, match="pl_train_1"):
             DATASETS.create("common_voice_pl").download(root, audio=True)
         assert not (root / "validated.tsv").exists()
-        assert list((root / "clips").glob("*")) == []  # the one good clip was cleaned up
+        assert list((root / "clips").iterdir()) == []
+
+    def test_a_corrupt_shard_is_a_tulip_error_and_leaves_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The first shard yields a clip, then the second is not a tar at all. A
+        # tar cut short just reads as a shorter archive, so garbage is the case
+        # that raises.
+        second = "audio/pl/train/pl_train_1.tar"
+        shards = {
+            CV_TRAIN_SHARD: {"common_voice_pl_1.mp3": b"mp3-1"},
+            second: {"common_voice_pl_3.mp3": b"mp3-3"},
+        }
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path, shards=shards)
+        calls.files[second] = b"<html>502 Bad Gateway</html>"
+        root = tmp_path / "cv"
+        with pytest.raises(DataError, match="mid-stream"):
+            DATASETS.create("common_voice_pl").download(root, audio=True)
+        assert not (root / "validated.tsv").exists()
+        assert list((root / "clips").iterdir()) == []
 
     def test_bigos_failed_tarball_removes_the_clips_this_run_extracted(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -390,11 +482,13 @@ class TestAudioFetchFailureCleanup:
         assert not (root / "manifest.csv").exists()
         assert list((root / "clips").glob("*")) == []
 
-    def test_bigos_corrupt_tarball_is_a_tulip_error_and_leaves_nothing(
+    def test_bigos_corrupt_tarball_is_a_tulip_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         # A truncated download is a library error from tarfile, which must
         # surface as a DataError so download_datasets' per-corpus handler sees it.
+        # (Cleanup after a corrupt archive that follows a good one is covered by
+        # test_a_corrupt_shard_is_a_tulip_error_and_leaves_nothing.)
         _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
         calls = _install_fake_tarball(monkeypatch, tmp_path)
         calls.archive.write_bytes(b"not a gzip stream")
@@ -623,3 +717,243 @@ class TestRemovingOnFailure:
 
         assert stuck.is_dir()
         assert not loose.exists()
+
+
+class TestSubsetOption:
+    """``--subset`` scopes a BIGOS fetch to some source corpora."""
+
+    def test_subsets_are_dropped_for_loaders_without_the_filter(self) -> None:
+        from tulip.data.download import _options_for
+
+        class NoFilter:
+            supports_audio_fetch = True
+
+        class WithFilter:
+            supports_audio_fetch = True
+            supports_subset_filter = True
+
+        options = {"audio": True, "subsets": ["sub-a"]}
+        assert _options_for(NoFilter(), options) == {"audio": True}
+        assert _options_for(WithFilter(), options) == options
+
+    def test_the_download_option_overrides_the_constructor_and_keeps_other_rows(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        records = [
+            dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
+            dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
+        ]
+        _install_fake_hub(monkeypatch, records)
+        calls = _install_fake_tarball(monkeypatch, tmp_path)
+        loader = DATASETS.create("bigos", subsets=["sub-a", "sub-b"])
+        loader.download(root, audio=True, subsets=["sub-a"])
+        loader.download(root, audio=True, subsets="sub-b")  # a lone name is one subset
+
+        assert [filename for _, filename, _ in calls.requested] == [
+            "data/sub-a/train.tar.gz",
+            "data/sub-b/train.tar.gz",
+        ]
+        subsets = sorted(s.metadata.get("subset") for s in DATASETS.create("bigos").load(root))
+        assert subsets == ["sub-a", "sub-b"]
+
+    def test_the_cli_flag_reaches_the_loader(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from typer.testing import CliRunner
+
+        from tulip.cli.app import app
+
+        records = [
+            dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
+            dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
+        ]
+        _install_fake_hub(monkeypatch, records)
+        calls = _install_fake_tarball(monkeypatch, tmp_path)
+        result = CliRunner().invoke(
+            app,
+            ["data", "download", "bigos", "--audio", "--subset", "sub-b", "--root", str(tmp_path)],
+        )
+        assert result.exit_code == 0, result.output
+        assert [filename for _, filename, _ in calls.requested] == ["data/sub-b/train.tar.gz"]
+        assert [p.name for p in (tmp_path / "bigos" / "clips").iterdir()] == ["clip1.wav"]
+
+    def test_the_cli_rejects_a_subset_without_bigos(self, tmp_path: Path) -> None:
+        from typer.testing import CliRunner
+
+        from tulip.cli.app import app
+
+        result = CliRunner().invoke(
+            app, ["data", "download", "dialektarium", "--subset", "sub-a", "--root", str(tmp_path)]
+        )
+        assert result.exit_code != 0
+        assert "--subset only applies to bigos" in result.output
+        assert "corpus acquisition" not in result.output  # nothing was attempted
+
+    def test_a_blank_subset_is_rejected_not_widened_to_every_subset(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Dropping the blank name would leave no scope, and an unscoped fetch
+        # replaces the whole manifest: the opposite of what was asked.
+        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        with pytest.raises(ConfigurationError, match="blank"):
+            DATASETS.create("bigos").download(tmp_path / "bigos", audio=True, subsets=[" "])
+
+        from typer.testing import CliRunner
+
+        from tulip.cli.app import app
+
+        result = CliRunner().invoke(
+            app, ["data", "download", "bigos", "--subset", "", "--root", str(tmp_path)]
+        )
+        assert result.exit_code != 0
+        assert "--subset needs a source corpus name" in result.output
+
+    def test_the_cli_accepts_any_spelling_the_registry_accepts(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from typer.testing import CliRunner
+
+        from tulip.cli.app import app
+
+        _install_fake_hub(monkeypatch, BIGOS_AUDIO_RECORDS)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        result = CliRunner().invoke(
+            app, ["data", "download", "BIGOS", "--subset", "sub-a", "--root", str(tmp_path)]
+        )
+        assert result.exit_code == 0, result.output
+
+    def test_named_corpora_are_checked_even_with_all(self, tmp_path: Path) -> None:
+        # Named corpora win over --all, so the subset would be silently dropped.
+        from typer.testing import CliRunner
+
+        from tulip.cli.app import app
+
+        result = CliRunner().invoke(
+            app,
+            [
+                "data",
+                "download",
+                "dialektarium",
+                "--all",
+                "--subset",
+                "sub-a",
+                "--root",
+                str(tmp_path),
+            ],
+        )
+        assert result.exit_code != 0
+        assert "--subset only applies to bigos" in result.output
+
+
+class TestBigosExistingManifestIsReadSafely:
+    def _write_manifest(self, root: Path, body: bytes) -> None:
+        root.mkdir(parents=True)
+        (root / "manifest.csv").write_bytes(body)
+
+    def test_blank_and_ragged_lines_are_skipped(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        self._write_manifest(
+            root, b"id,text,speaker_id,subset\r\nold-1,Stary.,spk-9,sub-z\r\n\r\nshort,row\r\n"
+        )
+        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        DATASETS.create("bigos", subsets=["sub-a"]).download(root)
+        subsets = sorted(s.metadata.get("subset") for s in DATASETS.create("bigos").load(root))
+        assert subsets == ["sub-a", "sub-z"]
+
+    def test_an_unreadable_manifest_is_a_tulip_error_that_changes_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        body = b"id,text,speaker_id,subset\r\nold-1,\xff\xfe,spk-9,sub-z\r\n"
+        self._write_manifest(root, body)
+        _install_fake_hub(monkeypatch, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        with pytest.raises(DataError, match="cannot read the existing"):
+            DATASETS.create("bigos", subsets=["sub-a"]).download(root)
+        assert (root / "manifest.csv").read_bytes() == body
+
+
+class TestCommonVoiceFailureSafety:
+    def test_a_failed_refetch_keeps_the_earlier_tsv_and_clips(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "cv"
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
+        DATASETS.create("common_voice_pl").download(root, audio=True)
+        before = (root / "validated.tsv").read_bytes()
+
+        # Fail while the new TSV is being written, after the header: the point
+        # where writing in place would already have truncated the good one.
+        import tulip.data.loaders._stream as stream_module
+
+        real_writer = stream_module._writer
+
+        def failing_writer(*args: object) -> object:
+            writer = real_writer(*args)
+            rows_written = 0
+
+            class Failing:
+                def writerow(self, row: object) -> None:
+                    nonlocal rows_written
+                    if rows_written == 1:
+                        raise OSError(28, "No space left on device")
+                    rows_written += 1
+                    writer.writerow(row)
+
+            return Failing()
+
+        monkeypatch.setattr(stream_module, "_writer", failing_writer)
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
+        with pytest.raises(DataError, match="No space left"):
+            DATASETS.create("common_voice_pl").download(root, audio=True)
+        monkeypatch.setattr(stream_module, "_writer", real_writer)
+
+        assert (root / "validated.tsv").read_bytes() == before
+        assert len(list(DATASETS.create("common_voice_pl").load(root))) == 2
+        assert sorted(p.name for p in root.iterdir()) == ["clips", "validated.tsv"]
+
+    def test_a_transcript_that_is_not_utf8_is_a_tulip_error(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # download_datasets only catches TulipError, so a raw decode error would
+        # abort a whole --all run instead of failing this one corpus.
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path)
+        calls.files["transcript/pl/train.tsv"] += b"cv-spk-9\t\xff\xfe.mp3\n"
+        with pytest.raises(DataError, match="not a readable release TSV"):
+            DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
+
+    def test_a_raw_release_tsv_with_a_leading_quote_loads_as_written(self, tmp_path: Path) -> None:
+        # Release TSVs are unquoted. Read with csv's default quoting, a sentence
+        # that opens with a quote mark swallowed the tabs after it.
+        root = tmp_path / "cv"
+        root.mkdir()
+        rows = [
+            dict(CV_ROWS[0], sentence='"Cytat" na początku.'),
+            CV_ROWS[2],
+        ]
+        (root / "validated.tsv").write_bytes(_release_tsv(rows, CV_HEADER))
+        samples = list(DATASETS.create("common_voice_pl").load(root))
+        assert [s.text for s in samples] == ['"Cytat" na początku.', "Trzecie zdanie."]
+        assert samples[0].metadata["age"] == "twenties"
+
+
+class TestExtractTarClips:
+    def test_names_that_could_escape_the_clips_folder_are_never_written(
+        self, tmp_path: Path
+    ) -> None:
+        from tulip.data.loaders._hub_audio import extract_tar_clips
+
+        hostile = ["C:evil.mp3", "..", "a:stream", "sub/inner.mp3"]
+        archive = tmp_path / "shard.tar"
+        archive.write_bytes(_tar_bytes(dict.fromkeys([*hostile, "ok.mp3"], b"x"), "d"))
+        clips = tmp_path / "clips"
+        clips.mkdir()
+        created: list[Path] = []
+
+        found = extract_tar_clips(archive, [*hostile, "ok.mp3"], clips, created)
+
+        assert found == {"ok.mp3"}
+        assert [p.name for p in clips.iterdir()] == ["ok.mp3"]

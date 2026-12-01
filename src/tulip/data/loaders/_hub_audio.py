@@ -1,110 +1,90 @@
-"""Materialise Hugging Face ``datasets`` audio values as local clip files.
+"""Extract audio clips from the release archives hosted on the Hugging Face Hub.
 
-The BIGOS and Common Voice loaders both stream Hub records whose ``audio``
-column is a ``datasets`` Audio value. They request that column **without
-decoding** (``datasets.Audio(decode=False)``), so each value carries the
-original encoded file as raw ``bytes``; this writes those bytes verbatim, which
-means audio fetch needs no decode backend (no ``soundfile``/``torchcodec``) and
-never re-encodes the clip. As a fallback, a value that arrives already decoded
-(a float ``array`` plus its ``sampling_rate``) is written as int16 PCM WAV with
-the standard-library :mod:`wave` module, mirroring the synthetic-audio writer.
-Reading the clips back (in the features) still needs the ``audio`` extra.
+The BIGOS and Common Voice loaders fetch audio the same way. Both corpora are
+published as loading-script datasets, which ``datasets>=4`` refuses to run, so
+neither can stream its audio column. Both also ship the raw release as plain
+archives (BIGOS one ``.tar.gz`` per source corpus, Common Voice ``.tar`` shards
+per split), and those can be fetched with ``huggingface_hub`` like any file.
+Each loader works out which clips it wants from its transcripts, fetches the
+archives, and hands them here. The clips are copied out byte for byte, so audio
+fetch needs no decode backend and never re-encodes a clip.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from pathlib import Path
+import tarfile
+from typing import TYPE_CHECKING
 
-from tulip.core.exceptions import DataError
-from tulip.data._wav import write_int16_pcm_wav
+if TYPE_CHECKING:
+    from collections.abc import Collection
+    from pathlib import Path
 
-__all__ = ["CLIPS_DIR", "write_hub_clip"]
+__all__ = ["CLIPS_DIR", "extract_tar_clips"]
 
 #: Sub-directory of a corpus root that fetched clips are written under. Both
 #: loaders record audio paths relative to the root as ``clips/<name>`` so a
 #: materialised corpus is relocatable, matching the manifest reader's contract.
 CLIPS_DIR = "clips"
 
-#: Extensions treated as an audio container when sanitising a clip stem, so a
-#: sample id that already ends in ``.wav`` does not yield ``id.wav.wav``.
-_AUDIO_SUFFIXES = frozenset({".wav", ".flac", ".mp3", ".ogg", ".opus", ".m4a", ".aac"})
+
+def _is_plain_file_name(name: str) -> bool:
+    """Whether ``name`` stays inside a directory when joined to it.
+
+    Clip names come from downloaded transcripts and archives, so they are not
+    trusted. A separator, ``.`` or ``..``, or a colon (a Windows drive such as
+    ``C:x.mp3``, or an alternate data stream) would let a write land elsewhere.
+    """
+    return bool(name) and name not in {".", ".."} and not any(c in name for c in "/\\:")
 
 
-def write_hub_clip(audio: object, clips_dir: Path, stem: str) -> str:
-    """Write one ``datasets`` Audio value under ``clips_dir``; return its file name.
+def extract_tar_clips(
+    archive: Path,
+    wanted: Collection[str],
+    clips_dir: Path,
+    created: list[Path],
+) -> set[str]:
+    """Copy the archive members named in ``wanted`` into ``clips_dir``.
+
+    Members are matched on their base name, since the releases nest clips
+    under a directory but the transcripts name them bare. Each clip is written
+    to a ``.partial`` file and then moved into place, so an interrupted run
+    never leaves a clip cut short. Every file this writes that did not exist
+    before is appended to ``created`` before it is written, so the caller can
+    remove it if the run fails. The scan stops once every wanted clip is found.
+    A wanted name that is not a plain file name is never extracted.
 
     Args:
-        audio: The record's ``audio`` column: a mapping carrying either
-            non-empty ``bytes`` (the original encoded file, the normal case
-            when the loader disabled decoding) or a decoded ``array`` with its
-            ``sampling_rate`` (the fallback).
-        clips_dir: Directory the clip is written to (created if absent).
-        stem: File-name stem for the clip; the caller is responsible for
-            passing a stem unique within the run (both loaders prefix the
-            stream index). It is still sanitised to a filesystem-safe base name.
+        archive: A tar archive, compressed or not.
+        wanted: Base names of the clips to extract.
+        clips_dir: Directory the clips are written to. It must exist.
+        created: Files new to this run, appended to as clips are written.
 
     Returns:
-        The written file's name relative to ``clips_dir`` (no directory part).
-        The raw-bytes path preserves the source extension (so an ``.mp3`` stays
-        an ``.mp3``), defaulting to ``.wav`` only when the source has none.
+        The base names extracted from this archive.
 
     Raises:
-        DataError: if ``audio`` is not an Audio mapping, or carries neither
-            usable bytes nor a decoded array.
+        tarfile.TarError: if the archive is not a readable tar file.
     """
-    if not isinstance(audio, Mapping):
-        raise DataError(
-            "audio fetch expected a datasets Audio mapping (with 'bytes' or "
-            f"'array'), got {type(audio).__name__}; is this an audio column?"
-        )
-    clips_dir.mkdir(parents=True, exist_ok=True)
-    safe = _safe_stem(stem)
-
-    raw = audio.get("bytes")
-    if raw:
-        # Preserve the source container (its bytes are unchanged): the real
-        # extension is more honest than forcing .wav, and content-sniffing
-        # decoders read it regardless. Default to .wav only for a path with none.
-        suffix = Path(str(audio.get("path") or "")).suffix or ".wav"
-        name = f"{safe}{suffix}"
-        (clips_dir / name).write_bytes(bytes(raw))
-        return name
-
-    array = audio.get("array")
-    sampling_rate = audio.get("sampling_rate")
-    if array is not None and sampling_rate:
-        name = f"{safe}.wav"
-        _write_pcm_wav(clips_dir / name, array, int(sampling_rate))
-        return name
-
-    raise DataError(
-        "audio fetch got a record whose audio has neither 'bytes' nor a decoded "
-        "'array'; the Hub may serve this column without audio payloads"
-    )
-
-
-def _safe_stem(stem: str) -> str:
-    """A filesystem-safe clip stem: drop any audio extension and odd characters."""
-    candidate = Path(stem)
-    base = candidate.stem if candidate.suffix.lower() in _AUDIO_SUFFIXES else stem
-    cleaned = "".join(char if (char.isalnum() or char in "._-") else "_" for char in base)
-    return cleaned or "clip"
-
-
-def _write_pcm_wav(path: Path, array: object, sampling_rate: int) -> None:
-    """Quantise a decoded float array to mono int16 PCM and write a WAV.
-
-    The decoded ``datasets`` array is float in ``[-1, 1]``; it is scaled to
-    int16 with an explicit little-endian dtype so the bytes are platform
-    independent, mirroring the synthetic-audio writer. A multi-channel array is
-    downmixed to mono (mean across channels) rather than flattened, so a stereo
-    decode is not silently interleaved into a doubled-length clip. numpy is
-    imported lazily so ``import tulip.data`` stays light for the text pipelines.
-    """
-    import numpy as np
-
-    signal = np.asarray(array, dtype=np.float64)
-    if signal.ndim > 1:
-        signal = signal.mean(axis=1)
-    write_int16_pcm_wav(path, signal.ravel(), sampling_rate)
+    targets = {name for name in wanted if _is_plain_file_name(name)}
+    found: set[str] = set()
+    with tarfile.open(archive, "r:*") as tar:
+        for member in tar:
+            if found == targets:
+                break
+            if not member.isfile():
+                continue
+            base = member.name.replace("\\", "/").rsplit("/", 1)[-1]
+            if base not in targets or base in found:
+                continue
+            source = tar.extractfile(member)
+            if source is None:
+                continue
+            target = clips_dir / base
+            staged = clips_dir / f"{base}.partial"
+            created.append(staged)
+            if not target.exists():
+                created.append(target)
+            staged.write_bytes(source.read())
+            staged.replace(target)
+            found.add(base)
+    return found

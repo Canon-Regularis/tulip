@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -12,15 +11,16 @@ from tulip.core.interfaces import DatasetLoader
 from tulip.core.types import DatasetInfo, DialectLabels, Sample
 from tulip.data.catalog import get_dataset_info
 from tulip.data.download import fetch_file
-from tulip.data.loaders._hub_audio import CLIPS_DIR, write_hub_clip
-from tulip.data.loaders._stream import stream_records_to_manifest
+from tulip.data.loaders._hub_audio import CLIPS_DIR, extract_tar_clips
+from tulip.data.loaders._stream import removing_on_failure, replace_manifest
 from tulip.data.registry import DATASETS
 from tulip.labels.taxonomy import DialectFamily
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
+    from types import ModuleType
 
 _logger = get_logger(__name__)
 
@@ -67,15 +67,16 @@ class CommonVoiceLoader(DatasetLoader):
 
     auto_downloadable: ClassVar[bool] = True
 
-    #: ``download(audio=True)`` streams and materialises the clips (see the
+    #: ``download(audio=True)`` fetches and materialises the clips (see the
     #: batch orchestrator in :func:`tulip.data.download.download_datasets`).
     supports_audio_fetch: ClassVar[bool] = True
 
     acquisition: ClassVar[str] = (
         "automatic (text only by default): `tulip data download common_voice_pl` "
         "fetches validated.tsv from a community mirror of the CC0 release; add "
-        "`--audio` (with `--limit`) to also stream and materialise the clips "
-        "(needs the `hf` extra; the full corpus is tens of GB) (see docs/datasets.md)"
+        "`--audio` (with `--limit`) to also fetch the clips from the mirror's audio "
+        "shard (needs the `hf` extra; the Polish train shard is about 0.7 GB) "
+        "(see docs/datasets.md)"
     )
 
     def __init__(
@@ -100,12 +101,12 @@ class CommonVoiceLoader(DatasetLoader):
         header is validated so a drifted mirror fails loudly here rather than
         quietly at load time.
 
-        Audio mode (``audio=True``, the CLI's ``--audio``) instead streams the
-        clips from the same mirror with the ``datasets`` library, writes them
-        under ``clips/`` and a matching release TSV alongside, so the standard
-        :meth:`load` picks up both text and audio offline. This is the
-        first-party real audio corpus the speech models need; pair it with
-        ``limit`` because the full corpus is tens of GB.
+        Audio mode (``audio=True``, the CLI's ``--audio``) instead fetches one
+        split's release TSV and its audio shard from the same mirror, writes the
+        clips under ``clips/`` and the matching TSV rows alongside, so the
+        standard :meth:`load` picks up both text and audio offline. This is the
+        first-party real audio corpus the speech models need. It needs no
+        ``datasets`` and no decode backend: see :meth:`_download_audio`.
 
         Args:
             root: Corpus directory (``data/raw/common_voice_pl``).
@@ -113,12 +114,12 @@ class CommonVoiceLoader(DatasetLoader):
                 (default ``"pl"``) and ``repo`` (mirror id) apply to both
                 modes; ``url`` overrides the TSV source (text mode only);
                 ``audio`` fetches the clips and ``split`` (default ``"train"``)
-                picks the streamed split (audio mode only).
+                picks the release split they come from (audio mode only).
 
         Raises:
             ConfigurationError: on unknown options.
             DataError: if the transfer fails, the file is not a Common Voice
-                release TSV, or the audio stream yields no samples.
+                release TSV, or no clip could be extracted.
             MissingDependencyError: in audio mode without the ``hf`` extra.
         """
         limit = options.pop("limit", None)
@@ -152,80 +153,67 @@ class CommonVoiceLoader(DatasetLoader):
     def _download_audio(
         self, root: Path, *, repo: str, locale: str, split: str, limit: int | None
     ) -> None:
-        """Stream clips + transcripts from the mirror into the official layout.
+        """Fetch a split's release TSV and the clips it names from the mirror.
 
-        Writes each streamed record's clip under ``clips/`` and a release TSV
-        (``self._tsv``) carrying the same ``path`` values, so :meth:`load`
-        reads the materialised corpus with no special-casing. The TSV is
-        removed on any failure so a partial fetch never masquerades as a
-        present corpus.
+        The mirror is a loading-script dataset, which ``datasets>=4`` refuses to
+        run, but its release files are plain: ``transcript/<locale>/<split>.tsv``
+        and one or more ``audio/<locale>/<split>/*.tar`` shards. Both are fetched
+        with ``huggingface_hub``. A shard downloads whole even with ``limit``
+        (the Polish train shard is about 0.7 GB, dev about 0.3 GB).
+
+        The rows whose clip was found go to ``self._tsv`` with every column of
+        the release TSV, so :meth:`load` reads the corpus offline, metadata
+        included. The TSV is written beside the current one and swapped in once
+        complete. On any failure every clip new to this run is removed and an
+        earlier TSV is left as it was, so a partial fetch never masquerades as a
+        present corpus and a failed re-fetch does not destroy a good one.
         """
-        datasets = optional_import(
-            "datasets", extra="hf", purpose="streaming Common Voice audio from the Hugging Face Hub"
+        hub = optional_import(
+            "huggingface_hub", extra="hf", purpose="fetching Common Voice audio from the Hub"
         )
-        _logger.info(
-            "streaming %s (locale=%s, split=%s) audio from the Hugging Face Hub",
-            repo,
-            locale,
-            split,
-        )
-        try:
-            stream = datasets.load_dataset(repo, locale, split=split, streaming=True)
-            # Disable decoding so each record carries the clip's original encoded
-            # bytes: audio fetch writes them verbatim and needs no decode backend.
-            stream = stream.cast_column("audio", datasets.Audio(decode=False))
-        except Exception as exc:  # datasets raises many library-specific types
-            raise DataError(
-                f"common_voice_pl: could not stream {repo!r} (locale={locale!r}, "
-                f"split={split!r}) audio from the Hub: {exc}"
-            ) from exc
-        root.mkdir(parents=True, exist_ok=True)
+        transcript = f"transcript/{locale}/{split}.tsv"
+        header, rows = _rows_with_a_speaker(_fetch(hub, repo, transcript), limit)
+        if not rows:
+            raise DataError(f"common_voice_pl: {transcript} in {repo!r} has no rows with a speaker")
+        shards = _audio_shards(hub, repo, locale, split)
+
         clips_dir = root / CLIPS_DIR
-        tsv_path = root / self._tsv
-
-        def build_row(record: Mapping[str, Any], index: int) -> tuple[list[str], list[Path]] | None:
-            row = self._audio_record_row(record, clips_dir, index)
-            if row is None:
-                return None
-            return row, [clips_dir / row[1]]
-
-        count = stream_records_to_manifest(
-            tsv_path,
-            stream,
-            build_row,
-            header=["client_id", "path", "sentence", "accents"],
-            limit=limit,
-            source="common_voice_pl",
-            empty_error=(
-                f"common_voice_pl audio download produced no samples; check the mirror "
-                f"({repo!r}, locale={locale!r}, split={split!r})"
-            ),
-            delimiter="\t",
-        )
+        clips_dir.mkdir(parents=True, exist_ok=True)
+        wanted = {row["path"].strip() for row in rows}
+        created: list[Path] = []
+        with removing_on_failure(created, source="common_voice_pl"):
+            found: set[str] = set()
+            for shard in shards:
+                if found >= wanted:
+                    break
+                _logger.info("fetching %s (%d clip(s) still wanted)", shard, len(wanted - found))
+                found |= extract_tar_clips(
+                    _fetch(hub, repo, shard), wanted - found, clips_dir, created
+                )
+            kept = [row for row in rows if row["path"].strip() in found]
+            if not kept:
+                raise DataError(
+                    f"common_voice_pl audio download extracted no clips: none of the "
+                    f"{len(wanted)} clip(s) {transcript} names were in {shards}"
+                )
+            if len(kept) < len(rows):
+                _logger.warning(
+                    "%d clip(s) named in %s were absent from the audio shards",
+                    len(rows) - len(kept),
+                    transcript,
+                )
+            count = replace_manifest(
+                root / self._tsv,
+                kept,
+                lambda row, _index: ([row.get(column) or "" for column in header], []),
+                header=header,
+                limit=None,
+                source="common_voice_pl",
+                empty_error="common_voice_pl audio download extracted no clips",
+                delimiter="\t",
+                quoted=False,  # release TSVs are never quoted; load() reads them that way
+            )
         _logger.info("common_voice_pl audio download complete: %d clips -> %s", count, clips_dir)
-
-    def _audio_record_row(
-        self, record: Mapping[str, Any], clips_dir: Path, index: int
-    ) -> list[str] | None:
-        """Materialise one streamed record's clip; return its release-TSV row.
-
-        ``None`` for rows without a ``client_id`` (speaker-disjoint splitting
-        needs one). The clip is named from the record's original ``path``,
-        prefixed with the stream index so two identical stems cannot collide,
-        and the same name goes into the TSV so it and the clip stay in step.
-        """
-        speaker = str(record.get("client_id") or "").strip()
-        if not speaker:
-            return None
-        audio = record.get("audio")
-        original = str(record.get("path") or "").strip()
-        if not original and isinstance(audio, Mapping):
-            original = str(audio.get("path") or "").strip()
-        stem = f"{index:08d}-{Path(original).stem or 'clip'}"
-        name = write_hub_clip(audio, clips_dir, stem)
-        sentence = str(record.get("sentence") or "").strip()
-        accent = str(record.get("accents") or record.get("accent") or "").strip()
-        return [speaker, name, sentence, accent]
 
     def _validate_and_truncate(self, destination: Path, limit: int | None) -> None:
         """Fail loudly on non-CV content; apply the optional row cap."""
@@ -267,7 +255,9 @@ class CommonVoiceLoader(DatasetLoader):
                 "TSVs and clips/ sit directly under this directory (see docs/datasets.md)"
             )
         with tsv_path.open("r", encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle, delimiter="\t")
+            # Release TSVs are never quoted, so a sentence that starts with a
+            # quote mark must be read as it is, not as a quoted field.
+            reader = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
             fieldnames = set(reader.fieldnames or ())
             missing = [column for column in _REQUIRED_COLUMNS if column not in fieldnames]
             if missing:
@@ -320,6 +310,67 @@ class CommonVoiceLoader(DatasetLoader):
             source="common_voice_pl",
             metadata=metadata,
         )
+
+
+def _fetch(hub: ModuleType, repo: str, filename: str) -> Path:
+    """Download one file of the mirror into the Hub cache and return its path."""
+    try:
+        return Path(hub.hf_hub_download(repo, filename, repo_type="dataset"))
+    except Exception as exc:  # hub raises many library-specific types
+        raise DataError(
+            f"common_voice_pl: could not fetch {filename!r} from {repo!r}: {exc}"
+        ) from exc
+
+
+def _audio_shards(hub: ModuleType, repo: str, locale: str, split: str) -> list[str]:
+    """The mirror's tar shards for one locale and split, in name order."""
+    prefix = f"audio/{locale}/{split}/"
+    try:
+        files = hub.list_repo_files(repo, repo_type="dataset")
+    except Exception as exc:  # hub raises many library-specific types
+        raise DataError(f"common_voice_pl: could not list the files of {repo!r}: {exc}") from exc
+    shards = sorted(name for name in files if name.startswith(prefix) and name.endswith(".tar"))
+    if not shards:
+        raise DataError(
+            f"common_voice_pl: {repo!r} has no audio shards under {prefix!r}; "
+            "check the locale and split, or whether the mirror changed layout"
+        )
+    return shards
+
+
+def _rows_with_a_speaker(tsv: Path, limit: int | None) -> tuple[list[str], list[dict[str, str]]]:
+    """Read a release TSV: its header, and up to ``limit`` rows with a speaker.
+
+    Release TSVs are not quoted, so a quote inside a sentence is read as text.
+    A row needs a ``client_id`` (speaker-disjoint splitting groups on it) and a
+    clip ``path``.
+
+    Raises:
+        DataError: if the file lacks the standard release columns, or is not
+            UTF-8 tab-separated text.
+    """
+    try:
+        with tsv.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
+            header = list(reader.fieldnames or ())
+            missing = [column for column in _REQUIRED_COLUMNS if column not in header]
+            if missing:
+                raise DataError(
+                    f"common_voice_pl: {tsv.name} is not a Common Voice release TSV "
+                    f"(missing column(s): {', '.join(missing)}); the mirror may have changed layout"
+                )
+            rows: list[dict[str, str]] = []
+            for row in reader:
+                if limit is not None and len(rows) >= limit:
+                    break
+                if (row.get("client_id") or "").strip() and (row.get("path") or "").strip():
+                    rows.append(row)
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise DataError(
+            f"common_voice_pl: {tsv.name} is not a readable release TSV: {exc}; "
+            "the mirror may have changed layout"
+        ) from exc
+    return header, rows
 
 
 __all__ = ["CommonVoiceLoader"]

@@ -525,7 +525,7 @@ def test_bigos_script_removal_is_reported_as_itself(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr("tulip.data.loaders.bigos.optional_import", lambda *a, **k: fake)
 
     with pytest.raises(DataError) as excinfo:
-        list(BigosLoader()._stream_records())
+        list(BigosLoader()._stream_records(None))
     message = str(excinfo.value)
     assert "script support" in message
     assert "refs/convert/parquet" in message

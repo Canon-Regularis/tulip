@@ -57,6 +57,12 @@ def data_download(
         help="Also fetch audio clips for loaders that support it (bigos, common_voice_pl); "
         "pair with --limit, the full corpora are tens of GB.",
     ),
+    subsets: list[str] | None = typer.Option(
+        None,
+        "--subset",
+        help="BIGOS source corpus to fetch (e.g. pwr-viu-unk); repeat for several. "
+        "Other subsets already in a manifest of the same kind (text-only or audio) are kept.",
+    ),
 ) -> None:
     """Download every corpus that has an automatic source; print exact steps for the rest.
 
@@ -65,15 +71,27 @@ def data_download(
     and tells you precisely what remains.
     """
     from tulip.core.exceptions import ConfigurationError
-    from tulip.data import DownloadStatus, download_datasets
+    from tulip.data import DATASETS, DownloadStatus, download_datasets
 
     if not names and not all_datasets:
         raise ConfigurationError("name at least one corpus, or pass --all")
+    if subsets is not None and any(not name.strip() for name in subsets):
+        raise ConfigurationError("--subset needs a source corpus name, e.g. --subset pwr-viu-unk")
+    # Named corpora win over --all, so check them whenever they are given. The
+    # registry resolves names (case, '-' for '_'), so ask it rather than compare.
+    if (
+        subsets
+        and names
+        and not any(getattr(DATASETS.get(name), "supports_subset_filter", False) for name in names)
+    ):
+        raise ConfigurationError("--subset only applies to bigos; name it, or pass --all")
     options: dict[str, object] = {}
     if limit is not None:
         options["limit"] = limit
     if audio:
         options["audio"] = True
+    if subsets:
+        options["subsets"] = subsets
     reports = download_datasets(
         names if names else None,
         root,

@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import csv
-import tarfile
 from collections import defaultdict
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Sample
 from tulip.data.loaders._base import ManifestBackedLoader
-from tulip.data.loaders._hub_audio import CLIPS_DIR
-from tulip.data.loaders._stream import removing_on_failure, stream_records_to_manifest
+from tulip.data.loaders._hub_audio import CLIPS_DIR, extract_tar_clips
+from tulip.data.loaders._stream import removing_on_failure, replace_manifest
 from tulip.data.manifest import surrogate_speaker_id
 from tulip.data.registry import DATASETS
 from tulip.utils.logging import get_logger
@@ -19,7 +19,6 @@ from tulip.utils.optional import optional_import
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
-    from pathlib import Path
     from types import ModuleType
 
 _logger = get_logger(__name__)
@@ -44,6 +43,26 @@ PARQUET_REVISION = "refs/convert/parquet"
 #: Per-subset audio lives in release tarballs; the parquet conversion drops the
 #: audio column, so clips are matched to records on this field.
 _AUDIO_NAME_FIELD = "audiopath_bigos"
+
+
+def _as_subsets(value: str | Iterable[str] | None) -> frozenset[str] | None:
+    """Normalise a subsets argument, treating a lone string as one subset.
+
+    Without this, ``subsets="pwr-viu-unk"`` would become a set of characters
+    and silently match nothing.
+
+    Raises:
+        ConfigurationError: if subsets are given but every name is blank. A
+            blank ``--subset`` must not quietly become an unscoped fetch, which
+            would replace the whole manifest.
+    """
+    if value is None:
+        return None
+    names = [value] if isinstance(value, str) else list(value)
+    cleaned = frozenset(name.strip() for name in names if name.strip())
+    if names and not cleaned:
+        raise ConfigurationError("bigos: every subset name given is blank")
+    return cleaned or None
 
 
 @DATASETS.register("bigos")
@@ -91,12 +110,17 @@ class BigosLoader(ManifestBackedLoader):
     #: batch orchestrator in :func:`tulip.data.download.download_datasets`).
     supports_audio_fetch: ClassVar[bool] = True
 
+    #: ``download(subsets=...)`` scopes a fetch to some source corpora (the
+    #: CLI's ``--subset``), keeping the manifest rows of the others.
+    supports_subset_filter: ClassVar[bool] = True
+
     acquisition: ClassVar[str] = (
         "automatic with a Hugging Face login (the dataset is gated): accept the "
         f"conditions at https://huggingface.co/datasets/{DEFAULT_HF_DATASET}, "
         "authenticate (`hf auth login` or HF_TOKEN), then `tulip data download "
         "bigos` streams the transcriptions into data/raw/bigos/manifest.csv "
-        "(text-only; add --audio for the clips; requires the `hf` extra)"
+        "(text-only; add --audio for the clips and --subset to fetch a few source "
+        "corpora at a time; requires the `hf` extra)"
     )
 
     def __init__(
@@ -117,7 +141,7 @@ class BigosLoader(ManifestBackedLoader):
         self._hf_config = hf_config
         self._revision = revision
         self._split = split
-        self._subsets = frozenset(subsets) if subsets else None
+        self._subsets = _as_subsets(subsets)
         self._limit = limit
 
     def is_available(self, root: Path) -> bool:
@@ -143,11 +167,17 @@ class BigosLoader(ManifestBackedLoader):
         gives the speech models a first-party real corpus. Combine with
         ``limit`` to fetch a tractable slice.
 
+        A fetch scoped to some subsets keeps the manifest rows of every other
+        subset, so a corpus can be assembled a few subsets at a time. A fetch
+        that fails or yields nothing leaves the existing manifest as it was.
+
         Args:
             root: Corpus directory (``data/raw/bigos``).
             **options: ``limit`` overrides the constructor's sample cap;
-                ``audio`` also fetches the clips (verbatim from the release
-                tarballs, so no audio extra is needed).
+                ``subsets`` overrides the constructor's source corpora for this
+                fetch (the CLI's ``--subset``); ``audio`` also fetches the clips
+                (verbatim from the release tarballs, so no audio extra is
+                needed).
 
         Raises:
             ConfigurationError: on unknown options.
@@ -157,13 +187,15 @@ class BigosLoader(ManifestBackedLoader):
         """
         limit = options.pop("limit", self._limit)
         audio = bool(options.pop("audio", False))
+        requested = _as_subsets(options.pop("subsets", None))
         if options:
             raise ConfigurationError(
                 f"bigos download got unknown option(s): {', '.join(sorted(options))}"
             )
+        subsets = requested if requested is not None else self._subsets
         root.mkdir(parents=True, exist_ok=True)
         if audio:
-            self._download_with_audio(root, limit=limit)
+            self._download_with_audio(root, limit=limit, subsets=subsets)
             return
 
         def build_row(record: dict[str, Any], index: int) -> tuple[list[Any], list[Path]] | None:
@@ -181,10 +213,11 @@ class BigosLoader(ManifestBackedLoader):
         manifest_path = root / "manifest.csv"
         count = self._write_manifest(
             manifest_path,
-            self._stream_records(),
+            self._stream_records(subsets),
             build_row,
             header=["id", "text", "speaker_id", "subset"],
             limit=limit,
+            subsets=subsets,
             empty_error=(
                 "bigos download produced no samples; check the Hub dataset "
                 f"({self._hf_dataset!r}, config={self._hf_config!r}, split={self._split!r})"
@@ -200,6 +233,7 @@ class BigosLoader(ManifestBackedLoader):
         *,
         header: list[str],
         limit: int | None,
+        subsets: frozenset[str] | None,
         empty_error: str,
     ) -> int:
         """Write the manifest beside the current one, then swap it in.
@@ -212,29 +246,25 @@ class BigosLoader(ManifestBackedLoader):
         Returns:
             The number of rows this fetch wrote, not counting retained rows.
         """
-        retained = self._rows_to_retain(manifest_path, header)
-        partial = manifest_path.with_name(f"{manifest_path.name}.partial")
-        count = stream_records_to_manifest(
-            partial,
+        retained = self._rows_to_retain(manifest_path, header, subsets)
+        count = replace_manifest(
+            manifest_path,
             records,
             build_row,
             header=header,
             limit=limit,
             source="bigos",
             empty_error=empty_error,
+            trailing_rows=retained,
             progress_every=5000,
         )
-        with removing_on_failure([partial], source="bigos"):
-            if retained:
-                with partial.open("a", encoding="utf-8", newline="") as handle:
-                    csv.writer(handle).writerows(retained)
-                _logger.info(
-                    "kept %d existing row(s) from subsets outside this fetch", len(retained)
-                )
-            partial.replace(manifest_path)
+        if retained:
+            _logger.info("kept %d existing row(s) from subsets outside this fetch", len(retained))
         return count
 
-    def _rows_to_retain(self, manifest_path: Path, header: list[str]) -> list[list[str]]:
+    def _rows_to_retain(
+        self, manifest_path: Path, header: list[str], subsets: frozenset[str] | None
+    ) -> list[list[str]]:
         """Existing manifest rows this fetch must not delete.
 
         Audio ships as one tarball per source corpus, so a corpus is naturally
@@ -246,25 +276,44 @@ class BigosLoader(ManifestBackedLoader):
 
         Rows are kept only when the existing file has exactly this fetch's
         columns, so a text-only manifest and an audio one never merge into a
-        ragged file.
-        """
-        if not self._subsets or not manifest_path.is_file():
-            return []
-        with manifest_path.open("r", encoding="utf-8", newline="") as handle:
-            reader = csv.reader(handle)
-            existing = next(reader, None)
-            if existing != header:
-                _logger.info(
-                    "replacing %s rather than merging: its columns %s differ from this fetch's %s",
-                    manifest_path.name,
-                    existing,
-                    header,
-                )
-                return []
-            subset_at = header.index("subset")
-            return [row for row in reader if row[subset_at] not in self._subsets]
+        ragged file. That case is logged as a warning, since the earlier rows
+        are then dropped. Lines with the wrong number of fields are skipped.
 
-    def _download_with_audio(self, root: Path, *, limit: int | None) -> None:
+        Raises:
+            DataError: if the existing manifest cannot be read as CSV text.
+        """
+        if not subsets or not manifest_path.is_file():
+            return []
+        try:
+            with manifest_path.open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.reader(handle)
+                existing = next(reader, None)
+                if existing != header:
+                    _logger.warning(
+                        "replacing %s rather than merging, so its rows from other subsets "
+                        "are dropped: its columns %s differ from this fetch's %s (a text-only "
+                        "manifest and an audio one are never merged)",
+                        manifest_path.name,
+                        existing,
+                        header,
+                    )
+                    return []
+                subset_at = header.index("subset")
+                return [
+                    row
+                    for row in reader
+                    if len(row) == len(header) and row[subset_at] not in subsets
+                ]
+        except (UnicodeDecodeError, csv.Error) as exc:
+            raise DataError(
+                f"bigos: cannot read the existing {manifest_path} to keep its other "
+                f"subsets: {exc}; "
+                "fix or remove it, or fetch without --subset to replace it"
+            ) from exc
+
+    def _download_with_audio(
+        self, root: Path, *, limit: int | None, subsets: frozenset[str] | None
+    ) -> None:
         """Write the manifest and materialise its clips from the release tarballs.
 
         The parquet conversion this loader streams carries transcriptions and
@@ -284,7 +333,7 @@ class BigosLoader(ManifestBackedLoader):
         wanted: dict[str, dict[str, Sample]] = defaultdict(dict)
         ordered: list[tuple[Sample, str, str]] = []
         seen = 0
-        for index, record in enumerate(self._stream_records()):
+        for index, record in enumerate(self._stream_records(subsets)):
             if limit is not None and len(ordered) >= limit:
                 break
             seen += 1
@@ -308,7 +357,8 @@ class BigosLoader(ManifestBackedLoader):
             )
             raise DataError(
                 f"bigos audio download produced no samples ({self._hf_dataset!r}, "
-                f"split={self._split!r}, subsets={self._subsets}): {detail}"
+                f"split={self._split!r}, subsets={sorted(subsets) if subsets else None}): "
+                f"{detail}"
             )
 
         clips_dir = root / CLIPS_DIR
@@ -354,6 +404,7 @@ class BigosLoader(ManifestBackedLoader):
                 build_row,
                 header=["id", "text", "speaker_id", "subset", "audio_path"],
                 limit=None,
+                subsets=subsets,
                 empty_error="bigos audio download extracted no clips",
             )
         _logger.info("bigos audio download complete: %d clip(s) -> %s", count, clips_dir)
@@ -367,10 +418,8 @@ class BigosLoader(ManifestBackedLoader):
     ) -> set[str]:
         """Fetch each subset's tarball and extract the wanted clips from it.
 
-        Every file this writes that did not exist before is appended to
-        ``created`` before it is written, so the caller can remove it if the run
-        fails. A clip that already exists is replaced in one step, so an
-        interrupted run never leaves it cut short.
+        See :func:`~tulip.data.loaders._hub_audio.extract_tar_clips` for how
+        ``created`` is filled.
 
         Returns:
             The names of the clips extracted.
@@ -385,31 +434,16 @@ class BigosLoader(ManifestBackedLoader):
                 )
             except Exception as exc:  # hub raises many library-specific types
                 raise DataError(f"bigos: could not fetch {archive!r}: {exc}") from exc
-            with tarfile.open(local, "r:gz") as tar:
-                for member in tar:
-                    if not member.isfile():
-                        continue
-                    base = member.name.replace("\\", "/").rsplit("/", 1)[-1]
-                    if base not in names or base in extracted:
-                        continue
-                    source = tar.extractfile(member)
-                    if source is None:
-                        continue
-                    target = clips_dir / base
-                    staged = clips_dir / f"{base}.partial"
-                    created.append(staged)
-                    if not target.exists():
-                        created.append(target)
-                    staged.write_bytes(source.read())
-                    staged.replace(target)
-                    extracted.add(base)
+            extracted |= extract_tar_clips(
+                Path(local), names.keys() - extracted, clips_dir, created
+            )
             _logger.info("%s: %d clip(s) extracted so far", subset, len(extracted))
         return extracted
 
     def _load_from_hub(self, limit: int | None = None) -> Iterator[Sample]:
         """Stream text-only samples from the Hub."""
         count = 0
-        for index, record in enumerate(self._stream_records()):
+        for index, record in enumerate(self._stream_records(self._subsets)):
             if limit is not None and count >= limit:
                 break
             sample = self._record_to_sample(record, index)
@@ -418,7 +452,7 @@ class BigosLoader(ManifestBackedLoader):
             count += 1
             yield sample
 
-    def _stream_records(self) -> Iterator[dict[str, Any]]:
+    def _stream_records(self, subsets: frozenset[str] | None) -> Iterator[dict[str, Any]]:
         """Stream raw Hub records (lazy ``datasets`` import).
 
         Records come from the parquet conversion rather than the dataset branch
@@ -426,7 +460,7 @@ class BigosLoader(ManifestBackedLoader):
         column, so clips are fetched separately from the release tarballs; see
         :meth:`_download_with_audio`.
 
-        When ``subsets`` is configured, records from other source corpora are
+        When ``subsets`` is given, records from other source corpora are
         skipped here, which is what keeps an audio fetch to a few tractable
         tarballs instead of the full 28 GB.
         """
@@ -466,7 +500,7 @@ class BigosLoader(ManifestBackedLoader):
                 )
             raise DataError(message) from exc
         for record in stream:
-            if self._subsets and str(record.get("dataset") or "") not in self._subsets:
+            if subsets and str(record.get("dataset") or "") not in subsets:
                 continue
             yield record
 
