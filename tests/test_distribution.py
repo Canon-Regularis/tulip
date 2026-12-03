@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError
+from importlib.metadata import PackageNotFoundError, metadata
 from importlib.metadata import version as metadata_version
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -64,6 +64,9 @@ class TestMatchesPyproject:
 
     def test_package_version_is_the_project_version(self) -> None:
         assert tulip.__version__ == _project()["version"]
+
+    def test_installed_metadata_carries_the_project_licence(self) -> None:
+        assert metadata(DISTRIBUTION)["License-Expression"] == _project()["license"]
 
 
 class TestInstallCommand:

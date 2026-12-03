@@ -1,15 +1,15 @@
-"""``tulip cite``: citation strings and a version-parity guard.
+"""``tulip cite``: citation strings and a metadata-parity guard.
 
 A citable benchmark carries its citation metadata in the repository, and that
 metadata must not drift from the package. This module reads the committed
 ``CITATION.cff`` and renders it as BibTeX or APA, and it checks that the version
-stated in ``CITATION.cff`` and ``.zenodo.json`` still matches the package version
-in ``pyproject.toml``.
+and the licence stated in ``CITATION.cff`` and ``.zenodo.json`` still match the
+package's in ``pyproject.toml``.
 
-``pyproject.toml`` is the single source of truth for the version. The check reads
-all three from committed files (not the installed metadata), so it is hermetic
-and gives the same answer in CI as on a laptop. A drift is an error, because a
-release that bumps the package but forgets the citation files ships a wrong
+``pyproject.toml`` is the single source of truth for both. The check reads all
+three from committed files (not the installed metadata), so it is hermetic and
+gives the same answer in CI as on a laptop. A drift is an error, because a
+release that changes the package but forgets the citation files ships a wrong
 citation.
 """
 
@@ -29,10 +29,12 @@ if TYPE_CHECKING:
     from typing import Any
 
 __all__ = [
+    "check_license_parity",
     "check_version_parity",
     "format_apa",
     "format_bibtex",
     "load_citation",
+    "project_license",
     "project_version",
     "render_citation",
 ]
@@ -60,19 +62,44 @@ def find_repo_root(start: Path | None = None) -> Path:
     raise ConfigurationError("could not locate pyproject.toml above the working directory")
 
 
+def _project_table(root: Path | None) -> dict[str, Any]:
+    """Return the ``[project]`` table of ``pyproject.toml``, or an empty one."""
+    root = root or find_repo_root()
+    with (root / "pyproject.toml").open("rb") as handle:
+        data = tomllib.load(handle)
+    project = data.get("project", {})
+    return project if isinstance(project, dict) else {}
+
+
 def project_version(root: Path | None = None) -> str:
     """Read the canonical package version from ``pyproject.toml``.
 
     Raises:
         ConfigurationError: if the version is missing from ``[project]``.
     """
-    root = root or find_repo_root()
-    with (root / "pyproject.toml").open("rb") as handle:
-        data = tomllib.load(handle)
-    version = data.get("project", {}).get("version")
+    version = _project_table(root).get("version")
     if not isinstance(version, str):
         raise ConfigurationError("pyproject.toml has no [project] version string")
     return version
+
+
+def project_license(root: Path | None = None) -> str:
+    """Read the canonical licence from ``pyproject.toml``.
+
+    The licence must be an SPDX expression string such as ``"Apache-2.0"``. The
+    older ``{ file = ... }`` table names no licence that the citation files
+    could be compared with, so it is rejected.
+
+    Raises:
+        ConfigurationError: if ``[project]`` has no licence string.
+    """
+    license_ = _project_table(root).get("license")
+    if not isinstance(license_, str) or not license_.strip():
+        raise ConfigurationError(
+            "pyproject.toml has no [project] license string; "
+            'use an SPDX expression such as license = "Apache-2.0"'
+        )
+    return license_.strip()
 
 
 def load_citation(root: Path | None = None) -> dict[str, Any]:
@@ -106,13 +133,48 @@ def check_version_parity(root: Path | None = None) -> list[str]:
     if str(citation_version) != canonical:
         drift.append(f"{_CITATION_FILE} version {citation_version!r} != pyproject {canonical!r}")
 
-    zenodo_path = root / _ZENODO_FILE
-    if zenodo_path.is_file():
-        zenodo_version = json.loads(zenodo_path.read_text(encoding="utf-8")).get("version")
+    zenodo = _load_zenodo(root)
+    if zenodo is not None:
+        zenodo_version = zenodo.get("version")
         if str(zenodo_version) != canonical:
             drift.append(f"{_ZENODO_FILE} version {zenodo_version!r} != pyproject {canonical!r}")
 
     return drift
+
+
+def check_license_parity(root: Path | None = None) -> list[str]:
+    """Compare the citation files' licences against ``pyproject.toml``.
+
+    SPDX identifiers are case-insensitive, and Zenodo spells its own ids in
+    lower case (``apache-2.0``), so case is ignored. A file that states no
+    licence counts as drift, since its citation would then carry none.
+
+    Returns:
+        A list of human-readable drift messages. Empty means every file agrees
+        with the package licence.
+    """
+    root = root or find_repo_root()
+    canonical = project_license(root)
+    stated = {_CITATION_FILE: load_citation(root).get("license")}
+    zenodo = _load_zenodo(root)
+    if zenodo is not None:
+        stated[_ZENODO_FILE] = zenodo.get("license")
+    return [
+        f"{name} license {value!r} != pyproject {canonical!r}"
+        for name, value in stated.items()
+        if not isinstance(value, str) or value.strip().casefold() != canonical.casefold()
+    ]
+
+
+def _load_zenodo(root: Path) -> dict[str, Any] | None:
+    """Parse ``.zenodo.json``, or return ``None`` when the repository has none."""
+    path = root / _ZENODO_FILE
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ConfigurationError(f"{_ZENODO_FILE} is not a JSON object")
+    return data
 
 
 def _authors(citation: Mapping[str, Any]) -> list[tuple[str, str]]:

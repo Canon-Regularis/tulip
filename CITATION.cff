@@ -13,7 +13,7 @@ authors:
     email: matthewmiezaniec1@gmail.com
 version: 0.1.0
 date-released: 2026-07-16
-license: MIT
+license: Apache-2.0
 repository-code: "https://github.com/Canon-Regularis/tulip"
 url: "https://github.com/Canon-Regularis/tulip"
 keywords:

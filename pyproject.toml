@@ -1,5 +1,6 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+# 1.27 is the first hatchling that writes a PEP 639 License-Expression.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -11,7 +12,10 @@ version = "0.1.0"
 description = "Polish Dialect Typology and Regional Speech Classification Analysis System"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { file = "LICENSE" }
+# An SPDX expression, which PyPI shows as the licence. `tulip cite --check` keeps
+# CITATION.cff and .zenodo.json in step with it.
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Matthew Miezaniec", email = "matthewmiezaniec1@gmail.com" }]
 keywords = [
     "nlp",
@@ -24,7 +28,6 @@ keywords = [
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Natural Language :: Polish",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",

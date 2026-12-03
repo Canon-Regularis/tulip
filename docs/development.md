@@ -84,7 +84,8 @@ publishing. Documentation deploys to GitHub Pages on every push to `main`.
 1. `python -m pytest` green locally and in CI. `ruff format --check`,
    `ruff check`, and `mypy` clean.
 2. Bump `version` in `pyproject.toml`, and match it in `CITATION.cff` and
-   `.zenodo.json` (`tulip cite --check` verifies the parity).
+   `.zenodo.json`. `tulip cite --check` verifies that the version and the
+   licence agree across all three files.
 3. Move the `[Unreleased]` items in `CHANGELOG.md` into a dated section for the
    new version. The workflow refuses a tag with no matching section.
 4. Update the README and docs for any new components or CLI surface.
