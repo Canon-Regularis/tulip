@@ -88,6 +88,7 @@ source_modules =
     tulip._serialize
     tulip._stats
     tulip._jsonio
+    tulip._distribution
 forbidden_modules =
     tulip.data
     tulip.models

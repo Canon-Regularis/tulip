@@ -78,6 +78,10 @@ locks, model sidecars, and the registry index. It sits at the root, not in the f
 `utils/`, so `data`, `models`, `evaluation`, and `deploy` can all share it
 without a dependency cycle.
 
+`_distribution.py`, also at the root, is the one place that names the PyPI
+distribution, `tulip-dialect`. The import package stays `tulip`. `__version__`
+is read through that name, and the install hints are built from it.
+
 Files marked `[frozen]` are foundation-owned: do not modify them. If a frozen
 API blocks you, code around it and report the friction in your summary instead
 of editing it.

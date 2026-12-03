@@ -27,6 +27,7 @@ import platform
 from pydantic import BaseModel, ConfigDict
 
 from tulip import __version__
+from tulip._distribution import install_command
 from tulip.utils.optional import is_available
 
 __all__ = [
@@ -75,7 +76,7 @@ class ExtraStatus(BaseModel):
     @property
     def install_hint(self) -> str:
         """The command that installs this extra."""
-        return f"pip install 'tulip-dialect[{self.name}]'"
+        return install_command(self.name)
 
 
 class ComponentStatus(BaseModel):

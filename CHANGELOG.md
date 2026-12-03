@@ -5,6 +5,13 @@ Changelog, and the project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- An installed tulip reported version 0.0.0.dev0 because it looked up the
+  pre-rename distribution name. The version now comes from `tulip-dialect`, and
+  `tulip doctor` prints install hints in double quotes so they also work in
+  Windows cmd.exe.
+
 ## [0.1.0] - 2026-07-16
 
 First public release.

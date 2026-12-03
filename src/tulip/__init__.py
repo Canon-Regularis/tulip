@@ -9,13 +9,11 @@ Heavy subsystems are imported lazily; ``import tulip`` stays cheap.
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
-try:
-    __version__ = version("tulip")
-except PackageNotFoundError:  # running from a source checkout without installation
-    __version__ = "0.0.0.dev0"
+from tulip._distribution import installed_version
+
+__version__ = installed_version()
 
 _LAZY_EXPORTS = {
     "Sample": "tulip.core.types",
