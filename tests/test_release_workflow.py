@@ -8,14 +8,17 @@ parallel again, or publishes without testing the tag, fails here first.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
+import tomllib
 import yaml
 
 # tests/ sits directly under the repository root.
-_WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+_ROOT = Path(__file__).resolve().parents[1]
+_WORKFLOWS = _ROOT / ".github" / "workflows"
 
 
 def _load(name: str) -> dict[str, Any]:
@@ -68,3 +71,41 @@ def test_every_release_job_is_gated(release_jobs: dict[str, Any]) -> None:
 def test_strict_docs_build_runs_on_a_release() -> None:
     condition = _load("ci.yml")["jobs"]["docs"]["if"]
     assert "github.ref_type == 'tag'" in condition
+
+
+# The awk program release.yml uses to cut this version's notes out of
+# CHANGELOG.md. The port below must stay in step with it.
+_NOTES_AWK = (
+    r"""'$0 ~ "^## \\[" ver "\\]" {flag=1; next} /^## \[/ {flag=0} /^\[[^]]*\]: / {flag=0} flag'"""
+)
+
+
+def _release_notes(changelog: str, version: str) -> str:
+    """Cut a version's notes out of the CHANGELOG exactly as the awk does."""
+    notes: list[str] = []
+    taking = False
+    for line in changelog.splitlines():
+        if re.match(rf"## \[{re.escape(version)}\]", line):
+            taking = True
+            continue
+        if line.startswith("## ["):
+            taking = False
+        if re.match(r"\[[^]]*\]: ", line):
+            taking = False
+        if taking:
+            notes.append(line)
+    return "\n".join(notes)
+
+
+def test_release_notes_awk_is_the_one_ported_here() -> None:
+    assert _NOTES_AWK in (_WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+
+
+def test_this_version_has_release_notes() -> None:
+    with (_ROOT / "pyproject.toml").open("rb") as handle:
+        version = tomllib.load(handle)["project"]["version"]
+    notes = _release_notes((_ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), version)
+    assert "### Added" in notes
+    # The notes stop before the next version heading and the link definitions.
+    assert "## [" not in notes
+    assert "]: https://" not in notes
