@@ -8,8 +8,10 @@ import pytest
 from typer.testing import CliRunner
 
 from tulip.cli._cite import (
+    check_license_parity,
     check_version_parity,
     find_repo_root,
+    project_license,
     project_version,
     render_citation,
 )
@@ -127,3 +129,89 @@ def test_check_version_parity_flags_zenodo_drift(tmp_path) -> None:
     drift = check_version_parity(tmp_path)
     assert any(".zenodo.json" in message for message in drift)
     assert not any("CITATION.cff" in message for message in drift)  # citation agrees
+
+
+# ------------------------------------------------------------- licence parity
+
+
+def _write_repo(
+    root: Path,
+    *,
+    project_license: str | None = '"Apache-2.0"',
+    citation_license: str | None = "Apache-2.0",
+    zenodo_license: str | None = "apache-2.0",
+) -> None:
+    """Write a minimal repository whose three metadata files state a licence each.
+
+    ``None`` leaves that licence out; a ``None`` Zenodo licence also leaves out
+    the whole ``.zenodo.json``.
+    """
+    pyproject = '[project]\nname = "x"\nversion = "1.0.0"\n'
+    if project_license is not None:
+        pyproject += f"license = {project_license}\n"
+    (root / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    citation = 'cff-version: 1.2.0\nversion: "1.0.0"\n'
+    if citation_license is not None:
+        citation += f"license: {citation_license}\n"
+    (root / "CITATION.cff").write_text(citation, encoding="utf-8")
+    if zenodo_license is not None:
+        (root / ".zenodo.json").write_text(
+            f'{{"version": "1.0.0", "license": "{zenodo_license}"}}', encoding="utf-8"
+        )
+
+
+def test_committed_metadata_licences_agree() -> None:
+    assert check_license_parity(_REPO_ROOT) == []
+
+
+def test_bibtex_carries_the_apache_licence() -> None:
+    assert "license = {Apache-2.0}" in render_citation("bibtex", _REPO_ROOT)
+
+
+def test_licence_parity_ignores_case(tmp_path: Path) -> None:
+    # Zenodo spells its own id in lower case; SPDX ids are case-insensitive.
+    _write_repo(tmp_path, citation_license="APACHE-2.0", zenodo_license="apache-2.0")
+    assert check_license_parity(tmp_path) == []
+
+
+def test_licence_parity_flags_the_citation_file(tmp_path: Path) -> None:
+    _write_repo(tmp_path, citation_license="MIT")
+    drift = check_license_parity(tmp_path)
+    assert len(drift) == 1
+    assert "CITATION.cff" in drift[0]
+    assert "MIT" in drift[0]
+
+
+def test_licence_parity_flags_the_zenodo_file(tmp_path: Path) -> None:
+    _write_repo(tmp_path, zenodo_license="mit")
+    drift = check_license_parity(tmp_path)
+    assert len(drift) == 1
+    assert ".zenodo.json" in drift[0]
+
+
+def test_licence_parity_flags_a_missing_licence(tmp_path: Path) -> None:
+    _write_repo(tmp_path, citation_license=None)
+    drift = check_license_parity(tmp_path)
+    assert len(drift) == 1
+    assert "CITATION.cff" in drift[0]
+    assert "None" in drift[0]
+
+
+def test_licence_parity_without_a_zenodo_file(tmp_path: Path) -> None:
+    _write_repo(tmp_path, zenodo_license=None)
+    assert check_license_parity(tmp_path) == []
+
+
+@pytest.mark.parametrize("value", [None, '{ file = "LICENSE" }', '"  "'])
+def test_project_license_needs_an_spdx_string(tmp_path: Path, value: str | None) -> None:
+    _write_repo(tmp_path, project_license=value)
+    with pytest.raises(ConfigurationError, match="SPDX"):
+        project_license(tmp_path)
+
+
+def test_cite_check_reports_licence_drift(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_repo(tmp_path, citation_license="MIT")
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check"])
+    assert result.exit_code == 1
+    assert "CITATION.cff license 'MIT'" in result.output
