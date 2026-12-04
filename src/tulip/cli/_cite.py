@@ -4,7 +4,8 @@ A citable benchmark carries its citation metadata in the repository, and that
 metadata must not drift from the package. This module reads the committed
 ``CITATION.cff`` and renders it as BibTeX or APA, and it checks that the version
 and the licence stated in ``CITATION.cff`` and ``.zenodo.json`` still match the
-package's in ``pyproject.toml``.
+package's in ``pyproject.toml``, and that ``CHANGELOG.md`` dates that version on
+the citation's release day.
 
 ``pyproject.toml`` is the single source of truth for both. The check reads all
 three from committed files (not the installed metadata), so it is hermetic and
@@ -16,6 +17,7 @@ citation.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
     from typing import Any
 
 __all__ = [
+    "check_changelog_parity",
     "check_license_parity",
     "check_version_parity",
     "format_apa",
@@ -39,6 +42,7 @@ __all__ = [
     "render_citation",
 ]
 
+_CHANGELOG_FILE = "CHANGELOG.md"
 _CITATION_FILE = "CITATION.cff"
 _ZENODO_FILE = ".zenodo.json"
 
@@ -164,6 +168,37 @@ def check_license_parity(root: Path | None = None) -> list[str]:
         for name, value in stated.items()
         if not isinstance(value, str) or value.strip().casefold() != canonical.casefold()
     ]
+
+
+def check_changelog_parity(root: Path | None = None) -> list[str]:
+    """Check that the CHANGELOG dates this version as CITATION.cff does.
+
+    The release workflow takes the GitHub Release notes from the CHANGELOG
+    section for the tagged version, so that section must exist and be dated. Its
+    date must also be the citation's ``date-released``, or the citation names a
+    different release day than the notes. A repository with no CHANGELOG has
+    nothing to check.
+
+    Returns:
+        A list of human-readable drift messages. Empty means the CHANGELOG has a
+        dated section for the package version and the dates agree.
+    """
+    root = root or find_repo_root()
+    path = root / _CHANGELOG_FILE
+    if not path.is_file():
+        return []
+    version = project_version(root)
+    heading = re.compile(rf"^## \[{re.escape(version)}\] - (\d{{4}}-\d{{2}}-\d{{2}})\s*$", re.M)
+    match = heading.search(path.read_text(encoding="utf-8"))
+    if match is None:
+        return [f"{_CHANGELOG_FILE} has no dated section for {version}"]
+    released = load_citation(root).get("date-released")
+    if str(released) != match.group(1):
+        return [
+            f"{_CHANGELOG_FILE} dates {version} {match.group(1)} but "
+            f"{_CITATION_FILE} date-released is {released}"
+        ]
+    return []
 
 
 def _load_zenodo(root: Path) -> dict[str, Any] | None:

@@ -5,60 +5,84 @@ Changelog, and the project follows Semantic Versioning.
 
 ## [Unreleased]
 
-### Changed
+## [0.1.0] - 2026-12-04
 
-- The release workflow runs the full CI suite on the tagged commit, and creates
-  the GitHub Release only after the PyPI upload succeeds.
-- tulip is now licensed under Apache 2.0 (previously MIT).
-- The README works as the PyPI project page: its links are absolute, and every
-  extra is listed with its PyPI install command. The BIGOS links point at the
-  maintained v2 release.
-
-### Fixed
-
-- Package and citation metadata named the MIT licence after the switch to
-  Apache 2.0. `tulip cite --check` now flags licence drift as well as version
-  drift.
-
-- An installed tulip reported version 0.0.0.dev0 because it looked up the
-  pre-rename distribution name. The version now comes from `tulip-dialect`, and
-  `tulip doctor` prints install hints in double quotes so they also work in
-  Windows cmd.exe.
-
-## [0.1.0] - 2026-07-16
-
-First public release.
+First public release. tulip is licensed under Apache 2.0; development snapshots
+published before this release were MIT.
 
 ### Added
 
-- A tag-triggered release workflow that builds the package, creates the GitHub
-  Release, and publishes to PyPI with trusted publishing. The distribution is
-  named `tulip-dialect` (PyPI already has an unrelated `tulip`); the import
-  package and the CLI stay `tulip`.
-- Documentation deployed to GitHub Pages on every push to main.
-- A production serving image (`Dockerfile.serve`) that bakes a small synthetic
-  demo model, so `docker run` serves the interactive demo with no setup.
-- `tulip registry push` to publish a registered model to the Hugging Face Hub
-  together with its generated model card.
-- Dialect classification from text, transcribed speech, and raw audio behind one
-  `DialectClassifier` API.
-- Classical baselines, gradient boosting, fastText, transformer text models, and
-  neural speech models, all registered under canonical names.
-- Text and audio feature extractors, including a dialect-keyword lexicon and
-  phonological rules.
-- Explainability: TF-IDF evidence, LIME, SHAP, attention maps, nearest examples,
-  and named dialect phenomena.
-- Reproducible speaker-disjoint splits, manifest validation, and dataset and
-  model cards.
-- A deterministic synthetic corpus so the whole pipeline runs with no data to
-  acquire.
-- A committed leaderboard with a reproducibility gate that regenerates it byte
-  for byte.
-- Ensembles, split conformal prediction, grouped cross-validation, and
-  cross-corpus transfer evaluation.
-- An HTTP inference service and a content-addressed model registry.
-- `tulip doctor` to report which components run now and what to install, plus
-  `tulip cite` for citation metadata.
+- Classification:
+  - One `DialectClassifier` API for written text, transcribed speech, and raw
+    audio, with probabilities, top-k, and optional abstention on every
+    prediction.
+  - Classical baselines, including a majority-class floor, plus gradient
+    boosting, fastText, transformer text models (HerBERT, Polish RoBERTa,
+    mBERT, XLM-R), and neural speech models (wav2vec2, HuBERT, Whisper,
+    ECAPA-TDNN, x-vectors), all registered under canonical names.
+  - A Claude zero-shot and few-shot baseline (`llm_zeroshot`, `llm_fewshot`)
+    with query-adaptive example selection, self-consistency, and a response
+    cache that keeps runs reproducible.
+  - Ensembles, and teacher-to-student distillation (`tulip distill`).
+- Features: text and audio extractors, a dialect-keyword lexicon, phonological
+  isogloss rules, and a dialect-intensity score.
+- Data:
+  - A corpus catalog with loaders for the dialect, standard Polish, and speech
+    corpora, manifest validation, and speaker-disjoint splits frozen in split
+    locks.
+  - Deterministic synthetic text and audio corpora, so the whole pipeline runs
+    with nothing to acquire.
+  - Hugging Face Hub fetch for BIGOS and Common Voice (`tulip data download`),
+    with `--audio` for the clips, `--subset` for BIGOS subsets, and a `--limit`
+    that spreads across speakers so a small fetch can still be split.
+  - An ASR bridge that turns audio into a transcribed-speech manifest
+    (`tulip data transcribe`).
+- Evaluation and benchmarking:
+  - A committed synthetic leaderboard that regenerates byte for byte (all but
+    the timings in `leaderboard.json`), checked by `tulip repro verify` and
+    `tulip repro from-scratch`.
+  - A real-text benchmark suite for locally acquired corpora, whose
+    speaker-disjoint splits `tulip repro verify-lock` checks against a split
+    lock without redistributing the data.
+  - Multi-track leaderboards, efficiency metrics (`tulip efficiency`), and
+    paired significance tests.
+  - Hierarchical partial-credit metrics, statistical power, and fairness across
+    geographic and demographic slices (`tulip analyze --hierarchical`,
+    `--power`, `--fairness`).
+  - Grouped cross-validation, multi-seed runs, cross-corpus transfer, learning
+    curves, and per-isogloss diagnostics.
+  - Datasheet and benchmark-report generators (`tulip card datasheet`,
+    `tulip card benchmark`), alongside dataset and model cards.
+- Uncertainty and robustness:
+  - Split conformal prediction (`tulip conformal`), selective prediction with a
+    risk-coverage curve (`tulip analyze`), and open-set novelty detection
+    (`tulip openset`).
+  - An aleatoric and epistemic uncertainty split for ensemble models
+    (`tulip predict --uncertainty`).
+  - A seeded linguistic perturbation engine (`tulip robustness`), which the
+    Python API can also use to augment a training set
+    (`tulip.data.augment.augment_samples`).
+- Explainability and analysis:
+  - TF-IDF evidence, LIME, SHAP, attention maps, nearest examples, and named
+    dialect phenomena, with predictions drawn on a map of Poland.
+  - Corpus-level dialect evidence (`tulip explain-global`) and contrastive
+    analysis between two dialects (`tulip contrast`).
+  - Multimodal fusion, with a comparison of text-only, audio-only, and fused
+    accuracy (`tulip fusion-compare`).
+- Learning workflows: active learning (`tulip acquire`, `tulip active-loop`)
+  and self-training (`tulip selftrain`).
+- Serving and deployment: an HTTP inference service with a demo UI, a
+  content-addressed model registry with promotion, `tulip registry push` to the
+  Hugging Face Hub, and a ready-to-run serving image (`Dockerfile.serve`).
+- Tooling:
+  - `tulip doctor` reports which components run on the current install and the
+    exact `pip install` for the rest; `tulip cite` prints the citation and
+    `tulip cite --check` keeps the version, licence, and release date in step
+    across the metadata files.
+  - Documentation on GitHub Pages, and a tag-triggered release that runs the
+    full CI suite, publishes to PyPI as `tulip-dialect`, and then creates the
+    GitHub Release.
+  - The layered architecture is enforced by import-linter contracts in CI.
 
 [Unreleased]: https://github.com/Canon-Regularis/tulip/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Canon-Regularis/tulip/releases/tag/v0.1.0

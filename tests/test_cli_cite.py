@@ -8,6 +8,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tulip.cli._cite import (
+    check_changelog_parity,
     check_license_parity,
     check_version_parity,
     find_repo_root,
@@ -215,3 +216,63 @@ def test_cite_check_reports_licence_drift(tmp_path: Path, monkeypatch: pytest.Mo
     result = runner.invoke(app, ["cite", "--check"])
     assert result.exit_code == 1
     assert "CITATION.cff license 'MIT'" in result.output
+
+
+# ------------------------------------------------------------ changelog parity
+
+
+def _write_release(root: Path, *, changelog: str | None, released: str = "2026-12-04") -> None:
+    """Write a minimal repository at version 1.0.0 with the given CHANGELOG text."""
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "x"\nversion = "1.0.0"\nlicense = "Apache-2.0"\n', encoding="utf-8"
+    )
+    (root / "CITATION.cff").write_text(
+        f'cff-version: 1.2.0\nversion: "1.0.0"\nlicense: Apache-2.0\ndate-released: {released}\n',
+        encoding="utf-8",
+    )
+    if changelog is not None:
+        (root / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
+
+
+_DATED = "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-12-04\n\n- First.\n"
+
+
+def test_committed_changelog_dates_the_release_like_the_citation() -> None:
+    assert check_changelog_parity(_REPO_ROOT) == []
+
+
+def test_changelog_parity_passes_when_the_dates_agree(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=_DATED)
+    assert check_changelog_parity(tmp_path) == []
+
+
+def test_changelog_parity_flags_a_missing_section(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog="# Changelog\n\n## [0.9.0] - 2026-01-01\n")
+    assert check_changelog_parity(tmp_path) == ["CHANGELOG.md has no dated section for 1.0.0"]
+
+
+def test_changelog_parity_flags_an_undated_section(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog="# Changelog\n\n## [1.0.0]\n\n- First.\n")
+    assert check_changelog_parity(tmp_path) == ["CHANGELOG.md has no dated section for 1.0.0"]
+
+
+def test_changelog_parity_flags_a_date_mismatch(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=_DATED, released="2026-07-16")
+    assert check_changelog_parity(tmp_path) == [
+        "CHANGELOG.md dates 1.0.0 2026-12-04 but CITATION.cff date-released is 2026-07-16"
+    ]
+
+
+def test_changelog_parity_skips_a_repo_without_a_changelog(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=None)
+    assert check_changelog_parity(tmp_path) == []
+
+
+def test_cite_check_reports_a_release_date_drift(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_release(tmp_path, changelog=_DATED, released="2026-07-16")
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check"])
+    assert result.exit_code == 1
+    assert "CHANGELOG.md dates 1.0.0 2026-12-04" in result.output

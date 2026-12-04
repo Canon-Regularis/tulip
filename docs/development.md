@@ -93,8 +93,10 @@ releasing the next one. Documentation deploys to GitHub Pages on every push to
 2. Bump `version` in `pyproject.toml`, and match it in `CITATION.cff` and
    `.zenodo.json`. `tulip cite --check` verifies that the version and the
    licence agree across all three files.
-3. Move the `[Unreleased]` items in `CHANGELOG.md` into a dated section for the
-   new version. The workflow refuses a tag with no matching section.
+3. Move the `[Unreleased]` items in `CHANGELOG.md` into a section for the new
+   version, dated the day you tag, and set the same date as `date-released` in
+   `CITATION.cff`. `tulip cite --check` fails if the section is missing or the
+   two dates differ, and the workflow refuses a tag with no matching section.
 4. Update the README and docs for any new components or CLI surface.
 5. Commit, push, then tag: `git tag v<version> && git push origin v<version>`.
 
