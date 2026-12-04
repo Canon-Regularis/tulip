@@ -9,7 +9,8 @@ reproducible, speaker-disjoint benchmark splits. There is no widely adopted
 benchmark for Polish dialect identification, so tulip provides the framework and
 the protocol to build one: the committed leaderboard runs on a synthetic fixture,
 so its numbers are illustrative rather than real accuracy, and the real benchmark
-runs on locally acquired corpora (see docs/benchmark.md).
+runs on locally acquired corpora (see the
+[benchmark report](https://canon-regularis.github.io/tulip/benchmark/)).
 
 ## What it does
 
@@ -26,35 +27,48 @@ runs on locally acquired corpora (see docs/benchmark.md).
 - **Reproducible benchmarking protocol.** Frozen speaker-disjoint splits, audited
   manifests, a datasheet generator, and a committed leaderboard that runs on a
   synthetic fixture. The real benchmark runs on locally acquired corpora and
-  commits only digests and aggregate metrics (see docs/benchmark.md).
+  commits only digests and aggregate metrics (see the
+  [benchmark report](https://canon-regularis.github.io/tulip/benchmark/)).
 - **Uncertainty.** Every prediction carries the full probability distribution,
   top-k, and optional abstention.
 
 ## Install
 
-You need Python 3.11 or newer. The core install is light. Heavy stacks are
-opt-in extras.
+You need Python 3.11 or newer. The core install is light: sklearn pipelines, the
+CLI, and the benchmark machinery. Heavy stacks are opt-in extras.
 
-From PyPI the package is published as `tulip-dialect`; it still imports as
-`tulip` and installs the `tulip` CLI:
+tulip is published on PyPI as `tulip-dialect`. It still imports as `tulip` and
+installs the `tulip` CLI:
 
 ```bash
 pip install tulip-dialect
+pip install "tulip-dialect[hf,audio]"   # add extras, separated by commas
 ```
 
-From a clone:
+From a clone, install in editable mode with the same extra names:
 
 ```bash
-pip install -e .                  # core: sklearn pipelines, CLI, benchmarks
-pip install -e ".[boosting]"      # XGBoost + LightGBM baselines
-pip install -e ".[transformers]"  # HerBERT / RoBERTa / mBERT / XLM-R (torch)
-pip install -e ".[audio]"         # librosa/parselmouth audio features
-pip install -e ".[speech]"        # wav2vec2 / HuBERT / Whisper / speechbrain
-pip install -e ".[explain]"       # SHAP + LIME
-pip install -e ".[viz]"           # folium maps, plotly/matplotlib charts
-pip install -e ".[serve]"         # FastAPI inference service
-pip install -e ".[dev]"           # tests, ruff, mypy, pre-commit
+pip install -e ".[dev]"
 ```
+
+| Extra | What it adds |
+| --- | --- |
+| `boosting` | XGBoost and LightGBM baselines |
+| `transformers` | HerBERT, Polish RoBERTa, mBERT, and XLM-R text models (torch) |
+| `fasttext` | fastText text baseline |
+| `audio` | librosa and Parselmouth audio features (MFCC, pitch, formants) |
+| `speech` | wav2vec2, HuBERT, Whisper, ECAPA-TDNN, and x-vector models (torch) |
+| `hf` | Hugging Face Hub: `tulip data download --audio` and `tulip registry push` |
+| `anthropic` | Claude zero-shot and few-shot baseline |
+| `explain` | SHAP and LIME explanations |
+| `viz` | folium maps and plotly/matplotlib charts |
+| `umap` | UMAP projection for embedding plots |
+| `serve` | FastAPI inference service |
+| `docs` | the documentation site (`mkdocs serve`) |
+| `dev` | tests, ruff, mypy, pre-commit, and import-linter |
+
+Run `tulip doctor` to see which models, features, and explainers run on your
+install, and the exact `pip install` for anything still blocked.
 
 ## Quickstart
 
@@ -69,7 +83,8 @@ tulip serve artifacts/synthetic-text/model   # HTTP API + demo UI at http://127.
 ```
 
 Both are test fixtures, not real speech (see
-[docs/datasets.md](docs/datasets.md)). For real corpora, which you acquire
+[Datasets](https://canon-regularis.github.io/tulip/datasets/)). For real
+corpora, which you acquire
 locally because tulip never scrapes at runtime:
 
 ```bash
@@ -128,7 +143,7 @@ voivodeship. Models can train at any level.
 tulip is registry-driven. Datasets, features, models, and explainers register
 under names. Experiments reference them by name in YAML. Adding a component does
 not touch core code. The full contract is in
-[docs/architecture.md](docs/architecture.md).
+[Architecture](https://canon-regularis.github.io/tulip/architecture/).
 
 ```text
 src/tulip/
@@ -156,13 +171,15 @@ src/tulip/
 | NKJP | 3 | standard Polish (negatives) | <https://nkjp.pl/> |
 | Spokes | 3 | conversational spoken Polish | <https://spokes.clarin-pl.eu/> |
 | Common Voice PL | 3 | read speech + accent metadata | <https://commonvoice.mozilla.org/> |
-| BIGOS | 4 | aggregated Polish ASR corpora | <https://huggingface.co/datasets/michaljunczyk/pl-asr-bigos> |
+| BIGOS | 4 | aggregated Polish ASR corpora | <https://huggingface.co/datasets/amu-cai/pl-asr-bigos-v2> |
 | `synthetic` | n/a | generated dialect text (fixture, not real speech) | generated in memory |
 | `synthetic_audio` | n/a | generated dialect audio (fixture, not real speech) | generated in memory |
 
 Acquisition steps, the manifest format, and the synthetic corpora are in
-[docs/datasets.md](docs/datasets.md). Full API docs build with `mkdocs serve`
-(install the `docs` extra).
+[Datasets](https://canon-regularis.github.io/tulip/datasets/). The full
+documentation, including the API reference, is at
+<https://canon-regularis.github.io/tulip/>. To build it locally, install the
+`docs` extra and run `mkdocs serve`.
 
 ## Project status
 
@@ -172,8 +189,9 @@ say nothing about real accuracy. The real corpora need local acquisition. Most
 sources have no bulk download and unclear redistribution rights. Model quality
 depends on the data you assemble. There are no published benchmark numbers on
 real dialect data yet. Contributions are welcome (see
-[docs/development.md](docs/development.md)).
+[Development](https://canon-regularis.github.io/tulip/development/)).
 
 ## License
 
-Apache 2.0. See [LICENSE](LICENSE).
+Apache 2.0. See
+[LICENSE](https://github.com/Canon-Regularis/tulip/blob/main/LICENSE).

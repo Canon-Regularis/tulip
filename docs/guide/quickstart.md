@@ -26,8 +26,12 @@ python -m venv .venv
 pip install -e ".[dev]"           # core + tooling
 ```
 
-Add extras only for the stacks you use. For example: `.[boosting]`,
-`.[transformers]`, `.[audio]`, `.[speech]`, `.[explain]`, `.[viz]`, `.[serve]`.
+Add extras only for the stacks you use. From PyPI, name them in brackets, for
+example `pip install "tulip-dialect[hf,audio]"`; from a clone, use
+`pip install -e ".[hf,audio]"`. The extras are `boosting`, `transformers`,
+`fasttext`, `audio`, `speech`, `hf`, `anthropic`, `explain`, `viz`, `umap`,
+`serve`, `docs`, and `dev`. The [README](https://github.com/Canon-Regularis/tulip#install)
+says what each one adds.
 
 Run `tulip doctor` to see which models, features, and explainers run on your
 install, and the exact `pip install` for anything still blocked.

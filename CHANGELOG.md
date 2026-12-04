@@ -8,6 +8,9 @@ Changelog, and the project follows Semantic Versioning.
 ### Changed
 
 - tulip is now licensed under Apache 2.0 (previously MIT).
+- The README works as the PyPI project page: its links are absolute, and every
+  extra is listed with its PyPI install command. The BIGOS links point at the
+  maintained v2 release.
 
 ### Fixed
 
