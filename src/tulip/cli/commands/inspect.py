@@ -109,20 +109,22 @@ def cite(
         "bibtex", "--format", "-f", help="Citation format: bibtex or apa."
     ),
     check: bool = typer.Option(
-        False, "--check", help="Verify version parity across the metadata files; exit 1 on drift."
+        False,
+        "--check",
+        help="Verify the version and licence agree across the metadata files; exit 1 on drift.",
     ),
 ) -> None:
-    """Print how to cite tulip, or check the citation metadata for version drift."""
-    from tulip.cli._cite import check_version_parity, render_citation
+    """Print how to cite tulip, or check the citation metadata for drift."""
+    from tulip.cli._cite import check_license_parity, check_version_parity, render_citation
 
     if check:
-        drift = check_version_parity()
+        drift = check_version_parity() + check_license_parity()
         if drift:
             _errors.print("citation metadata is out of sync:")
             for message in drift:
                 _errors.print(f"  - {message}")
             raise typer.Exit(code=1)
-        _console.print("[green]citation metadata versions agree[/green]")
+        _console.print("[green]citation metadata agrees with pyproject.toml[/green]")
         return
 
     _console.print(render_citation(citation_format))

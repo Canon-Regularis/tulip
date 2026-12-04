@@ -195,6 +195,8 @@ jobs:
           # A wrong distribution name in the version lookup makes every install
           # report the fallback version, so check it against pyproject.toml.
           /tmp/wheelcheck/bin/python -c "import tomllib, tulip; want = tomllib.load(open('pyproject.toml', 'rb'))['project']['version']; got = tulip.__version__; assert got == want, f'installed tulip reports {got}, pyproject.toml says {want}'"
+          # PyPI shows the wheel's License-Expression, so it must be the pyproject licence.
+          /tmp/wheelcheck/bin/python -c "import tomllib; from importlib.metadata import metadata; want = tomllib.load(open('pyproject.toml', 'rb'))['project']['license']; got = metadata('tulip-dialect')['License-Expression']; assert got == want, f'wheel licence is {got}, pyproject.toml says {want}'"
 
   docker:
     # The Dockerised reproduce-from-scratch container must build and run. Byte-

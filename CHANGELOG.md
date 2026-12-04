@@ -9,8 +9,13 @@ Changelog, and the project follows Semantic Versioning.
 
 - The release workflow runs the full CI suite on the tagged commit, and creates
   the GitHub Release only after the PyPI upload succeeds.
+- tulip is now licensed under Apache 2.0 (previously MIT).
 
 ### Fixed
+
+- Package and citation metadata named the MIT licence after the switch to
+  Apache 2.0. `tulip cite --check` now flags licence drift as well as version
+  drift.
 
 - An installed tulip reported version 0.0.0.dev0 because it looked up the
   pre-rename distribution name. The version now comes from `tulip-dialect`, and
