@@ -1,10 +1,20 @@
 # Release pipeline, triggered by pushing a version tag (v0.1.0, v0.2.0, ...).
 #
-# Three stages: build and verify the distribution, create the GitHub Release
-# with notes taken from CHANGELOG.md, and publish to PyPI. Publishing uses
-# trusted publishing (OIDC), so no API token is stored in the repository; the
-# PyPI project must list this repository and workflow as a trusted publisher,
-# and the `pypi` environment must exist in the repository settings.
+# Four stages, each waiting for the one before:
+#   1. ci: the full CI suite (ci.yml) on the tagged commit, so an untested
+#      commit cannot be published.
+#   2. build: build and verify the distribution.
+#   3. pypi: publish to PyPI.
+#   4. github-release: create the GitHub Release with notes from CHANGELOG.md.
+# The GitHub Release comes last on purpose. PyPI never accepts the same version
+# twice, so a failed upload must stop everything; with Zenodo linked, a Release
+# also mints a DOI, which must not point at a version nobody can install. A
+# failed Release job, by contrast, can simply be re-run.
+#
+# Publishing uses trusted publishing (OIDC), so no API token is stored in the
+# repository; the PyPI project must list this repository and workflow as a
+# trusted publisher, and the `pypi` environment must exist in the repository
+# settings.
 name: Release
 
 on:
@@ -16,7 +26,13 @@ permissions:
   contents: read
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -48,7 +64,8 @@ jobs:
           if-no-files-found: error
 
   github-release:
-    needs: build
+    # Only after the upload succeeded; see the note at the top of this file.
+    needs: [build, pypi]
     runs-on: ubuntu-latest
     permissions:
       contents: write

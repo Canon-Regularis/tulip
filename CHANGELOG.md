@@ -5,6 +5,11 @@ Changelog, and the project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- The release workflow runs the full CI suite on the tagged commit, and creates
+  the GitHub Release only after the PyPI upload succeeds.
+
 ### Fixed
 
 - An installed tulip reported version 0.0.0.dev0 because it looked up the
