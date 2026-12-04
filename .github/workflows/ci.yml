@@ -5,8 +5,14 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The Release workflow calls this whole suite on the tagged commit, so a
+  # release is gated by exactly the checks a pull request gets.
+  workflow_call:
 
-# A superseded push has nothing useful left to say; cancel it.
+# A superseded push has nothing useful left to say; cancel it. When the Release
+# workflow calls this file, github.workflow is the caller's name, so the group
+# becomes Release-refs/tags/vX: unique to that tag, and Release itself declares
+# no group, so the two cannot wait on each other.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -133,11 +139,13 @@ jobs:
     # link, so the API docs cannot silently rot as the public API changes. The
     # package is installed so the python handler can import and introspect it.
     #
-    # Pull-request only: on pushes to main the Docs workflow (docs.yml) runs the
+    # Pull requests and releases only: on pushes to main the Docs workflow (docs.yml) runs the
     # identical strict build before publishing, so gating it here again would just
     # build the docs twice per push. PRs never trigger docs.yml, so this is their
     # strict-docs gate; direct pushes to main are gated by docs.yml's own build.
-    if: github.event_name == 'pull_request'
+    # A release runs it too: called from the Release workflow, the event is the
+    # tag push, so the tag ref is what lets this job gate a release.
+    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

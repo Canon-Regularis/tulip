@@ -7,6 +7,8 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Changed
 
+- The release workflow runs the full CI suite on the tagged commit, and creates
+  the GitHub Release only after the PyPI upload succeeds.
 - tulip is now licensed under Apache 2.0 (previously MIT).
 
 ### Fixed

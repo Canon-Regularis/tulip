@@ -76,10 +76,17 @@ area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
 
 ## Release checklist
 
-Releases are automated. Pushing a version tag runs the `Release` workflow,
-which builds the distribution, verifies it, creates the GitHub Release with the
-notes for that version from `CHANGELOG.md`, and publishes to PyPI with trusted
-publishing. Documentation deploys to GitHub Pages on every push to `main`.
+Releases are automated. Pushing a version tag runs the `Release` workflow. It
+first runs the full CI suite on the tagged commit, then builds and verifies the
+distribution, publishes it to PyPI with trusted publishing, and only then
+creates the GitHub Release with the notes for that version from `CHANGELOG.md`.
+Each stage waits for the one before. A failing test stops the release before
+anything is uploaded, and a failed upload stops it before the GitHub Release is
+created. If only the last stage fails, re-run that job: PyPI already has the
+files. An upload can fail partway, leaving the wheel on PyPI without the sdist.
+PyPI refuses a file it already has, so recover by yanking that version and
+releasing the next one. Documentation deploys to GitHub Pages on every push to
+`main`.
 
 1. `python -m pytest` green locally and in CI. `ruff format --check`,
    `ruff check`, and `mypy` clean.
