@@ -132,7 +132,7 @@ _CATALOG: dict[str, DatasetInfo] = {
                 "BIGOS: an aggregated benchmark of Polish ASR corpora "
                 "(audio + transcriptions from many source datasets)."
             ),
-            url="https://huggingface.co/datasets/michaljunczyk/pl-asr-bigos",
+            url="https://huggingface.co/datasets/amu-cai/pl-asr-bigos-v2",
             tier=4,
             tasks=(_TEXT, _AUDIO),
             contents=("audio", "transcriptions", "source-corpus metadata"),
