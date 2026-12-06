@@ -61,7 +61,10 @@ published before this release were MIT.
   - Datasheet and benchmark-report generators (`tulip card datasheet`,
     `tulip card benchmark`), alongside dataset and model cards. A merged build
     gets one datasheet per corpus (`--source`), a report embeds any number of
-    them, and every embedded document nests under a single-H1 report.
+    them, and every embedded document nests under a single-H1 report. A spec
+    that still has TODO placeholders is refused, and `--allow-placeholders`
+    renders it as a marked draft instead, which `tulip card benchmark` refuses to
+    embed unless it gets the same flag.
 - Uncertainty and robustness:
   - Split conformal prediction (`tulip conformal`), selective prediction with a
     risk-coverage curve (`tulip analyze`), and open-set novelty detection

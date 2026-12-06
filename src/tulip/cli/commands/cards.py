@@ -100,6 +100,25 @@ def _refuse_mismatched_metadata(source: str, dataset: str) -> None:
     )
 
 
+def _refuse_draft_datasheets(paths: list[Path], texts: list[str]) -> None:
+    """Refuse to publish a report that embeds a draft datasheet.
+
+    Raises:
+        ConfigurationError: naming every datasheet that still carries the draft
+            banner of unfilled TODO placeholders.
+    """
+    from tulip.core.exceptions import ConfigurationError
+    from tulip.evaluation.datasheet import is_draft
+
+    drafts = [str(path) for path, text in zip(paths, texts, strict=True) if is_draft(text)]
+    if drafts:
+        raise ConfigurationError(
+            f"these datasheets are drafts with TODO placeholders left: {', '.join(drafts)}; "
+            "fill their specs and render them again, or pass --allow-placeholders to embed "
+            "them anyway"
+        )
+
+
 def _only_source(splits: DatasetSplits, source: str) -> DatasetSplits:
     """Keep only ``source``'s samples in every split.
 
@@ -160,6 +179,11 @@ def card_datasheet(
     out: Path | None = typer.Option(
         None, "--out", help="Write the datasheet here instead of stdout."
     ),
+    allow_placeholders: bool = typer.Option(
+        False,
+        "--allow-placeholders",
+        help="Render a spec that still has TODO placeholders, marked as a draft.",
+    ),
 ) -> None:
     """Render a Gebru-style datasheet from a built dataset and a prose spec.
 
@@ -167,7 +191,9 @@ def card_datasheet(
     at every taxonomy level, its geographic and demographic composition, and the
     prose fields in ``--spec`` into one byte-stable document. For a benchmark that
     merges corpora, render one datasheet per source corpus with ``--source``, so
-    each counts only its own speakers and samples.
+    each counts only its own speakers and samples. A spec that still has TODO
+    placeholders is refused, so placeholder text is never published by accident;
+    ``--allow-placeholders`` renders it anyway as a marked draft.
     """
     from tulip.data.splitting import load_splits
     from tulip.evaluation.datasheet import datasheet, load_datasheet_spec
@@ -188,7 +214,14 @@ def card_datasheet(
         from tulip.data.validation import validate_manifest
 
         conformance = validate_manifest(manifest).to_markdown()
-    _emit(datasheet(info, splits, spec_model, conformance=conformance), out)
+    rendered = datasheet(
+        info,
+        splits,
+        spec_model,
+        conformance=conformance,
+        allow_placeholders=allow_placeholders,
+    )
+    _emit(rendered, out)
 
 
 @cards_app.command("benchmark")
@@ -208,6 +241,11 @@ def card_benchmark(
         help="A fairness/bias analysis markdown to embed (from `analyze --fairness`).",
     ),
     title: str | None = typer.Option(None, "--title", help="Override the report title."),
+    allow_placeholders: bool = typer.Option(
+        False,
+        "--allow-placeholders",
+        help="Embed datasheets that are still drafts with TODO placeholders.",
+    ),
     synthetic: bool = typer.Option(
         False, "--synthetic", help="Stamp a 'synthetic fixture, not real accuracy' caption."
     ),
@@ -218,11 +256,15 @@ def card_benchmark(
     Composes the label hierarchy, the protocol, the committed ``leaderboard.md`` and
     ``significance-*.md`` from ``board_dir``, and any supplied datasheet/bias
     sections into one byte-stable document (the seed for ``docs/benchmark.md``).
-    Pass ``--datasheet`` once per corpus the benchmark uses.
+    Pass ``--datasheet`` once per corpus the benchmark uses. A datasheet rendered
+    as a draft (``card datasheet --allow-placeholders``) is refused unless this
+    command gets ``--allow-placeholders`` too.
     """
     from tulip.evaluation.benchmark_report import DEFAULT_TITLE, benchmark_report
 
     datasheets = [_read_optional_text(path, what="datasheet") or "" for path in datasheet]
+    if not allow_placeholders:
+        _refuse_draft_datasheets(datasheet, datasheets)
     bias_md = _read_optional_text(bias, what="bias analysis")
     report = benchmark_report(
         board_dir,
