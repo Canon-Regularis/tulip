@@ -36,7 +36,8 @@ published before this release were MIT.
     with `--audio` for the clips, `--subset` for BIGOS subsets, and a `--limit`
     that spreads across speakers so a small fetch can still be split.
   - An ASR bridge that turns audio into a transcribed-speech manifest
-    (`tulip data transcribe`).
+    (`tulip data transcribe`). It reads a manifest or a registered corpus
+    (`--dataset`), and its `--limit` picks across speakers.
 - Evaluation and benchmarking:
   - A committed synthetic leaderboard that regenerates byte for byte (all but
     the timings in `leaderboard.json`), checked by `tulip repro verify` and

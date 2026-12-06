@@ -10,6 +10,9 @@ from rich.table import Table
 
 from tulip.cli._context import _console, _tulip_errors, datasets_app
 
+#: Where the corpus commands look for local corpora unless told otherwise.
+_DEFAULT_RAW_ROOT = Path("data/raw")
+
 
 @datasets_app.command("list")
 @_tulip_errors
@@ -247,8 +250,18 @@ def data_synthesize_audio(
 @datasets_app.command("transcribe")
 @_tulip_errors
 def data_transcribe(
-    data: Path = typer.Argument(..., help="Audio corpus: split .jsonl, manifest, or directory."),
+    data: Path | None = typer.Argument(
+        None, help="Audio corpus: split .jsonl, manifest, or directory. Or use --dataset."
+    ),
     out: Path = typer.Option(..., "--out", help="Directory for the transcribed manifest."),
+    dataset: str | None = typer.Option(
+        None,
+        "--dataset",
+        help="Read a registered corpus through its loader instead, e.g. common_voice_pl.",
+    ),
+    root: Path = typer.Option(
+        _DEFAULT_RAW_ROOT, "--root", help="Local corpora root directory, for --dataset."
+    ),
     checkpoint: str = typer.Option(
         None,
         "--checkpoint",
@@ -259,7 +272,10 @@ def data_transcribe(
         None, "--cache", help="Transcript cache directory; reruns become offline and free."
     ),
     limit: int | None = typer.Option(
-        None, "--limit", min=1, help="Transcribe only the first N audio samples."
+        None,
+        "--limit",
+        min=1,
+        help="Transcribe at most N audio samples, picked across speakers.",
     ),
 ) -> None:
     """Transcribe an audio corpus into a text manifest (needs the speech extra).
@@ -267,8 +283,15 @@ def data_transcribe(
     This produces the transcribed-speech track: each audio sample gains a
     Whisper transcript as its text, keeps its labels and audio path, and the
     result is written as a manifest the text pipeline trains on directly.
+
+    Name the corpus as a file or folder, or with ``--dataset`` as a registered
+    corpus under ``--root``. The second reads layouts that are not a manifest,
+    such as a Common Voice release.
     """
+    from tulip.core.exceptions import ConfigurationError, DataError
+    from tulip.data.loaders._spread import spread_across_speakers
     from tulip.data.reading import read_samples
+    from tulip.data.registry import DATASETS
     from tulip.data.transcribe import (
         DEFAULT_CHECKPOINT,
         TranscribeConfig,
@@ -276,12 +299,38 @@ def data_transcribe(
         write_transcribed_manifest,
     )
 
+    if data is not None and dataset is None:
+        if root != _DEFAULT_RAW_ROOT:
+            raise ConfigurationError(
+                "--root only applies with --dataset; for a corpus named as a path, "
+                "put the folder in the path itself"
+            )
+        source = read_samples(data)
+    elif dataset is not None and data is None:
+        source = DATASETS.create(dataset).load(root / dataset)
+    else:
+        raise ConfigurationError(
+            "name the audio corpus once: as a path (tulip data transcribe CORPUS --out DIR) "
+            "or as a registered corpus (tulip data transcribe --dataset NAME --out DIR)"
+        )
     config = TranscribeConfig(
         checkpoint=checkpoint or DEFAULT_CHECKPOINT, language=language, cache_dir=cache
     )
-    samples = [sample for sample in read_samples(data) if sample.audio_path is not None]
-    if limit is not None:
-        samples = samples[:limit]
+    with_audio = [sample for sample in source if sample.audio_path is not None]
+    # A text-only fetch still names each row's clip, so check the files exist:
+    # --limit should count only clips there are to transcribe.
+    samples = [sample for sample in with_audio if Path(str(sample.audio_path)).is_file()]
+    if len(samples) < len(with_audio):
+        _console.print(
+            f"[dim]skipping {len(with_audio) - len(samples)} sample(s) whose audio file "
+            "is not on disk[/dim]"
+        )
+    if not samples:
+        raise DataError(
+            "no sample has an audio file on disk to transcribe; fetch the clips first, "
+            "for example: tulip data download common_voice_pl --audio --limit 500"
+        )
+    samples = spread_across_speakers(samples, limit, lambda sample: sample.speaker_id or "")
     transcribed = transcribe_samples(samples, config)
     path = write_transcribed_manifest(transcribed, out)
     _report_written_corpus(
