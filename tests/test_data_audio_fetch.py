@@ -26,6 +26,7 @@ import pytest
 from conftest import FakeBigosHub, block_imports, install_fake_bigos_hub
 from tulip.core.exceptions import ConfigurationError, DataError, MissingDependencyError
 from tulip.data import DATASETS
+from tulip.data.loaders._hub_audio import FETCHED_LEDGER
 from tulip.data.loaders.bigos import DEFAULT_HF_DATASET
 from tulip.data.loaders.common_voice import CV_MIRROR_REPO
 
@@ -104,6 +105,11 @@ CV_CLIPS: dict[str, bytes] = {
 }
 
 CV_TRAIN_SHARD = "audio/pl/train/pl_train_0.tar"
+
+
+def _clip_names(clips_dir: Path) -> list[str]:
+    """The clip files in a clips folder, sorted, leaving out the fetch ledger."""
+    return sorted(p.name for p in clips_dir.iterdir() if p.name != FETCHED_LEDGER)
 
 
 def _install_fake_hub(
@@ -302,7 +308,7 @@ class TestCommonVoiceAudioFetch:
 
         # Clips keep their release names and bytes. The speaker-less row's clip
         # is not extracted.
-        assert sorted(p.name for p in (root / "clips").iterdir()) == [
+        assert _clip_names(root / "clips") == [
             "common_voice_pl_1.mp3",
             "common_voice_pl_3.mp3",
         ]
@@ -322,7 +328,7 @@ class TestCommonVoiceAudioFetch:
         root = tmp_path / "cv"
         DATASETS.create("common_voice_pl").download(root, audio=True, limit=1)
         # limit counts rows with a speaker, and the first row has one.
-        assert [p.name for p in (root / "clips").iterdir()] == ["common_voice_pl_1.mp3"]
+        assert _clip_names(root / "clips") == ["common_voice_pl_1.mp3"]
 
     def test_clips_absent_from_the_shards_are_dropped_not_dangled(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -503,7 +509,7 @@ class TestAudioFetchFailureCleanup:
         with pytest.raises(DataError):
             DATASETS.create("bigos", subsets=["sub-a", "sub-b"]).download(root, audio=True)
 
-        assert sorted(p.name for p in (root / "clips").glob("*")) == ["clip0.wav"]
+        assert _clip_names(root / "clips") == ["clip0.wav"]
         texts = [s.text for s in DATASETS.create("bigos").load(root)]
         assert texts == ["Pierwsze audio."]
 
@@ -631,7 +637,7 @@ class TestBigosFailedFetchKeepsTheEarlierManifest:
             DATASETS.create("bigos", subsets=["sub-b"]).download(root, audio=True)
 
         assert [s.text for s in DATASETS.create("bigos").load(root)] == ["Pierwsze audio."]
-        assert sorted(p.name for p in (root / "clips").glob("*")) == ["clip0.wav"]
+        assert _clip_names(root / "clips") == ["clip0.wav"]
 
     def test_a_failure_while_the_manifest_is_written(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -666,7 +672,7 @@ class TestBigosFailedFetchKeepsTheEarlierManifest:
 
         assert (root / "manifest.csv").read_bytes() == before
         assert sorted(p.name for p in root.iterdir()) == ["clips", "manifest.csv"]
-        assert sorted(p.name for p in (root / "clips").glob("*")) == ["clip0.wav"]
+        assert _clip_names(root / "clips") == ["clip0.wav"]
 
     def test_a_text_fetch_that_yields_nothing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -763,7 +769,7 @@ class TestSubsetOption:
         )
         assert result.exit_code == 0, result.output
         assert [filename for _, filename, _ in calls.requested] == ["data/sub-b/train.tar.gz"]
-        assert [p.name for p in (tmp_path / "bigos" / "clips").iterdir()] == ["clip1.wav"]
+        assert _clip_names(tmp_path / "bigos" / "clips") == ["clip1.wav"]
 
     def test_the_cli_rejects_a_subset_without_bigos(self, tmp_path: Path) -> None:
         from typer.testing import CliRunner
@@ -943,7 +949,8 @@ class TestExtractTarClips:
         found = extract_tar_clips(archive, [*hostile, "ok.mp3"], clips, created)
 
         assert found == {"ok.mp3"}
-        assert [p.name for p in clips.iterdir()] == ["ok.mp3"]
+        assert _clip_names(clips) == ["ok.mp3"]
+        assert (clips / FETCHED_LEDGER).read_text(encoding="utf-8") == "ok.mp3\n"
 
 
 class TestLimitedFetchSpansSpeakers:
@@ -966,7 +973,7 @@ class TestLimitedFetchSpansSpeakers:
         DATASETS.create("common_voice_pl").download(root, audio=True, limit=3)
         samples = list(DATASETS.create("common_voice_pl").load(root))
         assert [s.speaker_id for s in samples] == ["a", "b", "c"]
-        assert sorted(p.name for p in (root / "clips").iterdir()) == [
+        assert _clip_names(root / "clips") == [
             "a-1.mp3",
             "b-4.mp3",
             "c-6.mp3",
@@ -1046,7 +1053,7 @@ class TestLimitedFetchSpansSpeakers:
         _install_fake_tarball(monkeypatch, tmp_path)
         root = tmp_path / "bigos"
         DATASETS.create("bigos").download(root, audio=True, limit=1)
-        assert [p.name for p in (root / "clips").iterdir()] == ["clip1.wav"]
+        assert _clip_names(root / "clips") == ["clip1.wav"]
 
     def test_bigos_fallback_ids_do_not_depend_on_the_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1098,3 +1105,366 @@ class TestLimitedFetchSpansSpeakers:
         speakers = sorted({s.speaker_id for s in DATASETS.create("common_voice_pl").load(root)})
         assert speakers == ["a", "b", "c", "d"]
         assert shard_10 in calls.requested
+
+
+class TestRefetchRemovesUnusedClips:
+    """A re-fetch leaves exactly the clips its manifests name, and nothing else of its own.
+
+    Only clips tulip fetched (listed in the folder's ledger) are ever removed, and
+    only after the new manifest is in place.
+    """
+
+    @staticmethod
+    def _fetch_cv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, root: Path, limit: int) -> None:
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
+        DATASETS.create("common_voice_pl").download(root, audio=True, limit=limit)
+
+    @staticmethod
+    def _tsv_clips(root: Path) -> list[str]:
+        lines = (root / "validated.tsv").read_text(encoding="utf-8").splitlines()[1:]
+        return sorted(line.split("\t")[CV_HEADER.index("path")] for line in lines)
+
+    def test_a_smaller_common_voice_refetch_leaves_only_its_clips(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "cv"
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=2)
+        assert _clip_names(root / "clips") == ["common_voice_pl_1.mp3", "common_voice_pl_3.mp3"]
+
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=1)
+
+        assert _clip_names(root / "clips") == self._tsv_clips(root) == ["common_voice_pl_1.mp3"]
+        ledger = (root / "clips" / FETCHED_LEDGER).read_text(encoding="utf-8")
+        assert ledger == "common_voice_pl_1.mp3\n"
+
+    def test_a_smaller_bigos_refetch_leaves_only_its_clips(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos").download(root, audio=True)
+        assert _clip_names(root / "clips") == ["clip0.wav", "clip1.wav"]
+
+        DATASETS.create("bigos").download(root, audio=True, limit=1)
+
+        named = sorted(
+            s.audio_path.name for s in DATASETS.create("bigos").load(root) if s.audio_path
+        )
+        assert _clip_names(root / "clips") == named == ["clip0.wav"]
+
+    def test_a_subset_refetch_keeps_the_clips_of_other_subsets(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b")])
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos", subsets=["sub-b"]).download(root, audio=True)
+
+        assert _clip_names(root / "clips") == ["clip0.wav", "clip1.wav"]
+
+        # An unscoped fetch replaces the whole manifest, so sub-a's clip goes.
+        DATASETS.create("bigos").download(root, audio=True)
+        assert _clip_names(root / "clips") == ["clip1.wav"]
+
+    def test_a_failed_refetch_changes_neither_the_clips_nor_the_ledger(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos").download(root, audio=True)
+        before = {p.name: p.read_bytes() for p in (root / "clips").iterdir()}
+
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-b")])
+        _install_fake_tarball(monkeypatch, tmp_path, unreachable=("sub-b",))
+        with pytest.raises(DataError):
+            DATASETS.create("bigos").download(root, audio=True)
+
+        assert {p.name: p.read_bytes() for p in (root / "clips").iterdir()} == before
+
+    def test_a_clip_placed_by_hand_is_never_removed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The Common Voice docs say to unpack a release into clips/ by hand.
+        # Those files are not in the ledger, so a fetch must leave them alone,
+        # even one the fetch rewrote with the same bytes.
+        root = tmp_path / "cv"
+        (root / "clips").mkdir(parents=True)
+        (root / "clips" / "hand-placed.mp3").write_bytes(b"mine")
+        (root / "clips" / "common_voice_pl_3.mp3").write_bytes(b"mp3-3")
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=2)
+
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=1)
+
+        assert _clip_names(root / "clips") == [
+            "common_voice_pl_1.mp3",
+            "common_voice_pl_3.mp3",
+            "hand-placed.mp3",
+        ]
+
+    def test_a_clip_another_release_tsv_names_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "cv"
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=2)
+        (root / "dev.tsv").write_bytes(_release_tsv([CV_ROWS[2]], CV_HEADER))
+
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=1)
+
+        assert _clip_names(root / "clips") == ["common_voice_pl_1.mp3", "common_voice_pl_3.mp3"]
+
+    def test_a_text_only_fetch_removes_no_audio(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos").download(root, audio=True)
+
+        DATASETS.create("bigos").download(root)  # text only: no audio_path column
+
+        assert _clip_names(root / "clips") == ["clip0.wav", "clip1.wav"]
+
+    def test_a_leftover_partial_file_is_removed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "cv"
+        (root / "clips").mkdir(parents=True)
+        (root / "clips" / "common_voice_pl_9.mp3.partial").write_bytes(b"cut short")
+
+        self._fetch_cv(monkeypatch, tmp_path, root, limit=1)
+
+        assert _clip_names(root / "clips") == ["common_voice_pl_1.mp3"]
+
+
+class TestPruneUnreferencedClips:
+    @staticmethod
+    def _folder(tmp_path: Path, *names: str, ledger: str | None = None) -> Path:
+        clips = tmp_path / "clips"
+        clips.mkdir()
+        for name in names:
+            (clips / name).write_bytes(b"x")
+        if ledger is not None:
+            (clips / FETCHED_LEDGER).write_text(ledger, encoding="utf-8")
+        return clips
+
+    def test_unknown_references_remove_nothing(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, "a.wav", ledger="a.wav\n")
+
+        assert prune_unreferenced_clips(clips, None) == 0
+        assert _clip_names(clips) == ["a.wav"]
+
+    def test_names_that_differ_only_in_case_are_the_same_clip(self, tmp_path: Path) -> None:
+        # Windows and macOS treat Clip.wav and clip.wav as one file, so a manifest
+        # naming either keeps it.
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, "Clip.wav", ledger="Clip.wav\n")
+
+        assert prune_unreferenced_clips(clips, {"clip.wav"}) == 0
+        assert _clip_names(clips) == ["Clip.wav"]
+
+    def test_a_clip_that_cannot_be_removed_stays_in_the_ledger(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from pathlib import Path as RealPath
+
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, "held.wav", "free.wav", ledger="free.wav\nheld.wav\n")
+        real_unlink = RealPath.unlink
+
+        def unlink(self: RealPath, missing_ok: bool = False) -> None:
+            if self.name == "held.wav":
+                raise PermissionError("held open by another program")
+            real_unlink(self, missing_ok=missing_ok)
+
+        monkeypatch.setattr(RealPath, "unlink", unlink)
+
+        assert prune_unreferenced_clips(clips, set()) == 1
+        assert _clip_names(clips) == ["held.wav"]
+        assert (clips / FETCHED_LEDGER).read_text(encoding="utf-8") == "held.wav\n"
+        assert "held open by another program" in caplog.text
+
+    def test_a_clip_that_cannot_be_checked_does_not_fail_the_fetch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from pathlib import Path as RealPath
+
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, "pending.wav", ledger="pending.wav\n")
+        real_is_symlink = RealPath.is_symlink
+
+        def is_symlink(self: RealPath) -> bool:
+            if self.name == "pending.wav":
+                raise PermissionError("delete pending")
+            return real_is_symlink(self)
+
+        monkeypatch.setattr(RealPath, "is_symlink", is_symlink)
+
+        assert prune_unreferenced_clips(clips, set()) == 0
+        assert (clips / FETCHED_LEDGER).read_text(encoding="utf-8") == "pending.wav\n"
+
+    def test_an_unreadable_ledger_removes_nothing(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, "old.wav")
+        (clips / FETCHED_LEDGER).write_bytes(b"\xff\xfe not utf-8")
+
+        assert prune_unreferenced_clips(clips, set()) == 0
+        assert _clip_names(clips) == ["old.wav"]
+
+    def test_a_ledger_name_that_escapes_the_folder_is_ignored(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, ledger="../outside.wav\n")
+        outside = tmp_path / "outside.wav"
+        outside.write_bytes(b"keep")
+
+        prune_unreferenced_clips(clips, set())
+
+        assert outside.read_bytes() == b"keep"
+
+    def test_a_symlink_is_never_removed(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import prune_unreferenced_clips
+
+        clips = self._folder(tmp_path, ledger="link.wav\n")
+        target = tmp_path / "target.wav"
+        target.write_bytes(b"keep")
+        try:
+            (clips / "link.wav").symlink_to(target)
+        except OSError:
+            pytest.skip("this platform does not let the test create a symlink")
+
+        prune_unreferenced_clips(clips, set())
+
+        assert (clips / "link.wav").is_symlink()
+        assert target.read_bytes() == b"keep"
+
+    def test_extraction_records_only_the_clips_it_adds(self, tmp_path: Path) -> None:
+        # Recorded before each clip lands, so even a run killed outright leaves
+        # no clip of its own that a later fetch cannot recognise.
+        from tulip.data.loaders._hub_audio import extract_tar_clips
+
+        archive = tmp_path / "shard.tar"
+        archive.write_bytes(_tar_bytes({"new.mp3": b"n", "mine.mp3": b"m"}, "d"))
+        clips = self._folder(tmp_path, "mine.mp3")
+
+        extract_tar_clips(archive, ["new.mp3", "mine.mp3"], clips, [])
+
+        assert (clips / FETCHED_LEDGER).read_text(encoding="utf-8") == "new.mp3\n"
+
+
+class TestClipNamesMentioned:
+    def test_any_field_of_any_row_counts(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import clip_names_mentioned
+
+        manifest = tmp_path / "labelled.csv"
+        manifest.write_text('id,sound\nx,"recordings\\A.wav"\n', encoding="utf-8")
+
+        assert "a.wav" in (clip_names_mentioned([manifest]) or set())
+
+    def test_json_lines_are_parsed_so_escaped_names_match(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import clip_names_mentioned
+
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.write_text(
+            '{"audio_path": "clips/\\u017c\\u00f3\\u0142w.wav"}\n', encoding="utf-8"
+        )
+
+        assert "żółw.wav" in (clip_names_mentioned([manifest]) or set())
+
+    def test_an_unreadable_manifest_means_unknown(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import clip_names_mentioned
+
+        manifest = tmp_path / "manifest.jsonl"
+        manifest.write_text("{not json\n", encoding="utf-8")
+
+        assert clip_names_mentioned([manifest]) is None
+
+    def test_a_missing_file_is_skipped(self, tmp_path: Path) -> None:
+        from tulip.data.loaders._hub_audio import clip_names_mentioned
+
+        assert clip_names_mentioned([tmp_path / "absent.csv"]) == set()
+
+
+class TestPruningKeepsWhatLoadCanStillRead:
+    """Regressions found in review: each is a way a clip still in use could go."""
+
+    def test_common_voice_with_a_custom_tsv_name_keeps_its_clips(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "cv"
+        _install_fake_cv_mirror(monkeypatch, tmp_path)
+
+        DATASETS.create("common_voice_pl", tsv="train.txt").download(root, audio=True, limit=2)
+
+        assert _clip_names(root / "clips") == ["common_voice_pl_1.mp3", "common_voice_pl_3.mp3"]
+        loaded = DATASETS.create("common_voice_pl", tsv="train.txt").load(root)
+        assert all(s.audio_path is not None and s.audio_path.is_file() for s in loaded)
+
+    def test_bigos_keeps_clips_another_manifest_in_the_root_names(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "bigos"
+        _install_fake_hub(monkeypatch, tmp_path, BIGOS_AUDIO_RECORDS)
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos").download(root, audio=True)
+        labelled = (root / "manifest.csv").read_text(encoding="utf-8")
+        (root / "labelled.csv").write_text(labelled, encoding="utf-8")
+
+        DATASETS.create("bigos").download(root, audio=True, limit=1)
+
+        assert _clip_names(root / "clips") == ["clip0.wav", "clip1.wav"]
+
+    def test_a_subset_fetch_that_cannot_merge_keeps_the_other_subsets_clips(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # The merge drops other subsets' rows when the columns differ (with a
+        # warning); their audio, possibly many GB, must not go with them.
+        root = tmp_path / "bigos"
+        _install_fake_hub(
+            monkeypatch,
+            tmp_path,
+            [
+                dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a"),
+                dict(BIGOS_AUDIO_RECORDS[1], dataset="sub-b"),
+            ],
+        )
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos").download(root, audio=True)
+        manifest = root / "manifest.csv"
+        lines = manifest.read_text(encoding="utf-8").splitlines()
+        manifest.write_text(
+            "\n".join([lines[0] + ",dialect", *(line + "," for line in lines[1:])]) + "\n",
+            encoding="utf-8",
+        )
+
+        _install_fake_hub(monkeypatch, tmp_path, [dict(BIGOS_AUDIO_RECORDS[0], dataset="sub-a")])
+        _install_fake_tarball(monkeypatch, tmp_path)
+        DATASETS.create("bigos", subsets=["sub-a"]).download(root, audio=True)
+
+        assert _clip_names(root / "clips") == ["clip0.wav", "clip1.wav"]
+
+
+def test_a_clip_name_with_a_line_break_is_never_extracted_or_recorded(tmp_path: Path) -> None:
+    # Such a name would split into two ledger lines, and one could be a
+    # hand-placed file that a later prune would then remove.
+    from tulip.data.loaders._hub_audio import extract_tar_clips
+
+    archive = tmp_path / "shard.tar"
+    archive.write_bytes(_tar_bytes({"a\u2028mine.mp3": b"x", "ok.mp3": b"y"}, "d"))
+    clips = tmp_path / "clips"
+    clips.mkdir()
+
+    found = extract_tar_clips(archive, ["a\u2028mine.mp3", "ok.mp3"], clips, [])
+
+    assert found == {"ok.mp3"}
+    assert (clips / FETCHED_LEDGER).read_text(encoding="utf-8") == "ok.mp3\n"

@@ -34,7 +34,9 @@ published before this release were MIT.
     with nothing to acquire.
   - Hugging Face Hub fetch for BIGOS and Common Voice (`tulip data download`),
     with `--audio` for the clips, `--subset` for BIGOS subsets, and a `--limit`
-    that spreads across speakers so a small fetch can still be split.
+    that spreads across speakers so a small fetch can still be split. An
+    `--audio` re-fetch removes the clips it fetched earlier that no manifest
+    names any more, and never touches clips placed by hand.
   - An ASR bridge that turns audio into a transcribed-speech manifest
     (`tulip data transcribe`).
 - Evaluation and benchmarking:
