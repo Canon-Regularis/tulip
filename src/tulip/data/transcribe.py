@@ -21,6 +21,7 @@ requires torch.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -197,26 +198,72 @@ def write_transcribed_manifest(samples: Sequence[Sample], root: Path | str) -> P
     corpus loads through the generic ``manifest`` loader and the text pipeline
     can train on it directly.
 
+    The manifest reader resolves a relative ``audio_path`` against the
+    manifest's own folder, so each one is written relative to ``root`` where
+    that names the same file, for example ``../bigos/clips/x.wav``. The written
+    corpus then loads from any working directory, and moves together with the
+    corpus it points into. Otherwise, as for a clip on another Windows drive,
+    the absolute path is written. A relative path on a sample is read against
+    the current directory, as the reader that produced it was.
+
     Returns:
         The path to the written ``manifest.jsonl``.
     """
-    root = Path(root)
-    root = ensure_directory(root, purpose="transcribed manifest")
-    path = root / "manifest.jsonl"
-    written = write_jsonl(path, (_to_manifest_record(sample) for sample in samples))
+    folder = ensure_directory(Path(root), purpose="transcribed manifest").absolute()
+    path = folder / "manifest.jsonl"
+    written = write_jsonl(path, (_to_manifest_record(sample, folder) for sample in samples))
     _logger.info("wrote %d transcribed samples to %s", written, path)
     return path
 
 
-def _to_manifest_record(sample: Sample) -> dict[str, object]:
-    """Flatten one transcribed :class:`Sample` into a read_manifest record."""
+def _relative_audio_path(audio_path: Path | str, folder: Path) -> str:
+    """``audio_path`` as the manifest in ``folder`` must name it.
+
+    The clip keeps its own name even when it is a symlink, as clips under
+    DVC or git-annex are, since the name is what a split fingerprint reads.
+    Only its folder is resolved.
+
+    A ``..`` step means different things on different systems: Windows drops
+    it from the text before following a junction, while POSIX climbs out of the
+    real folder. So a relative path is tried from the folder as named and from
+    the folder it really is, and one is written only if, joined to ``folder``
+    as the reader will join it, it opens this very clip. Otherwise the absolute
+    path is written, which the reader accepts as it is.
+    """
+    given = Path(audio_path).absolute()
+    clip = given.parent.resolve() / given.name
+    for start in (folder, folder.resolve()):
+        try:
+            relative = os.path.relpath(clip, start)
+        except ValueError:
+            continue  # on another Windows drive: there is no relative path
+        if _same_file(folder / relative, clip):
+            return Path(relative).as_posix()
+    return clip.as_posix()
+
+
+def _same_file(first: Path, second: Path) -> bool:
+    """Whether both paths open the same file; ``False`` if either cannot."""
+    try:
+        return first.samefile(second)
+    except OSError:
+        return False
+
+
+def _to_manifest_record(sample: Sample, folder: Path) -> dict[str, object]:
+    """Flatten one transcribed :class:`Sample` into a read_manifest record.
+
+    Args:
+        sample: The transcribed sample.
+        folder: The folder the manifest is written to, as the caller named it.
+    """
     record: dict[str, object] = {
         "id": sample.id,
         "text": sample.text,
         "speaker_id": sample.speaker_id,
     }
     if sample.audio_path is not None:
-        record["audio_path"] = Path(sample.audio_path).as_posix()
+        record["audio_path"] = _relative_audio_path(sample.audio_path, folder)
     for field in ("family", "dialect", "region", "village", "voivodeship"):
         value = getattr(sample.labels, field)
         if value is not None:

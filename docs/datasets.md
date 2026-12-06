@@ -272,10 +272,17 @@ paths are preserved, so the same corpus stays usable for the audio models too.
 
 ```bash
 tulip data transcribe data/raw/bigos/manifest.csv --out data/raw/bigos-asr --limit 500
+tulip data transcribe --dataset common_voice_pl --out data/raw/common_voice_pl-asr --limit 500
 ```
 
-It reads a split `.jsonl`, a manifest, or a directory, and skips samples with no
-audio. Transcription needs the `speech` extra (Whisper via `transformers`). Pass
+It reads a split `.jsonl`, a manifest, or a directory, or with `--dataset` a
+registered corpus under `--root` (default `data/raw`). Use `--dataset` for a
+layout that is not a manifest, such as a Common Voice release. The clips must be
+on disk, so fetch them first (`tulip data download common_voice_pl --audio`); it
+skips samples whose clip is missing and says how many. `--limit` picks across
+speakers, so a small run still has many. The new manifest names each clip
+relative to its own folder where it can (for example `../bigos/clips/x.wav`), so
+it loads from any working directory. Transcription needs the `speech` extra (Whisper via `transformers`). Pass
 `--cache <dir>` to memoise transcripts by audio content and checkpoint, so a
 rerun is offline and free; `--checkpoint` and `--language` (default `pl`) pick
 the model and force the decode language. The result is an ordinary manifest, so
