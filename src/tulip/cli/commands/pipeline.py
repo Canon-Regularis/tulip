@@ -100,8 +100,8 @@ def selftrain(
 ) -> None:
     """Grow a classifier from a labelled seed set using confident pseudo-labels.
 
-    This is what makes label-less corpora (e.g. `bigos`, which carries no
-    dialect labels) contribute to training rather than sitting unused.
+    This is what makes label-less dialect material (e.g. unannotated field
+    recordings) contribute to training rather than sitting unused.
     """
     from tulip.core.exceptions import ConfigurationError
     from tulip.data import read_samples

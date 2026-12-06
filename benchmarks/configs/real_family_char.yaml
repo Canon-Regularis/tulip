@@ -1,0 +1,58 @@
+# Family-level track on real corpora: is this text dialectal at all, and if so,
+# which dialect family?
+#
+# The dialect corpora (dialektarium + dgp) supply the dialect families. NKJP,
+# Common Voice and BIGOS supply the `standard` class: none of them carries
+# dialect labels, so this is the one real task they serve, as standard-Polish
+# negatives. Their loaders label every sample family=standard.
+#
+# Like real_text_char.yaml, this trains on REAL locally acquired corpora, so it
+# does not run on a clean checkout and its board is not committed. All five
+# corpora must sit under data/raw/ first; see docs/datasets.md. The standard
+# corpora are far larger than the dialect ones, which is why the model keeps
+# logistic regression's balanced class weights (its default).
+#
+# One caveat when reading the score: the corpora are written differently (NKJP
+# is punctuated, BIGOS transcripts mostly are not), and character n-grams can
+# learn that. Check how the dialect corpora are written, or compare a run with
+# the punctuation stripped, before reading the board as a dialect result.
+#
+# Run it with `tulip train` or `tulip benchmark`; it is not part of
+# real_text_suite.yaml, which is the dialect-level track.
+name: real-family-char
+seed: 42
+task: text
+target: family
+
+data:
+  root: data/raw
+  datasets:
+    - name: dialektarium
+    - name: dgp
+    - name: nkjp
+    - name: common_voice_pl
+    - name: bigos
+  clean: true
+  deduplicate: true
+  min_text_chars: 20
+
+features:
+  - name: char_tfidf
+    params:
+      ngram_range: [2, 5]
+
+model:
+  name: logistic_regression
+  params:
+    C: 1.0
+
+split:
+  train: 0.70
+  validation: 0.15
+  test: 0.15
+  group_by: speaker_id
+  stratify_by: family
+  seed: 42
+
+output_dir: artifacts/benchmarks
+abstain_threshold: null

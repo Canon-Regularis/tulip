@@ -188,9 +188,12 @@ datasets:
 ### bigos (<https://huggingface.co/datasets/amu-cai/pl-asr-bigos-v2>)
 
 Aggregated Polish ASR corpora. `tulip data download bigos` fetches the
-transcriptions into `data/raw/bigos/manifest.csv`. The dataset is gated: sign in
-on the Hub, accept the access conditions on the dataset page, and authenticate
-locally (`hf auth login`, or set `HF_TOKEN`) first.
+transcriptions into `data/raw/bigos/manifest.csv`. BIGOS has no dialect labels:
+its samples default to `family=standard`, like NKJP's (see
+[Using unlabelled speech corpora](#using-unlabelled-speech-corpora)). The
+dataset is gated: sign in on the Hub, accept the access conditions on the
+dataset page, and authenticate locally (`hf auth login`, or set `HF_TOKEN`)
+first.
 
 BIGOS is published as a loading script, which current `datasets` releases cannot
 run, and the Hub makes no parquet conversion of it. But the release is a set of
@@ -246,6 +249,44 @@ datasets:
       limit: 10000
 ```
 
+## Using unlabelled speech corpora
+
+BIGOS and Common Voice give you real Polish speech in quantity, but neither says
+which dialect anyone speaks. BIGOS has no dialect field at all. Common Voice has
+a free-form `accents` field that `accent_to_dialect` can map to a dialect, but
+the Polish release mostly leaves it empty. So these corpora never give
+dialect-level results, and a dialect-level config drops their samples. Both are
+standard Polish, and their loaders label every sample `family=standard`. That
+default comes from the loader, so read them through it: a config entry or
+`--dataset bigos`, not a path to the manifest, which the generic reader loads
+without it. What they are good for:
+
+1. **Standard-Polish negatives.** At `target: family`, "is this dialectal at
+   all?" needs examples of standard Polish, and these supply them alongside NKJP.
+2. **ASR robustness.** Their human transcripts let the ASR bridge measure how
+   much a standard-Polish model gets wrong (`tulip data transcribe --report`, see
+   below), which is the ceiling on what the transcribed-speech track can show.
+3. **Audio smoke tests.** They exercise the speech models and the audio fetch
+   on real recordings before any dialect audio is in place.
+
+For the first, `benchmarks/configs/real_family_char.yaml` pits dialektarium and
+dgp against NKJP, Common Voice and BIGOS:
+
+```bash
+tulip train benchmarks/configs/real_family_char.yaml
+```
+
+Read its score with one caveat. The corpora are written differently: NKJP text
+is punctuated, while BIGOS transcripts mostly are not. A character model can
+pick up such formatting, so part of the score may come from telling corpora
+apart rather than telling dialect from standard. Before you read the board as a
+dialect result, check how the dialect corpora are written, or compare a run
+with the punctuation stripped.
+
+They are not a pool for self-training or active learning (`tulip selftrain`,
+`tulip acquire`): those need dialect material that is unlabelled, and these are
+already known to be standard Polish.
+
 ## The synthetic corpora: no acquisition required
 
 Two corpora need no licence and no download, because they are generated in
@@ -266,12 +307,15 @@ to write an auditable copy to disk, see
 
 An audio corpus can feed the text pipeline. `tulip data transcribe` runs each
 clip through Whisper and writes a manifest whose `text` is the transcript, so a
-speech corpus (a `--audio` fetch of BIGOS, say) becomes a transcribed-speech
-track that every text model trains on directly. The clips' labels and audio
-paths are preserved, so the same corpus stays usable for the audio models too.
+labelled speech corpus (dialektarium's audio) becomes a transcribed-speech track
+that every text model trains on directly. The clips' labels and audio paths are
+preserved, so the same corpus stays usable for the audio models too. BIGOS and
+Common Voice work here as well, but they carry no dialect labels, so with them
+the bridge checks the plumbing and measures ASR error rather than producing a
+dialect track.
 
 ```bash
-tulip data transcribe data/raw/bigos/manifest.csv --out data/raw/bigos-asr --limit 500
+tulip data transcribe --dataset bigos --out data/raw/bigos-asr --limit 500
 tulip data transcribe --dataset common_voice_pl --out data/raw/common_voice_pl-asr --limit 500
 ```
 
@@ -354,3 +398,7 @@ tulip leaderboard benchmarks/real_text_suite.yaml --out artifacts/real-text
 Nothing from the real-text suite is committed, because its inputs are not in the
 repository, so it makes no byte-for-byte reproducibility claim. See
 `benchmarks/README.md`.
+
+That suite is the dialect-level track. For the family level, with NKJP, Common
+Voice and BIGOS as standard-Polish negatives, train
+`benchmarks/configs/real_family_char.yaml` once all five corpora are in place.
