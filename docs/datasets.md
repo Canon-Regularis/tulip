@@ -271,11 +271,34 @@ on disk, so fetch them first (`tulip data download common_voice_pl --audio`); it
 skips samples whose clip is missing and says how many. `--limit` picks across
 speakers, so a small run still has many. The new manifest names each clip
 relative to its own folder where it can (for example `../bigos/clips/x.wav`), so
-it loads from any working directory. Transcription needs the `speech` extra (Whisper via `transformers`). Pass
-`--cache <dir>` to memoise transcripts by audio content and checkpoint, so a
-rerun is offline and free; `--checkpoint` and `--language` (default `pl`) pick
-the model and force the decode language. The result is an ordinary manifest, so
-validate and train on it like any other corpus.
+it loads from any working directory. Transcription needs the `speech` extra
+(Whisper via `transformers`). Pass `--cache <dir>` to memoise transcripts by
+audio content and checkpoint, so a rerun is offline and free; `--checkpoint` and
+`--language` (default `pl`) pick the model and force the decode language. The
+result is an ordinary manifest, so validate and train on it like any other
+corpus.
+
+The manifest also keeps each clip's human transcript, as `reference_text`, so you
+can see how faithful the ASR was. This matters for dialect work: a model trained
+on standard Polish tends to write a dialect word as its nearest standard one, and
+then the dialect signal is gone before any text model sees it. Add
+`--report asr-report.json` to measure it:
+
+```bash
+tulip data transcribe --dataset common_voice_pl --out data/raw/common_voice_pl-asr \
+  --limit 500 --report data/raw/common_voice_pl-asr/report.json
+```
+
+The report gives the word error rate (WER) and character error rate (CER) over
+every clip with a reference, plus each clip's counts, so you can find where the
+model struggled. Both texts are lower-cased and stripped of punctuation first,
+since a transcriber and an ASR model write those differently; Polish diacritics
+are kept. Totals sum the edits over the summed reference lengths, so a long clip
+counts in proportion, and a clip the model left empty counts as every word
+missed. Numbers are not normalised: a reference that spells out `tysiąc
+dziewięćset` against a transcript's `1900` counts as errors, so expect a higher
+WER on corpora whose references write numbers in words. Re-transcribing a
+transcribed manifest keeps the original human reference.
 
 ## Validating a manifest
 

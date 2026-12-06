@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_CHECKPOINT",
+    "REFERENCE_KEY",
     "TranscribeConfig",
     "TranscriptCache",
     "transcribe_samples",
@@ -50,6 +51,11 @@ _logger = get_logger(__name__)
 
 #: Default ASR checkpoint; the same Whisper family the speech classifiers use.
 DEFAULT_CHECKPOINT = "openai/whisper-small"
+
+#: ``Sample.metadata`` key holding the human transcript a clip came with, kept
+#: so the transcripts can be scored against it (see
+#: :mod:`tulip.evaluation.transcription`).
+REFERENCE_KEY = "reference_text"
 
 #: Audio is decoded at this rate for the ASR model (Whisper expects 16 kHz).
 _ASR_SAMPLE_RATE = 16_000
@@ -137,7 +143,9 @@ def transcribe_samples(
 
     Each copy keeps its ``audio_path`` and labels, gains the transcript as
     ``text``, and records the checkpoint and language in ``metadata`` so a
-    transcribed corpus stays auditable. Samples without audio are skipped.
+    transcribed corpus stays auditable. The human transcript the sample came
+    with is kept as ``metadata["reference_text"]``, so the transcripts can be
+    scored against it. Samples without audio are skipped.
 
     Args:
         samples: The corpus to transcribe.
@@ -173,18 +181,15 @@ def transcribe_samples(
                 engine = _build_whisper_asr(config)
             text = engine(Path(sample.audio_path))
             cache.put(key, text)
-        transcribed.append(
-            sample.model_copy(
-                update={
-                    "text": text,
-                    "metadata": {
-                        **sample.metadata,
-                        "transcribed_by": config.checkpoint,
-                        "transcription_language": config.language,
-                    },
-                }
-            )
-        )
+        metadata = {
+            **sample.metadata,
+            "transcribed_by": config.checkpoint,
+            "transcription_language": config.language,
+        }
+        reference = _reference_of(sample)
+        if reference is not None:
+            metadata[REFERENCE_KEY] = reference
+        transcribed.append(sample.model_copy(update={"text": text, "metadata": metadata}))
     if skipped:
         _logger.info("transcribe: %d sample(s) without audio were skipped", skipped)
     return transcribed
@@ -268,10 +273,28 @@ def _to_manifest_record(sample: Sample, folder: Path) -> dict[str, object]:
         value = getattr(sample.labels, field)
         if value is not None:
             record[field] = value
-    for key in ("transcribed_by", "transcription_language"):
+    for key in ("transcribed_by", "transcription_language", REFERENCE_KEY):
         if key in sample.metadata:
             record[key] = sample.metadata[key]
     return record
+
+
+def _reference_of(sample: Sample) -> str | None:
+    """The human transcript a clip came with, if it has one.
+
+    A reference kept from an earlier transcription wins. Otherwise the
+    sample's own text is the reference, unless that text is itself an ASR
+    transcript: re-transcribing a transcribed corpus must keep the human text,
+    not score one model against another.
+    """
+    kept = sample.metadata.get(REFERENCE_KEY)
+    if isinstance(kept, str) and kept.strip():
+        return kept
+    if "transcribed_by" in sample.metadata:
+        return None
+    if sample.text is not None and sample.text.strip():
+        return sample.text
+    return None
 
 
 def _read_audio_bytes(path: Path | str) -> bytes:

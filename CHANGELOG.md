@@ -37,7 +37,9 @@ published before this release were MIT.
     that spreads across speakers so a small fetch can still be split.
   - An ASR bridge that turns audio into a transcribed-speech manifest
     (`tulip data transcribe`). It reads a manifest or a registered corpus
-    (`--dataset`), and its `--limit` picks across speakers.
+    (`--dataset`), its `--limit` picks across speakers, and it keeps each
+    clip's reference transcript and reports word and character error rates
+    against it (`--report`).
 - Evaluation and benchmarking:
   - A committed synthetic leaderboard that regenerates byte for byte (all but
     the timings in `leaderboard.json`), checked by `tulip repro verify` and

@@ -99,6 +99,13 @@ from tulip.evaluation.tracks import (
     run_tracked_leaderboard,
     write_tracked_leaderboard,
 )
+from tulip.evaluation.transcription import (
+    SampleErrors,
+    TranscriptionReport,
+    edit_distance,
+    normalise_for_scoring,
+    transcription_report,
+)
 from tulip.evaluation.uncertainty import (
     UncertaintyReport,
     decompose_uncertainty,
@@ -129,6 +136,7 @@ __all__ = [
     "PairwiseTest",
     "PowerReport",
     "PredictionRecord",
+    "SampleErrors",
     "SelectivePoint",
     "SelectiveReport",
     "SignificanceReport",
@@ -137,6 +145,7 @@ __all__ = [
     "Track",
     "TrackResult",
     "TrackedSuite",
+    "TranscriptionReport",
     "TransferMatrix",
     "UncertaintyReport",
     "comparison_table",
@@ -147,6 +156,7 @@ __all__ = [
     "dataset_card",
     "dataset_card_from_splits",
     "decompose_uncertainty",
+    "edit_distance",
     "error_report",
     "fairness_report",
     "hierarchical_metrics",
@@ -159,6 +169,7 @@ __all__ = [
     "minimum_detectable_effect",
     "model_card",
     "model_size_bytes",
+    "normalise_for_scoring",
     "paired_significance",
     "partition_by_source",
     "plot_confusion",
@@ -175,6 +186,7 @@ __all__ = [
     "to_dataframe",
     "to_markdown_table",
     "top_confused_pairs",
+    "transcription_report",
     "transfer_matrix",
     "uncertainty_report",
     "worst_group_gap",

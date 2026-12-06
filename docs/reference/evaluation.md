@@ -113,6 +113,22 @@ target coverage, and coverage at a target error.
 
 ::: tulip.evaluation.risk_coverage_curve
 
+## Transcription error rates
+
+How faithful an ASR transcript is to the human reference a clip came with: word
+and character error rates, after case and punctuation are removed. The
+transcribed-speech track is only interpretable alongside these.
+
+::: tulip.evaluation.transcription_report
+
+::: tulip.evaluation.TranscriptionReport
+
+::: tulip.evaluation.SampleErrors
+
+::: tulip.evaluation.edit_distance
+
+::: tulip.evaluation.normalise_for_scoring
+
 ## Error analysis
 
 Goes beyond the confusion matrix. Most-confused pairs, hard exemplars, and
