@@ -433,7 +433,8 @@ against the `pyproject.toml` version, which is the single source of truth.
 ### tulip.pipeline (semi-supervised)
 
 - `selftrain.py`: `self_train` grows a classifier from a labelled seed set using
-  confident pseudo-labels, so label-less corpora (e.g. `bigos`) contribute.
+  confident pseudo-labels, so label-less dialect material (e.g. unannotated
+  field recordings) contributes.
   Knobs live in a module-owned `SelfTrainConfig`. `ExperimentConfig` is frozen
   and forbids extra fields.
 - `active.py`: `rank_for_labeling` ranks an unlabelled pool by acquisition score

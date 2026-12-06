@@ -36,7 +36,8 @@ published before this release were MIT.
     with `--audio` for the clips, `--subset` for BIGOS subsets, and a `--limit`
     that spreads across speakers so a small fetch can still be split. An
     `--audio` re-fetch removes the clips it fetched earlier that no manifest
-    names any more, and never touches clips placed by hand.
+    names any more, and never touches clips placed by hand. Neither corpus has
+    dialect labels, so both default to `family=standard`.
   - An ASR bridge that turns audio into a transcribed-speech manifest
     (`tulip data transcribe`). It reads a manifest or a registered corpus
     (`--dataset`), its `--limit` picks across speakers, and it keeps each
@@ -48,7 +49,8 @@ published before this release were MIT.
     `tulip repro from-scratch`.
   - A real-text benchmark suite for locally acquired corpora, whose
     speaker-disjoint splits `tulip repro verify-lock` checks against a split
-    lock without redistributing the data.
+    lock without redistributing the data, and a family-level config that uses
+    NKJP, Common Voice and BIGOS as standard-Polish negatives.
   - Multi-track leaderboards, efficiency metrics (`tulip efficiency`), and
     paired significance tests.
   - Hierarchical partial-credit metrics, statistical power, and fairness across

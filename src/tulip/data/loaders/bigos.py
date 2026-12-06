@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from tulip.core.exceptions import ConfigurationError, DataError
-from tulip.core.types import Sample
+from tulip.core.types import DialectLabels, Sample
 from tulip.data.loaders._base import DEFAULT_MANIFEST_NAMES, ManifestBackedLoader
 from tulip.data.loaders._hub_audio import (
     CLIPS_DIR,
@@ -156,8 +156,11 @@ class BigosLoader(ManifestBackedLoader):
       writes the clips locally and records their paths so the speech models
       have a first-party real corpus.
 
-    Dialect labels are not provided (tier 4): BIGOS is pretraining/ASR
-    material, so labels stay empty unless your manifest adds them.
+    BIGOS carries no dialect labels (tier 4). It gathers read and spontaneous
+    standard Polish from ASR corpora, so its samples default to
+    ``family="standard"``, like NKJP and Spokes: at the family level they are
+    negatives, and at the dialect level they drop out. A manifest that adds its
+    own labels overrides the default.
 
     Args:
         manifest: Manifest name for local mode (default probe order).
@@ -183,6 +186,8 @@ class BigosLoader(ManifestBackedLoader):
     """
 
     dataset_name: ClassVar[str] = "bigos"
+
+    label_defaults: ClassVar[dict[str, str]] = {"family": "standard"}
 
     auto_downloadable: ClassVar[bool] = True
 
@@ -678,6 +683,7 @@ class BigosLoader(ManifestBackedLoader):
             id=f"bigos-{subset}-{audio_name}",
             text=text,
             speaker_id=speaker,
+            labels=DialectLabels(**self.label_defaults),
             source="bigos",
             metadata=metadata,
         )
