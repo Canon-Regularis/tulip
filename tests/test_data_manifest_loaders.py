@@ -315,3 +315,58 @@ def test_read_manifest_rejects_a_bad_columns_mapping(tmp_path) -> None:
     manifest.write_text("id,text,speaker_id\ns1,ok,spk\n", encoding="utf-8")
     with pytest.raises(DataError, match="invalid manifest column mapping"):
         list(read_manifest(manifest, columns={"not_a_field": "x"}))
+
+
+class TestBigosIsStandardPolish:
+    """BIGOS carries no dialect labels, so it defaults to family=standard."""
+
+    @staticmethod
+    def _manifest(root: Path, rows: str) -> Path:
+        root.mkdir(parents=True)
+        (root / "manifest.csv").write_text(rows, encoding="utf-8")
+        return root
+
+    def test_manifest_rows_default_to_standard(self, tmp_path: Path) -> None:
+        root = self._manifest(tmp_path / "bigos", "id,text,speaker_id\na,Dzień dobry.,s1\n")
+
+        samples = list(DATASETS.create("bigos").load(root))
+
+        assert [s.labels.family for s in samples] == ["standard"]
+        assert samples[0].labels.dialect is None
+
+    def test_a_manifest_label_overrides_the_default(self, tmp_path: Path) -> None:
+        root = self._manifest(
+            tmp_path / "bigos", "id,text,speaker_id,dialect\na,Baca się pyto.,s1,podhale\n"
+        )
+
+        sample = next(iter(DATASETS.create("bigos").load(root)))
+
+        assert (sample.labels.dialect, sample.labels.family) == ("podhale", "lesser_polish")
+
+    def test_hub_mode_defaults_to_standard_too(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from conftest import install_fake_bigos_hub
+
+        install_fake_bigos_hub(
+            monkeypatch,
+            tmp_path,
+            [
+                {
+                    "ref_orig": "Dzień dobry.",
+                    "speaker_id": "s1",
+                    "dataset": "sub-a",
+                    "audioname": "a",
+                }
+            ],
+        )
+
+        samples = list(DATASETS.create("bigos", from_hub=True).load(tmp_path))
+
+        assert [s.labels.family for s in samples] == ["standard"]
+
+    def test_the_catalog_lists_the_family_level_it_now_carries(self) -> None:
+        # Dataset cards print these levels; NKJP and Spokes declare the same.
+        from tulip.labels.taxonomy import LabelLevel
+
+        assert get_dataset_info("bigos").label_levels == (LabelLevel.FAMILY,)

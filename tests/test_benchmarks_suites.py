@@ -58,3 +58,87 @@ def test_real_text_suite_targets_dialektarium_and_dgp() -> None:
         for dataset in load_experiment_config(config_path).data.datasets
     }
     assert corpora == {"dialektarium", "dgp"}
+
+
+# ------------------------------------------- the family track's standard negatives
+
+_FAMILY_CONFIG = _BENCHMARKS / "configs" / "real_family_char.yaml"
+
+
+def test_family_config_uses_the_unlabelled_corpora_as_negatives() -> None:
+    config = load_experiment_config(_FAMILY_CONFIG)
+
+    assert config.target.value == "family"
+    assert [spec.name for spec in config.data.datasets] == [
+        "dialektarium",
+        "dgp",
+        "nkjp",
+        "common_voice_pl",
+        "bigos",
+    ]
+    for spec in config.data.datasets:
+        assert spec.name in DATASETS
+
+
+def _write_family_corpora(root: Path) -> None:
+    """Tiny stand-ins for the five corpora, in each one's own layout."""
+    import csv
+
+    def manifest(name: str, header: list[str], rows: list[list[str]]) -> None:
+        folder = root / name
+        folder.mkdir(parents=True)
+        with (folder / "manifest.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(header)
+            writer.writerows(rows)
+
+    def lines(prefix: str, label: str, speakers: int = 6, each: int = 3) -> list[list[str]]:
+        return [
+            [
+                f"{prefix}-{s}-{i}",
+                f"{prefix} mówca {s} zdanie numer {i} {label} tekst",
+                f"{prefix}-spk{s}",
+                label,
+            ]
+            for s in range(speakers)
+            for i in range(each)
+        ]
+
+    manifest(
+        "dialektarium",
+        ["id", "text", "speaker_id", "dialect"],
+        lines("dk-po", "podhale") + lines("dk-si", "silesia"),
+    )
+    manifest("dgp", ["id", "text", "speaker_id", "dialect"], lines("dgp", "kurpie"))
+    manifest("nkjp", ["id", "text", "speaker_id"], [row[:3] for row in lines("nkjp", "")])
+    manifest(
+        "bigos",
+        ["id", "text", "speaker_id", "subset"],
+        [[*row[:3], "sub-a"] for row in lines("bigos", "")],
+    )
+    cv = root / "common_voice_pl"
+    cv.mkdir()
+    cv_rows = ["client_id\tpath\tsentence"] + [
+        f"{row[2]}\t{row[0]}.mp3\t{row[1]}" for row in lines("cv", "")
+    ]
+    (cv / "validated.tsv").write_text("\n".join(cv_rows) + "\n", encoding="utf-8")
+
+
+def test_family_config_prepares_once_the_corpora_exist(tmp_path: Path) -> None:
+    from tulip.data import DatasetBuilder
+
+    _write_family_corpora(tmp_path)
+    config = load_experiment_config(_FAMILY_CONFIG)
+    data = config.data.model_copy(update={"root": tmp_path})
+
+    splits = DatasetBuilder(data).build(config.split, target=config.target)
+
+    every = [*splits.train, *splits.validation, *splits.test]
+    assert all(part for part in (splits.train, splits.validation, splits.test))
+    families = {sample.labels.family for sample in every}
+    assert families == {"lesser_polish", "silesian", "masovian", "standard"}
+    standard_sources = {s.source for s in every if s.labels.family == "standard"}
+    assert standard_sources == {"nkjp", "common_voice_pl", "bigos"}
+    train_speakers = {s.speaker_id for s in splits.train}
+    held_out = {s.speaker_id for s in [*splits.validation, *splits.test]}
+    assert not train_speakers & held_out

@@ -136,7 +136,8 @@ _CATALOG: dict[str, DatasetInfo] = {
             tier=4,
             tasks=(_TEXT, _AUDIO),
             contents=("audio", "transcriptions", "source-corpus metadata"),
-            label_levels=(),
+            # Standard Polish throughout, so family=standard, as for NKJP.
+            label_levels=(LabelLevel.FAMILY,),
             license="varies per source subset; see the dataset card",
         ),
         # Tier 4 because the frozen DatasetInfo bound is 1..4, so a dedicated

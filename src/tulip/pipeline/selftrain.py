@@ -1,7 +1,8 @@
 """Semi-supervised self-training (pseudo-labeling) for unlabeled corpora.
 
-Some corpora carry substantial audio/text volume but no dialect labels.
-``bigos`` (catalog ``label_levels=()``) is the motivating case. Self-training
+Some dialect material carries substantial audio/text volume but no dialect
+labels: recordings collected in the field and never annotated are the motivating
+case. Self-training
 turns that volume into training signal: a classifier trained on the labeled
 seed set labels the unlabeled pool, its most confident guesses become
 *pseudo-labeled* samples, and a fresh classifier is refit on the union. The
@@ -56,8 +57,8 @@ class SelfTrainConfig(BaseModel):
         target: Label granularity to train and pseudo-label at.
         task: Input modality; selects the sample field (``text`` vs
             ``audio_path``) used as the raw model input. Kept off the design
-            sketch but required so audio-bearing unlabeled corpora (e.g.
-            ``bigos``) are reachable, not just text.
+            sketch but required so audio-bearing unlabeled material (e.g.
+            unannotated dialect recordings) is reachable, not just text.
         seed: Seed applied before every fit, making the whole run reproducible.
     """
 
@@ -153,7 +154,8 @@ def self_train(
     Args:
         labeled: The gold-labeled seed corpus; must yield at least one sample
             trainable at ``config.target`` for the configured modality.
-        unlabeled: Candidate samples without usable labels (e.g. ``bigos``).
+        unlabeled: Candidate samples without usable labels (e.g. unannotated
+            dialect recordings).
             Samples lacking the modality's raw input are ignored.
         model: Model reference (registry name, mapping, or ComponentConfig).
         features: Feature component references; empty for raw-input models.

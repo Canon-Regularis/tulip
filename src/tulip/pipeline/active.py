@@ -1,7 +1,8 @@
 """Active learning: rank an unlabeled pool by how much labeling it would help.
 
-Most Polish dialect corpora carry text or audio but no dialect labels; ``bigos``
-is the motivating case. Given a classifier trained on a labeled seed set, this
+Much Polish dialect material carries text or audio but no dialect labels;
+recordings collected in the field and never annotated are the motivating case.
+Given a classifier trained on a labeled seed set, this
 module ranks the unlabeled samples an annotator should label first, so a fixed
 annotation budget buys the most signal. It ranks only; turning a ranking into
 labels is a human step, out of scope here.
