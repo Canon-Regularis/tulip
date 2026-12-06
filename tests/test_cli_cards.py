@@ -98,3 +98,152 @@ def test_card_dataset(prepared) -> None:
     result = runner.invoke(app, ["card", "dataset", str(build_manifest)])
     assert result.exit_code == 0, result.output
     assert result.output.strip()
+
+
+# ------------------------------------------------- one datasheet per merged corpus
+
+
+def _two_source_build(directory: Path) -> Path:
+    """A merged build: three samples from corpus ``a``, two from corpus ``b``."""
+    from tulip.core.types import DialectLabels, Sample
+    from tulip.data.splitting import DatasetSplits, save_splits
+
+    def sample(source: str, index: int, speaker: str, dialect: str) -> Sample:
+        return Sample(
+            id=f"{source}-{index}",
+            text=f"tekst {source} {index} gwara",
+            speaker_id=speaker,
+            labels=DialectLabels(dialect=dialect),
+            source=source,
+        )
+
+    splits = DatasetSplits(
+        train=[sample("a", 0, "a1", "podhale"), sample("b", 0, "b1", "kurpie")],
+        validation=[sample("a", 1, "a2", "podhale")],
+        test=[sample("a", 2, "a3", "silesia"), sample("b", 1, "b2", "kurpie")],
+    )
+    save_splits(splits, directory)
+    return directory
+
+
+def _spec(tmp_path: Path) -> Path:
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("motivation: benchmark study\n", encoding="utf-8")
+    return spec
+
+
+def test_card_datasheet_source_keeps_one_corpus_of_a_merged_build(tmp_path: Path) -> None:
+    build = _two_source_build(tmp_path / "build")
+
+    result = runner.invoke(
+        app,
+        [
+            "card",
+            "datasheet",
+            str(build),
+            "--spec",
+            str(_spec(tmp_path)),
+            "--source",
+            "a",
+            "--dataset",
+            "dialektarium",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Kurpie" not in result.output and "kurpie" not in result.output  # corpus b's class
+    assert "Podhale" in result.output or "podhale" in result.output
+
+
+def test_card_datasheet_without_source_still_counts_both(tmp_path: Path) -> None:
+    build = _two_source_build(tmp_path / "build")
+
+    result = runner.invoke(
+        app,
+        [
+            "card",
+            "datasheet",
+            str(build),
+            "--spec",
+            str(_spec(tmp_path)),
+            "--dataset",
+            "dialektarium",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Kurpie" in result.output or "kurpie" in result.output
+
+
+def test_card_datasheet_unknown_source_lists_the_sources(tmp_path: Path) -> None:
+    build = _two_source_build(tmp_path / "build")
+
+    result = runner.invoke(
+        app, ["card", "datasheet", str(build), "--spec", str(_spec(tmp_path)), "--source", "c"]
+    )
+
+    assert result.exit_code == 1
+    assert "'a', 'b'" in result.output
+
+
+def test_card_benchmark_embeds_every_datasheet(tmp_path: Path) -> None:
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "leaderboard.md").write_text("| Model |\n| --- |\n| majority |\n", encoding="utf-8")
+    first, second = tmp_path / "one.md", tmp_path / "two.md"
+    first.write_text("# Datasheet: dialektarium\n\n## Composition\n\nA", encoding="utf-8")
+    second.write_text("# Datasheet: dgp\n\n## Composition\n\nB", encoding="utf-8")
+    out = tmp_path / "benchmark.md"
+
+    result = runner.invoke(
+        app,
+        [
+            "card",
+            "benchmark",
+            str(board),
+            "--datasheet",
+            str(first),
+            "--datasheet",
+            str(second),
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    doc = out.read_text(encoding="utf-8")
+    assert "### Datasheet: dialektarium" in doc and "### Datasheet: dgp" in doc
+
+
+def test_card_datasheet_refuses_another_corpus_metadata(tmp_path: Path) -> None:
+    # --source dgp with --dataset dialektarium would title dgp's counts as dialektarium.
+    build = _two_source_build(tmp_path / "build")
+
+    result = runner.invoke(
+        app,
+        [
+            "card",
+            "datasheet",
+            str(build),
+            "--spec",
+            str(_spec(tmp_path)),
+            "--source",
+            "dgp",
+            "--dataset",
+            "dialektarium",
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "name different corpora" in result.output
+
+
+def test_card_datasheet_explains_an_uncatalogued_source(tmp_path: Path) -> None:
+    build = _two_source_build(tmp_path / "build")
+
+    result = runner.invoke(
+        app, ["card", "datasheet", str(build), "--spec", str(_spec(tmp_path)), "--source", "a"]
+    )
+
+    assert result.exit_code == 1
+    assert "--dataset manifest" in result.output

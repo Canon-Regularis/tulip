@@ -5,18 +5,25 @@ The review that motivated Phase 1 asked for a document, not just a leaderboard:
 Benchmark", covering the dataset methodology, the label hierarchy, the geographic
 distribution, the demographic bias, the protocol, and the results.
 
-This composes that document from artifacts already written elsewhere: the
-datasheet (:mod:`tulip.evaluation.datasheet`), the committed ``leaderboard.md``
-and ``significance-*.md`` from a board directory, an optional fairness/bias
-section, and the static taxonomy and protocol prose. It recomputes nothing, so
-the report is byte-stable and regenerates cleanly whenever its inputs change.
+This composes that document from artifacts already written elsewhere: one
+datasheet per corpus (:mod:`tulip.evaluation.datasheet`), the committed
+``leaderboard.md`` and ``significance-*.md`` from a board directory, an optional
+fairness/bias section, and the static taxonomy and protocol prose. It recomputes
+nothing, so the report is byte-stable and regenerates cleanly whenever its
+inputs change.
+
+Each embedded document is a complete markdown file with its own top heading. So
+that the report keeps a single H1 and a sensible outline, every one is nested
+under the section it belongs to: its headings shift down, keeping their relative
+depths, and each significance file sits under a subsection named for its
+experiment.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tulip._serialize import markdown_table
+from tulip._serialize import markdown_table, nest_markdown
 from tulip.labels.taxonomy import (
     REGION_TO_FAMILY,
     DialectFamily,
@@ -25,6 +32,7 @@ from tulip.labels.taxonomy import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 __all__ = ["DEFAULT_ABSTRACT", "DEFAULT_TITLE", "benchmark_report"]
@@ -75,25 +83,33 @@ _LIMITATIONS = (
     "speaker or community."
 )
 
+#: File-name prefix of a board's per-experiment significance reports.
+_SIGNIFICANCE_PREFIX = "significance-"
+
 
 def benchmark_report(
     board_dir: Path,
     *,
     title: str = DEFAULT_TITLE,
     abstract: str = DEFAULT_ABSTRACT,
-    datasheet_md: str | None = None,
+    datasheets: Sequence[str] = (),
     bias_md: str | None = None,
     synthetic: bool = False,
 ) -> str:
     """Render the benchmark report as one byte-stable markdown document.
+
+    The report has a single H1, the title. Every embedded document is nested
+    under its section, and each ``significance-<experiment>.md`` appears under
+    a ``### <experiment>`` subsection.
 
     Args:
         board_dir: A leaderboard output directory holding ``leaderboard.md`` and
             (optionally) ``significance-*.md``.
         title: Report title.
         abstract: Report abstract.
-        datasheet_md: The corpus datasheet markdown to embed as the Dataset
-            section; when ``None`` a pointer to ``tulip card datasheet`` is shown.
+        datasheets: The datasheet markdown of each corpus the benchmark uses,
+            embedded in order in the Dataset section; with none, a pointer to
+            ``tulip card datasheet`` is shown.
         bias_md: A fairness/bias analysis markdown (e.g. from
             ``tulip analyze --fairness``) to embed; when ``None`` a pointer is
             shown, because per-sample bias analysis needs predictions the board
@@ -109,10 +125,11 @@ def benchmark_report(
     leaderboard_path = board_dir / "leaderboard.md"
     if not leaderboard_path.is_file():
         raise DataError(f"no leaderboard.md in board directory {board_dir}")
-    leaderboard_md = leaderboard_path.read_text(encoding="utf-8").strip()
+    leaderboard_md = nest_markdown(leaderboard_path.read_text(encoding="utf-8").strip(), 3)
     significance_md = "\n\n".join(
-        path.read_text(encoding="utf-8").strip()
-        for path in sorted(board_dir.glob("significance-*.md"))
+        f"### {path.stem.removeprefix(_SIGNIFICANCE_PREFIX)}\n\n"
+        + nest_markdown(path.read_text(encoding="utf-8").strip(), 4)
+        for path in sorted(board_dir.glob(f"{_SIGNIFICANCE_PREFIX}*.md"))
     )
 
     parts = [f"# {title}"]
@@ -125,7 +142,7 @@ def benchmark_report(
         )
     parts.append(f"## Abstract\n\n{abstract}")
     parts.append(_label_hierarchy_section())
-    parts.append(_dataset_section(datasheet_md))
+    parts.append(_dataset_section(datasheets))
     parts.append(f"## Protocol\n\n{_PROTOCOL}")
     parts.append(f"## Results\n\n{leaderboard_md}")
     if significance_md:
@@ -164,24 +181,24 @@ def _label_hierarchy_section() -> str:
     return "\n\n".join(lines)
 
 
-def _dataset_section(datasheet_md: str | None) -> str:
-    """Embed the datasheet, or point at how to generate one."""
-    if datasheet_md and datasheet_md.strip():
-        # Demote the datasheet's own H1 so the report keeps a single top level.
-        body = datasheet_md.strip().replace("# Datasheet:", "### Datasheet:", 1)
-        return f"## Dataset\n\n{body}"
+def _dataset_section(datasheets: Sequence[str]) -> str:
+    """Embed each corpus's datasheet, or point at how to generate one."""
+    bodies = [nest_markdown(text.strip(), 3) for text in datasheets if text.strip()]
+    if bodies:
+        return "## Dataset\n\n" + "\n\n".join(bodies)
     return (
-        "## Dataset\n\nGenerate the corpus datasheet with "
-        "`tulip card datasheet <build-dir> --spec <spec.yaml>` and embed it here; "
-        "it documents provenance, splits and speaker counts, the class distribution "
-        "at every level, the geographic footprint, and the demographic composition."
+        "## Dataset\n\nGenerate one datasheet per corpus with "
+        "`tulip card datasheet <build-dir> --spec <spec.yaml> --source <corpus>` and "
+        "embed them here, with one `--datasheet` each; a datasheet documents "
+        "provenance, splits and speaker counts, the class distribution at every "
+        "level, the geographic footprint, and the demographic composition."
     )
 
 
 def _bias_section(bias_md: str | None) -> str:
     """Embed the bias analysis, or point at how to produce it."""
     if bias_md and bias_md.strip():
-        return f"## Demographic and geographic bias\n\n{bias_md.strip()}"
+        return f"## Demographic and geographic bias\n\n{nest_markdown(bias_md.strip(), 3)}"
     return (
         "## Demographic and geographic bias\n\nSubgroup disparity is measured with "
         "`tulip analyze <predictions> --fairness`, which reports the best-versus-worst "

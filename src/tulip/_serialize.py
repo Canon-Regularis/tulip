@@ -15,6 +15,7 @@ writer without a dependency cycle. It imports nothing from ``tulip``.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 __all__ = [
     "format_metric",
     "markdown_table",
+    "nest_markdown",
     "round_floats",
     "save_report",
     "sorted_json_text",
@@ -180,3 +182,107 @@ def tulip_version() -> str:
     import tulip
 
     return getattr(tulip, "__version__", "unknown")
+
+
+#: An ATX heading as Python-Markdown reads one: one to six hashes at the start of
+#: a line (up to three spaces of indent allowed), with or without a space after.
+_ATX_HEADING = re.compile(r"^( {0,3})(#{1,6})(?!#)")
+
+#: A setext underline: a line of only ``=`` (level 1) or only ``-`` (level 2).
+_SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+
+#: The opening line of a fenced code block, and whatever follows the fence.
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def nest_markdown(markdown: str, level: int) -> str:
+    """Shift a document's headings so its shallowest one sits at ``level``.
+
+    Used to embed one complete markdown document under a section of another:
+    the headings keep their depths relative to each other, and none goes past
+    ``######``. Setext headings (a line underlined with ``=`` or ``-``) are
+    rewritten as ``#`` headings first, so they shift too. Lines inside fenced
+    code blocks are never headings and are left as they are. Lines are split on
+    ``\n`` only, so other line-break characters inside text are kept. A
+    document with no headings comes back unchanged.
+
+    Args:
+        markdown: The document to embed.
+        level: The heading level its shallowest heading should land at.
+
+    Returns:
+        The document with every heading shifted by the same amount.
+    """
+    lines = _setext_as_atx(markdown.split("\n"))
+    code = _code_lines(lines)
+    depths = [
+        len(match.group(2))
+        for line, in_code in zip(lines, code, strict=True)
+        if not in_code and (match := _ATX_HEADING.match(line))
+    ]
+    if not depths:
+        return markdown
+    shift = level - min(depths)
+    nested = []
+    for line, in_code in zip(lines, code, strict=True):
+        match = None if in_code else _ATX_HEADING.match(line)
+        if match:
+            depth = max(1, min(6, len(match.group(2)) + shift))
+            line = f"{match.group(1)}{'#' * depth}{line[match.end() :]}"
+        nested.append(line)
+    return "\n".join(nested)
+
+
+def _code_lines(lines: list[str]) -> list[bool]:
+    """Which lines belong to a fenced code block, its fence lines included.
+
+    A block closes only on a fence of the same character that is at least as
+    long as the one that opened it, with nothing after it. A backtick "fence"
+    whose info string holds a backtick is inline code, not a fence.
+    """
+    inside: list[bool] = []
+    fence: tuple[str, int] | None = None
+    for line in lines:
+        if fence is None:
+            opened = _FENCE_OPEN.match(line)
+            if opened and not (opened.group(1)[0] == "`" and "`" in opened.group(2)):
+                fence = (opened.group(1)[0], len(opened.group(1)))
+                inside.append(True)
+            else:
+                inside.append(False)
+            continue
+        inside.append(True)
+        char, length = fence
+        stripped = line.strip()
+        if (
+            len(stripped) >= length
+            and set(stripped) == {char}
+            and len(line) - len(line.lstrip(" ")) <= 3
+        ):
+            fence = None
+    return inside
+
+
+def _setext_as_atx(lines: list[str]) -> list[str]:
+    """Rewrite each setext heading as the ``#`` heading it renders as."""
+    code = _code_lines(lines)
+    rewritten: list[str] = []
+    for index, line in enumerate(lines):
+        underline = None if code[index] else _SETEXT_UNDERLINE.match(line)
+        previous = rewritten[-1] if rewritten else ""
+        if underline and index > 0 and not code[index - 1] and _is_paragraph_text(previous):
+            depth = 1 if underline.group(1)[0] == "=" else 2
+            rewritten[-1] = f"{'#' * depth} {previous.strip()}"
+            continue
+        rewritten.append(line)
+    return rewritten
+
+
+def _is_paragraph_text(line: str) -> bool:
+    """Whether ``line`` is plain paragraph text a setext underline could head."""
+    stripped = line.strip()
+    return bool(stripped) and not (
+        _ATX_HEADING.match(line)
+        or stripped.startswith(("|", ">", "- ", "* ", "+ "))
+        or re.match(r"\d+[.)] ", stripped)
+    )

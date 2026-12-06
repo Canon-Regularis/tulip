@@ -57,7 +57,9 @@ published before this release were MIT.
   - Grouped cross-validation, multi-seed runs, cross-corpus transfer, learning
     curves, and per-isogloss diagnostics.
   - Datasheet and benchmark-report generators (`tulip card datasheet`,
-    `tulip card benchmark`), alongside dataset and model cards.
+    `tulip card benchmark`), alongside dataset and model cards. A merged build
+    gets one datasheet per corpus (`--source`), a report embeds any number of
+    them, and every embedded document nests under a single-H1 report.
 - Uncertainty and robustness:
   - Split conformal prediction (`tulip conformal`), selective prediction with a
     risk-coverage curve (`tulip analyze`), and open-set novelty detection

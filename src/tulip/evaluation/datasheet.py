@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
 
-from tulip._serialize import markdown_table
+from tulip._serialize import markdown_table, nest_markdown
 from tulip.evaluation.slicing import record_slice_keys
 from tulip.labels.geo import region_centroid, voivodeship_centroid
 from tulip.labels.taxonomy import LabelLevel, display_name, family_for
@@ -118,7 +118,10 @@ def datasheet(
     parts.append(_prose("Maintenance", spec.maintenance_contact))
     parts.append(_prose("Ethical and legal considerations", spec.ethical_legal))
     if conformance and conformance.strip():
-        parts.append(f"## Data quality and conformance\n\n{conformance.strip()}")
+        # The validation report is a document with its own H1; nest it under
+        # this section so the datasheet keeps a single top heading.
+        conformance_md = nest_markdown(conformance.strip(), 3)
+        parts.append(f"## Data quality and conformance\n\n{conformance_md}")
     return "\n\n".join(parts)
 
 

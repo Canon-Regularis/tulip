@@ -22,7 +22,7 @@ Families with no regional-dialect members in the taxonomy (used at family level 
 
 ## Dataset
 
-Generate the corpus datasheet with `tulip card datasheet <build-dir> --spec <spec.yaml>` and embed it here; it documents provenance, splits and speaker counts, the class distribution at every level, the geographic footprint, and the demographic composition.
+Generate one datasheet per corpus with `tulip card datasheet <build-dir> --spec <spec.yaml> --source <corpus>` and embed them here, with one `--datasheet` each; a datasheet documents provenance, splits and speaker counts, the class distribution at every level, the geographic footprint, and the demographic composition.
 
 ## Protocol
 
@@ -49,7 +49,9 @@ Reported metrics are accuracy, macro-averaged F1 (which weights every dialect eq
 
 ## Significance
 
-# Significance: test (n=144)
+### synthetic-char-baseline
+
+#### Significance: test (n=144)
 
 Best by F1 (macro): **linear_svm**. Statistically tied with best (Holm-corrected McNemar, alpha=0.05): linear_svm, naive_bayes, logistic_regression.
 
@@ -63,7 +65,7 @@ Confidence intervals are 95% percentile bootstrap (2000 resamples, seed 0).
 | random_forest | 0.6806 [0.6042, 0.7569] | 0.6900 [0.6194, 0.7540] | 0.6900 [0.6172, 0.7600] | no |
 | majority | 0.1667 [0.1111, 0.2292] | 0.0476 [0.0333, 0.0621] | 0.0476 [0.0222, 0.0855] | no |
 
-## Pairwise McNemar tests (discordant a/b)
+##### Pairwise McNemar tests (discordant a/b)
 
 | Comparison | Δ acc | Discordant | p | p (Holm) | sig. |
 | :--- | ---: | ---: | ---: | ---: | ---: |
@@ -78,7 +80,9 @@ Confidence intervals are 95% percentile bootstrap (2000 resamples, seed 0).
 | logistic_regression vs majority | 0.6319 | 94/3 | 0.0000 | 0.0000 | yes |
 | random_forest vs majority | 0.5139 | 78/4 | 0.0000 | 0.0000 | yes |
 
-# Significance: test (n=144)
+### synthetic-lexical-baseline
+
+#### Significance: test (n=144)
 
 Best by F1 (macro): **linear_svm**. Statistically tied with best (Holm-corrected McNemar, alpha=0.05): linear_svm, random_forest, logistic_regression.
 
@@ -92,7 +96,7 @@ Confidence intervals are 95% percentile bootstrap (2000 resamples, seed 0).
 | naive_bayes | 0.4444 [0.3611, 0.5278] | 0.3562 [0.2978, 0.4113] | 0.3562 [0.2742, 0.4434] | no |
 | majority | 0.1667 [0.1111, 0.2292] | 0.0476 [0.0333, 0.0621] | 0.0476 [0.0222, 0.0855] | no |
 
-## Pairwise McNemar tests (discordant a/b)
+##### Pairwise McNemar tests (discordant a/b)
 
 | Comparison | Δ acc | Discordant | p | p (Holm) | sig. |
 | :--- | ---: | ---: | ---: | ---: | ---: |

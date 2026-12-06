@@ -11,6 +11,7 @@ from tulip.cli._context import _console, _read_json_mapping, _tulip_errors, card
 
 if TYPE_CHECKING:
     from tulip.core.types import DatasetInfo
+    from tulip.data.splitting import DatasetSplits
 
 
 def _emit(markdown: str, destination: Path | None) -> None:
@@ -34,9 +35,10 @@ def _resolve_dataset_info(name: str | None, sources: list[str], *, hint: str = "
     loader's own metadata rather than a fabricated tier and licence; an unknown name
     still raises.
     """
-    from tulip.core.exceptions import ConfigurationError, DataError
+    from tulip.core.exceptions import ConfigurationError, DataError, UnknownComponentError
     from tulip.data import DATASETS, get_dataset_info
 
+    inferred = name is None
     if name is None:
         if len(sources) != 1:
             raise ConfigurationError(
@@ -47,7 +49,16 @@ def _resolve_dataset_info(name: str | None, sources: list[str], *, hint: str = "
     try:
         return get_dataset_info(name)
     except DataError:
-        return DATASETS.create(name).info
+        try:
+            return DATASETS.create(name).info
+        except UnknownComponentError as exc:
+            if not inferred:
+                raise
+            raise ConfigurationError(
+                f"the samples come from {name!r}, which is not a registered corpus; pass "
+                "--dataset NAME for its metadata (for example --dataset manifest for a "
+                "generic manifest corpus)"
+            ) from exc
 
 
 def _read_optional_text(path: Path | None, *, what: str) -> str | None:
@@ -64,6 +75,47 @@ def _read_optional_text(path: Path | None, *, what: str) -> str | None:
         return path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise DataError(f"could not read {what} {path}: {exc}") from exc
+
+
+def _refuse_mismatched_metadata(source: str, dataset: str) -> None:
+    """Refuse ``--dataset`` naming another catalogued corpus than ``--source``.
+
+    The datasheet would then carry one corpus's title, description, and licence
+    over another corpus's counts. An uncatalogued source has no metadata of its
+    own, so naming one with ``--dataset`` is how it gets some, and is allowed.
+
+    Raises:
+        ConfigurationError: if ``source`` is itself catalogued.
+    """
+    from tulip.core.exceptions import ConfigurationError, DataError
+    from tulip.data import get_dataset_info
+
+    try:
+        get_dataset_info(source)
+    except DataError:
+        return
+    raise ConfigurationError(
+        f"--source {source} and --dataset {dataset} name different corpora; drop --dataset "
+        f"and the datasheet takes {source}'s own metadata"
+    )
+
+
+def _only_source(splits: DatasetSplits, source: str) -> DatasetSplits:
+    """Keep only ``source``'s samples in every split.
+
+    Raises:
+        DataError: if no sample comes from ``source``; the message lists the
+            sources the build does have.
+    """
+    from tulip.core.exceptions import DataError
+    from tulip.data.splitting import DatasetSplits
+
+    groups = splits.as_dict()
+    kept = {name: [s for s in samples if s.source == source] for name, samples in groups.items()}
+    if not any(kept.values()):
+        present = sorted({s.source for samples in groups.values() for s in samples})
+        raise DataError(f"no sample in this build comes from {source!r}; its sources are {present}")
+    return DatasetSplits(**kept)
 
 
 @cards_app.command("dataset")
@@ -96,6 +148,12 @@ def card_datasheet(
     dataset: str | None = typer.Option(
         None, "--dataset", help="Catalogued corpus name (default: inferred from the samples)."
     ),
+    source: str | None = typer.Option(
+        None,
+        "--source",
+        help="Keep only this source corpus's samples, for one datasheet per corpus of a "
+        "merged build.",
+    ),
     manifest: Path | None = typer.Option(
         None, "--manifest", help="Source manifest to embed a `data validate` conformance section."
     ),
@@ -108,15 +166,22 @@ def card_datasheet(
     Composes the corpus's catalog metadata, its split/speaker/class distributions
     at every taxonomy level, its geographic and demographic composition, and the
     prose fields in ``--spec`` into one byte-stable document. For a benchmark that
-    merges corpora, render one datasheet per source corpus.
+    merges corpora, render one datasheet per source corpus with ``--source``, so
+    each counts only its own speakers and samples.
     """
     from tulip.data.splitting import load_splits
     from tulip.evaluation.datasheet import datasheet, load_datasheet_spec
 
+    if source is not None and dataset is not None and dataset != source:
+        _refuse_mismatched_metadata(source, dataset)
     splits = load_splits(build_dir)
+    if source is not None:
+        splits = _only_source(splits, source)
     spec_model = load_datasheet_spec(spec)
     sources = sorted({s.source for group in splits.as_dict().values() for s in group})
-    info = _resolve_dataset_info(dataset, sources, hint=" (render one datasheet per source corpus)")
+    info = _resolve_dataset_info(
+        dataset, sources, hint=" (or pick one corpus of a merged build with --source NAME)"
+    )
 
     conformance = None
     if manifest is not None:
@@ -132,8 +197,10 @@ def card_benchmark(
     board_dir: Path = typer.Argument(
         ..., help="A leaderboard output directory (leaderboard.md, significance-*.md)."
     ),
-    datasheet: Path | None = typer.Option(
-        None, "--datasheet", help="A rendered datasheet markdown to embed as the Dataset section."
+    datasheet: list[Path] = typer.Option(
+        [],
+        "--datasheet",
+        help="A rendered datasheet to embed in the Dataset section (repeatable, one per corpus).",
     ),
     bias: Path | None = typer.Option(
         None,
@@ -146,20 +213,21 @@ def card_benchmark(
     ),
     out: Path | None = typer.Option(None, "--out", help="Write the report here instead of stdout."),
 ) -> None:
-    """Assemble a paper-style benchmark report from a board plus an optional datasheet.
+    """Assemble a paper-style benchmark report from a board plus optional datasheets.
 
     Composes the label hierarchy, the protocol, the committed ``leaderboard.md`` and
     ``significance-*.md`` from ``board_dir``, and any supplied datasheet/bias
     sections into one byte-stable document (the seed for ``docs/benchmark.md``).
+    Pass ``--datasheet`` once per corpus the benchmark uses.
     """
     from tulip.evaluation.benchmark_report import DEFAULT_TITLE, benchmark_report
 
-    datasheet_md = _read_optional_text(datasheet, what="datasheet")
+    datasheets = [_read_optional_text(path, what="datasheet") or "" for path in datasheet]
     bias_md = _read_optional_text(bias, what="bias analysis")
     report = benchmark_report(
         board_dir,
         title=title or DEFAULT_TITLE,
-        datasheet_md=datasheet_md,
+        datasheets=datasheets,
         bias_md=bias_md,
         synthetic=synthetic,
     )

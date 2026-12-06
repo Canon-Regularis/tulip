@@ -39,11 +39,16 @@ datasheets, and once for the combined board.
 # (a) Run the real board (majority floor + the four classical models).
 tulip leaderboard benchmarks/real_text_suite.yaml --out artifacts/real-text
 
-# (b) A datasheet per source corpus (fill the prose spec first).
-tulip data prepare benchmarks/configs/real_text_char.yaml --out artifacts/build/dialektarium
-tulip card datasheet artifacts/build/dialektarium \
-    --spec benchmarks/datasheets/dialektarium.yaml --dataset dialektarium \
+# (b) A datasheet per source corpus (fill the prose specs first). The build
+#     merges both corpora, so --source keeps each datasheet to its own corpus's
+#     speakers and samples.
+tulip data prepare benchmarks/configs/real_text_char.yaml --out artifacts/build/real-text
+tulip card datasheet artifacts/build/real-text --source dialektarium \
+    --spec benchmarks/datasheets/dialektarium.yaml \
     --out artifacts/real-text/datasheet-dialektarium.md
+tulip card datasheet artifacts/build/real-text --source dgp \
+    --spec benchmarks/datasheets/dgp.yaml \
+    --out artifacts/real-text/datasheet-dgp.md
 
 # (c) The subgroup bias analysis (stays local; paste its summary into the report).
 #     The leaderboard does not persist per-sample predictions, so train the char
@@ -56,6 +61,7 @@ tulip analyze artifacts/benchmarks/real-text-char/predictions_test.json --fairne
 #     level below --out, under <suite-name>/.
 tulip card benchmark artifacts/real-text/real-text-leaderboard \
     --datasheet artifacts/real-text/datasheet-dialektarium.md \
+    --datasheet artifacts/real-text/datasheet-dgp.md \
     --bias artifacts/real-text/bias.md --out docs/benchmark.md
 
 # (e) The reproducibility check: rebuild the split from your local data and
