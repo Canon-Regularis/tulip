@@ -9,8 +9,14 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Sample
-from tulip.data.loaders._base import ManifestBackedLoader
-from tulip.data.loaders._hub_audio import CLIPS_DIR, extract_tar_clips
+from tulip.data.loaders._base import DEFAULT_MANIFEST_NAMES, ManifestBackedLoader
+from tulip.data.loaders._hub_audio import (
+    CLIPS_DIR,
+    clip_names_in_fields,
+    clip_names_mentioned,
+    extract_tar_clips,
+    prune_unreferenced_clips,
+)
 from tulip.data.loaders._spread import spread_across_speakers
 from tulip.data.loaders._stream import removing_on_failure, replace_manifest
 from tulip.data.manifest import surrogate_speaker_id
@@ -57,6 +63,42 @@ def _read_transcript(path: Path) -> Iterator[dict[str, str]]:
             yield from csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
     except (UnicodeDecodeError, csv.Error) as exc:
         raise DataError(f"bigos: {path.name} is not a readable transcript TSV: {exc}") from exc
+
+
+def _clips_outside(manifest_path: Path, subsets: frozenset[str]) -> set[str] | None:
+    """The clips the current manifest names for subsets this fetch leaves alone.
+
+    A ``--subset`` fetch keeps the other subsets' rows, but only when the old
+    manifest has exactly this fetch's columns; otherwise it drops them with a
+    warning. Their audio must survive either way, so these names are read
+    before the manifest is replaced. A manifest without a ``subset`` column
+    protects every clip it names.
+
+    Returns:
+        The case-folded names, or ``None`` when the manifest cannot be read, in
+        which case nothing should be removed.
+    """
+    if not manifest_path.is_file():
+        return set()
+    try:
+        with manifest_path.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle)
+            has_subset = "subset" in (reader.fieldnames or ())
+            fields = [
+                str(value)
+                for row in reader
+                if not has_subset or row.get("subset") not in subsets
+                for value in row.values()
+                if value
+            ]
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        _logger.warning(
+            "keeping every clip: could not read %s to see which are in use: %s",
+            manifest_path,
+            exc,
+        )
+        return None
+    return clip_names_in_fields(fields)
 
 
 def _first_field(record: dict[str, Any], fields: Sequence[str]) -> str:
@@ -364,6 +406,11 @@ class BigosLoader(ManifestBackedLoader):
         Records are collected first so each tarball is opened once and scanned
         once, and only the wanted members are extracted: the full release is
         about 28 GB, and a limited fetch should not pay for it.
+
+        Once the new manifest is in place, clips an earlier fetch wrote that it
+        no longer names are removed (see
+        :func:`~tulip.data.loaders._hub_audio.prune_unreferenced_clips`). The
+        rows a ``--subset`` fetch keeps still name their clips, so those stay.
         """
         hub = optional_import(
             "huggingface_hub", extra="hf", purpose="fetching BIGOS audio from the Hub"
@@ -412,9 +459,13 @@ class BigosLoader(ManifestBackedLoader):
             return row, []
 
         # On any failure, from the first tarball to the manifest swap, only the
-        # clips new to this run are removed. One that was already there belongs
-        # to an earlier fetch, whose manifest still names it.
+        # clips new to this run are removed: the earlier manifest stays in place,
+        # so the clips it names must stay too. Once the new manifest is in, the
+        # clips it no longer names (rows of a replaced subset, or of an
+        # unscoped re-fetch) are pruned below.
         created: list[Path] = []
+        manifest_path = root / "manifest.csv"
+        protected = _clips_outside(manifest_path, subsets) if subsets else set()
         with removing_on_failure(created, source="bigos"):
             extracted = self._extract_clips(hub, wanted, clips_dir, created)
             missing = [name for _, _, name in ordered if name not in extracted]
@@ -431,7 +482,7 @@ class BigosLoader(ManifestBackedLoader):
                     f"clip(s) the transcripts name were in the tarballs (e.g. {missing[0]!r})"
                 )
             count = self._write_manifest(
-                root / "manifest.csv",
+                manifest_path,
                 rows,
                 build_row,
                 header=["id", "text", "speaker_id", "subset", "audio_path"],
@@ -439,7 +490,19 @@ class BigosLoader(ManifestBackedLoader):
                 subsets=subsets,
                 empty_error="bigos audio download extracted no clips",
             )
+        referenced = clip_names_mentioned(self._manifest_files(root))
+        if referenced is not None and protected is not None:
+            prune_unreferenced_clips(clips_dir, referenced | protected)
         _logger.info("bigos audio download complete: %d clip(s) -> %s", count, clips_dir)
+
+    def _manifest_files(self, root: Path) -> list[Path]:
+        """Every file in ``root`` that :meth:`load` could read as the manifest."""
+        names = {*DEFAULT_MANIFEST_NAMES, *(name for name in [self._manifest] if name)}
+        found = {root / name for name in names}
+        found.update(
+            path for pattern in ("*.csv", "*.tsv", "*.jsonl") for path in root.glob(pattern)
+        )
+        return sorted(found)
 
     def _extract_clips(
         self,

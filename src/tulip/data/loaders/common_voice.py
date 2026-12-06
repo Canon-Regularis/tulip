@@ -13,7 +13,12 @@ from tulip.core.interfaces import DatasetLoader
 from tulip.core.types import DatasetInfo, DialectLabels, Sample
 from tulip.data.catalog import get_dataset_info
 from tulip.data.download import fetch_file
-from tulip.data.loaders._hub_audio import CLIPS_DIR, extract_tar_clips
+from tulip.data.loaders._hub_audio import (
+    CLIPS_DIR,
+    clip_names_mentioned,
+    extract_tar_clips,
+    prune_unreferenced_clips,
+)
 from tulip.data.loaders._spread import spread_across_speakers
 from tulip.data.loaders._stream import removing_on_failure, replace_manifest
 from tulip.data.registry import DATASETS
@@ -171,6 +176,11 @@ class CommonVoiceLoader(DatasetLoader):
         complete. On any failure every clip new to this run is removed and an
         earlier TSV is left as it was, so a partial fetch never masquerades as a
         present corpus and a failed re-fetch does not destroy a good one.
+
+        Once the new TSV is in place, clips an earlier fetch wrote that neither
+        it nor any other release TSV in ``root`` names any more are removed (see
+        :func:`~tulip.data.loaders._hub_audio.prune_unreferenced_clips`). Clips
+        unpacked into ``clips/`` by hand are never removed.
         """
         hub = optional_import(
             "huggingface_hub", extra="hf", purpose="fetching Common Voice audio from the Hub"
@@ -218,6 +228,8 @@ class CommonVoiceLoader(DatasetLoader):
                 delimiter="\t",
                 quoted=False,  # release TSVs are never quoted; load() reads them that way
             )
+        tsvs = {root / self._tsv, *root.glob("*.tsv")}
+        prune_unreferenced_clips(clips_dir, clip_names_mentioned(sorted(tsvs)))
         _logger.info("common_voice_pl audio download complete: %d clips -> %s", count, clips_dir)
 
     def _validate_and_truncate(self, destination: Path, limit: int | None) -> None:

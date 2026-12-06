@@ -38,6 +38,16 @@ tulip data download bigos --audio --subset pwr-viu-unk --limit 500
 Because a corpus already present on disk is skipped, add `--force` to re-fetch a
 text-only corpus with its audio, or to add another BIGOS subset.
 
+A re-fetch with `--audio` replaces the clips as well as the manifest. Once the
+new manifest is in place, tulip removes each clip an earlier fetch wrote that no
+manifest in the corpus folder mentions any more, so `clips/` keeps no clip tulip
+fetched that nothing uses. It only ever removes clips it fetched itself: each
+`clips/` folder lists those in a `.tulip-fetched` file, so clips you unpacked
+there by hand are never touched. A fetch that fails removes only the clips it
+wrote itself and leaves earlier clips alone, and a text-only fetch never removes
+audio. Clips fetched by a tulip version before 0.1.0 are not on that list; to
+clear them, delete `clips/` and fetch again.
+
 ## The manifest format
 
 A manifest is a CSV, TSV, or JSON Lines file. The default names are
@@ -158,7 +168,8 @@ For a quick check from Python, the dev split's shard is smaller (about 0.3 GB):
 `DATASETS.create("common_voice_pl").download(root, audio=True, split="dev", limit=50)`.
 
 Alternatively, download the official release from Mozilla and drop `clips/` next
-to the TSV.
+to the TSV. A later `--audio` fetch into the same folder keeps those clips, and
+any clip that a release TSV in the folder still names.
 
 `client_id` becomes the speaker ID. Rows default to standard Polish.
 Self-reported accent strings are kept in metadata. You can promote them to
