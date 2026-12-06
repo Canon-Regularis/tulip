@@ -406,3 +406,81 @@ def test_cli_refuses_root_with_a_corpus_path(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "--root only applies with --dataset" in result.output
+
+
+# ------------------------------------------------ the reference transcript
+
+
+def test_the_reference_transcript_is_kept_and_round_trips(tmp_path: Path) -> None:
+    sample = _sample("a", _clip(tmp_path, "a")).model_copy(update={"text": "Baca się pyto."})
+
+    out = transcribe_samples([sample], asr=_FakeAsr())
+    write_transcribed_manifest(out, tmp_path / "asr")
+
+    assert out[0].metadata["reference_text"] == "Baca się pyto."
+    loaded = list(read_samples(tmp_path / "asr"))
+    assert loaded[0].metadata["reference_text"] == "Baca się pyto."
+    assert loaded[0].text == "transkrypcja a"
+
+
+def test_retranscribing_keeps_the_original_human_reference(tmp_path: Path) -> None:
+    sample = _sample("a", _clip(tmp_path, "a")).model_copy(update={"text": "Baca się pyto."})
+    first = transcribe_samples([sample], asr=_FakeAsr())
+
+    second = transcribe_samples(first, TranscribeConfig(checkpoint="another/model"), asr=_FakeAsr())
+
+    assert second[0].metadata["reference_text"] == "Baca się pyto."
+    assert second[0].metadata["transcribed_by"] == "another/model"
+
+
+def test_an_asr_transcript_is_never_taken_as_a_reference(tmp_path: Path) -> None:
+    # A sample transcribed before references were kept has ASR text only.
+    sample = _sample("a", _clip(tmp_path, "a")).model_copy(
+        update={"text": "old asr output", "metadata": {"transcribed_by": "old/model"}}
+    )
+
+    out = transcribe_samples([sample], asr=_FakeAsr())
+
+    assert "reference_text" not in out[0].metadata
+
+
+def test_cli_report_scores_the_transcripts_against_their_references(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corpus = tmp_path / "corpus"
+    (corpus / "clips").mkdir(parents=True)
+    (corpus / "clips" / "c0.wav").write_bytes(b"RIFF0")
+    (corpus / "clips" / "c1.wav").write_bytes(b"RIFF1")
+    (corpus / "manifest.csv").write_text(
+        "id,text,speaker_id,audio_path\n"
+        "s0,Transkrypcja c0.,a,clips/c0.wav\n"  # matches once normalised
+        "s1,zupełnie inne słowa,b,clips/c1.wav\n",  # 3 words, all wrong
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("tulip.data.transcribe._build_whisper_asr", lambda config: _FakeAsr())
+    report = tmp_path / "report.json"
+
+    result = _transcribe_cli(
+        str(corpus / "manifest.csv"), "--out", str(tmp_path / "asr"), "--report", str(report)
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "WER 60.0%" in result.output
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    assert (payload["scored"], payload["words"], payload["word_errors"]) == (2, 5, 3)
+    assert [entry["id"] for entry in payload["samples"]] == ["s0", "s1"]
+
+
+def test_cli_report_without_references_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corpus = tmp_path / "audio.jsonl"
+    corpus.write_text(_sample("a", _clip(tmp_path, "a")).model_dump_json() + "\n", encoding="utf-8")
+    monkeypatch.setattr("tulip.data.transcribe._build_whisper_asr", lambda config: _FakeAsr())
+    report = tmp_path / "report.json"
+
+    result = _transcribe_cli(str(corpus), "--out", str(tmp_path / "asr"), "--report", str(report))
+
+    assert result.exit_code == 0, result.output
+    assert "no sample had a reference" in result.output
+    assert json.loads(report.read_text(encoding="utf-8"))["wer"] is None

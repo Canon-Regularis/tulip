@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 from rich.markup import escape
 from rich.table import Table
 
 from tulip.cli._context import _console, _tulip_errors, datasets_app
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from tulip.core.types import Sample
+    from tulip.data.transcribe import TranscribeConfig
 
 #: Where the corpus commands look for local corpora unless told otherwise.
 _DEFAULT_RAW_ROOT = Path("data/raw")
@@ -277,6 +284,12 @@ def data_transcribe(
         min=1,
         help="Transcribe at most N audio samples, picked across speakers.",
     ),
+    report: Path | None = typer.Option(
+        None,
+        "--report",
+        help="Also write word and character error rates against each clip's reference "
+        "transcript to this JSON file.",
+    ),
 ) -> None:
     """Transcribe an audio corpus into a text manifest (needs the speech extra).
 
@@ -335,6 +348,28 @@ def data_transcribe(
     path = write_transcribed_manifest(transcribed, out)
     _report_written_corpus(
         path, title=f"transcribed corpus ({config.checkpoint})", unit="transcripts"
+    )
+    if report is not None:
+        _write_transcription_report(transcribed, report, config)
+
+
+def _write_transcription_report(
+    samples: Sequence[Sample], path: Path, config: TranscribeConfig
+) -> None:
+    """Score the transcripts against their references, save, and summarise."""
+    from tulip.evaluation.transcription import transcription_report
+
+    scored = transcription_report(samples, checkpoint=config.checkpoint, language=config.language)
+    scored.save(path)
+    if scored.wer is None or scored.cer is None:
+        _console.print(
+            f"[yellow]no sample had a reference transcript, so no error rates were "
+            f"measured[/yellow] (report: {escape(str(path))})"
+        )
+        return
+    _console.print(
+        f"WER {scored.wer:.1%} and CER {scored.cer:.1%} over {scored.scored} sample(s) "
+        f"with a reference (report: {escape(str(path))})"
     )
 
 
