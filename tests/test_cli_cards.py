@@ -247,3 +247,125 @@ def test_card_datasheet_explains_an_uncatalogued_source(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "--dataset manifest" in result.output
+
+
+def _todo_spec(tmp_path: Path) -> Path:
+    spec = tmp_path / "todo-spec.yaml"
+    spec.write_text(
+        "motivation: benchmark study\nfunding: \"TODO: funding source(s), or 'none'.\"\n",
+        encoding="utf-8",
+    )
+    return spec
+
+
+def test_card_datasheet_refuses_a_spec_with_placeholders(tmp_path: Path) -> None:
+    build = _two_source_build(tmp_path / "build")
+    out = tmp_path / "datasheet.md"
+
+    result = runner.invoke(
+        app,
+        [
+            "card",
+            "datasheet",
+            str(build),
+            "--spec",
+            str(_todo_spec(tmp_path)),
+            "--source",
+            "a",
+            "--dataset",
+            "dialektarium",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert "funding" in result.output
+    assert not out.exists()
+
+
+def test_card_datasheet_allow_placeholders_writes_a_marked_draft(tmp_path: Path) -> None:
+    build = _two_source_build(tmp_path / "build")
+    out = tmp_path / "datasheet.md"
+
+    result = runner.invoke(
+        app,
+        [
+            "card",
+            "datasheet",
+            str(build),
+            "--spec",
+            str(_todo_spec(tmp_path)),
+            "--source",
+            "a",
+            "--dataset",
+            "dialektarium",
+            "--allow-placeholders",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("# Datasheet: dialektarium\n\n> **Draft.**")
+    assert "placeholder text: funding." in text
+
+
+def _benchmark_with(tmp_path: Path, datasheet_text: str, *extra: str):
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "leaderboard.md").write_text("| Model |\n| :--- |\n| majority |\n", encoding="utf-8")
+    sheet = tmp_path / "datasheet-dgp.md"
+    sheet.write_text(datasheet_text, encoding="utf-8")
+    out = tmp_path / "benchmark.md"
+    args = ["card", "benchmark", str(board), "--datasheet", str(sheet), "--out", str(out), *extra]
+    return runner.invoke(app, args), out
+
+
+_DRAFT_DATASHEET = (
+    "# Datasheet: dgp\n\n> **Draft.** These spec fields still hold placeholder text: "
+    "funding. Fill them in and render again before publishing.\n\n## Motivation\n\nTODO: x"
+)
+
+
+def test_card_benchmark_refuses_a_draft_datasheet(tmp_path: Path) -> None:
+    result, out = _benchmark_with(tmp_path, _DRAFT_DATASHEET)
+
+    assert result.exit_code != 0
+    assert "datasheet-dgp.md" in result.output.replace("\n", "")
+    assert not out.exists()
+
+
+def test_card_benchmark_allow_placeholders_embeds_a_draft(tmp_path: Path) -> None:
+    result, out = _benchmark_with(tmp_path, _DRAFT_DATASHEET, "--allow-placeholders")
+
+    assert result.exit_code == 0, result.output
+    assert "> **Draft.**" in out.read_text(encoding="utf-8")
+
+
+def test_card_benchmark_accepts_a_finished_datasheet(tmp_path: Path) -> None:
+    result, out = _benchmark_with(tmp_path, "# Datasheet: dgp\n\n## Motivation\n\nDone.")
+
+    assert result.exit_code == 0, result.output
+    assert "### Datasheet: dgp" in out.read_text(encoding="utf-8")
+
+
+def test_card_benchmark_names_only_the_draft_datasheets(tmp_path: Path) -> None:
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "leaderboard.md").write_text("| Model |\n| :--- |\n| majority |\n", encoding="utf-8")
+    finished = tmp_path / "finished.md"
+    finished.write_text("# Datasheet: dialektarium\n\n## Motivation\n\nDone.", encoding="utf-8")
+    draft = tmp_path / "draft.md"
+    draft.write_text(_DRAFT_DATASHEET, encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        ["card", "benchmark", str(board), "--datasheet", str(finished), "--datasheet", str(draft)],
+    )
+
+    assert result.exit_code != 0
+    output = result.output.replace("\n", "")
+    assert "draft.md" in output
+    assert "finished.md" not in output

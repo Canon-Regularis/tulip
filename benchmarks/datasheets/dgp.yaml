@@ -1,9 +1,10 @@
 # Datasheet prose for the dgp corpus ("Dialekty i gwary polskie" compendium).
 # Renders via: tulip card datasheet <build-dir> \
-#     --spec benchmarks/datasheets/dgp.yaml --dataset dgp
+#     --spec benchmarks/datasheets/dgp.yaml --source dgp
 # Assembled manually and never redistributed with tulip; only aggregate digests and
 # metrics are committed. Fields marked TODO are corpus-specific facts only you can
-# supply; the rest are already filled.
+# supply; the rest are already filled. The command refuses to render while any TODO
+# remains; add --allow-placeholders to preview a draft that names the unfilled fields.
 
 motivation: >-
   TODO: state why this corpus was assembled. A typical answer: to complement

@@ -39,9 +39,10 @@ datasheets, and once for the combined board.
 # (a) Run the real board (majority floor + the four classical models).
 tulip leaderboard benchmarks/real_text_suite.yaml --out artifacts/real-text
 
-# (b) A datasheet per source corpus (fill the prose specs first). The build
-#     merges both corpora, so --source keeps each datasheet to its own corpus's
-#     speakers and samples.
+# (b) A datasheet per source corpus. Fill the TODO fields in the prose specs
+#     first: the command refuses a spec with any left, and --allow-placeholders
+#     only renders a marked draft for a preview. The build merges both corpora,
+#     so --source keeps each datasheet to its own corpus's speakers and samples.
 tulip data prepare benchmarks/configs/real_text_char.yaml --out artifacts/build/real-text
 tulip card datasheet artifacts/build/real-text --source dialektarium \
     --spec benchmarks/datasheets/dialektarium.yaml \
@@ -58,7 +59,8 @@ tulip analyze artifacts/benchmarks/real-text-char/predictions_test.json --fairne
     --out artifacts/real-text/bias.md
 
 # (d) The paper-style methodology-and-results report. The board is written one
-#     level below --out, under <suite-name>/.
+#     level below --out, under <suite-name>/. A draft datasheet from (b) is
+#     refused here too, unless you also pass --allow-placeholders.
 tulip card benchmark artifacts/real-text/real-text-leaderboard \
     --datasheet artifacts/real-text/datasheet-dialektarium.md \
     --datasheet artifacts/real-text/datasheet-dgp.md \

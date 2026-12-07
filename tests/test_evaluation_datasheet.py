@@ -138,3 +138,93 @@ def test_load_datasheet_spec_rejects_a_non_mapping(tmp_path) -> None:
     bad.write_text("- just\n- a list\n", encoding="utf-8")
     with pytest.raises(ConfigurationError, match="must be a YAML mapping"):
         load_datasheet_spec(bad)
+
+
+# ------------------------------------------------------------------ placeholders
+
+_DRAFT_SPEC = DatasheetSpec(
+    motivation="To benchmark Polish dialect ID.",
+    funding="TODO: funding source(s), or 'none'.",
+    uses="Benchmarking only. TODO: note any out-of-scope uses.",
+)
+_ALL_FIELDS = (
+    "motivation",
+    "funding",
+    "collection_process",
+    "sampling_strategy",
+    "preprocessing",
+    "uses",
+    "distribution_terms",
+    "maintenance_contact",
+    "ethical_legal",
+)
+
+
+def _shipped_spec(name: str) -> DatasheetSpec:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    return load_datasheet_spec(root / "benchmarks" / "datasheets" / f"{name}.yaml")
+
+
+class TestPlaceholders:
+    def test_placeholder_fields_are_named_in_field_order(self) -> None:
+        assert _DRAFT_SPEC.placeholder_fields() == ("funding", "uses")
+
+    def test_a_filled_or_blank_spec_has_none(self) -> None:
+        assert _SPEC.placeholder_fields() == ()
+        assert DatasheetSpec().placeholder_fields() == ()
+
+    def test_the_marker_counts_inside_markdown_emphasis(self) -> None:
+        for text in ("_TODO_: fill", "__TODO__", "*TODO*", "**TODO:** x", "[TODO]"):
+            assert DatasheetSpec(funding=text).placeholder_fields() == ("funding",), text
+
+    def test_the_marker_is_case_sensitive_and_a_whole_word(self) -> None:
+        spec = DatasheetSpec(uses="Not for a todo list or a TODOS table.")
+        assert spec.placeholder_fields() == ()
+
+    def test_rendering_refuses_a_spec_with_placeholders(self) -> None:
+        import pytest
+
+        from tulip.core.exceptions import ConfigurationError
+
+        with pytest.raises(ConfigurationError, match="funding, uses") as caught:
+            datasheet(_INFO, _splits(), _DRAFT_SPEC)
+        assert "--allow-placeholders" in str(caught.value)
+
+    def test_a_draft_opens_with_a_banner_naming_the_fields(self) -> None:
+        doc = datasheet(_INFO, _splits(), _DRAFT_SPEC, allow_placeholders=True)
+        heading, banner = doc.split("\n\n")[:2]
+        assert heading == "# Datasheet: dialektarium"
+        assert banner.startswith("> **Draft.**")
+        assert "funding, uses" in banner
+        assert sum(line.startswith("# ") for line in doc.split("\n")) == 1
+
+    def test_a_filled_spec_renders_the_same_bytes_either_way(self) -> None:
+        plain = datasheet(_INFO, _splits(), _SPEC)
+        assert datasheet(_INFO, _splits(), _SPEC, allow_placeholders=True) == plain
+        assert "Draft" not in plain
+
+    def test_the_shipped_real_corpus_specs_are_refused_with_every_field(self) -> None:
+        import pytest
+
+        from tulip.core.exceptions import ConfigurationError
+
+        for name in ("dgp", "dialektarium"):
+            spec = _shipped_spec(name)
+            assert spec.placeholder_fields() == _ALL_FIELDS
+            with pytest.raises(ConfigurationError) as caught:
+                datasheet(_INFO, _splits(), spec)
+            assert ", ".join(_ALL_FIELDS) in str(caught.value)
+
+    def test_the_shipped_synthetic_spec_has_no_placeholders(self) -> None:
+        assert _shipped_spec("synthetic").placeholder_fields() == ()
+
+
+def test_is_draft_spots_only_the_draft_banner() -> None:
+    from tulip.evaluation.datasheet import is_draft
+
+    assert is_draft(datasheet(_INFO, _splits(), _DRAFT_SPEC, allow_placeholders=True))
+    assert not is_draft(datasheet(_INFO, _splits(), _SPEC))
+    assert not is_draft("# Datasheet: x\n\nA note on what a **Draft.** means.")
+    assert not is_draft("# Datasheet: x\n\nProse quoting > **Draft.** mid-line.")

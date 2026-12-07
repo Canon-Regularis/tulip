@@ -13,6 +13,10 @@ everything else is computed from the built splits with the same counting
 discipline as :mod:`tulip.evaluation.cards`, so the document never claims a number
 the data does not support. Missing fields degrade to ``"n/a"`` and never raise.
 
+A field still holding a ``TODO`` marker is a different matter: rendering it would
+publish placeholder text as fact. :func:`datasheet` refuses such a spec unless the
+caller asks for a draft, which then opens with a banner naming the unfilled fields.
+
 It lives in ``evaluation`` (not ``data``) because it composes
 :mod:`tulip.evaluation.slicing` and the reporting helpers; the data layer must not
 import ``evaluation``.
@@ -20,6 +24,7 @@ import ``evaluation``.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -37,10 +42,16 @@ if TYPE_CHECKING:
     from tulip.core.types import DatasetInfo, Sample
     from tulip.data.splitting import DatasetSplits
 
-__all__ = ["DatasheetSpec", "datasheet", "load_datasheet_spec"]
+__all__ = ["DRAFT_MARKER", "DatasheetSpec", "datasheet", "is_draft", "load_datasheet_spec"]
 
 _NA = "n/a"
 _UNDOCUMENTED = "_Not documented._"
+#: The marker the shipped specs put in fields only the corpus author can fill.
+#: Case-sensitive, so ordinary prose ("a todo list") is not mistaken for one, and
+#: bounded by letters and digits only, so Markdown emphasis (``_TODO_``) still counts.
+_PLACEHOLDER = re.compile(r"(?<![A-Za-z0-9])TODO(?![A-Za-z0-9])")
+#: How a datasheet rendered with placeholders opens, so a later step can spot one.
+DRAFT_MARKER = "> **Draft.**"
 #: Every taxonomy level, tabulated in coarse-to-fine order.
 _ALL_LEVELS: tuple[LabelLevel, ...] = tuple(LabelLevel)
 
@@ -59,6 +70,19 @@ class DatasheetSpec(BaseModel):
     distribution_terms: str = ""
     maintenance_contact: str = ""
     ethical_legal: str = ""
+
+    def placeholder_fields(self) -> tuple[str, ...]:
+        """Name the fields whose text still holds a ``TODO`` marker, in field order."""
+        return tuple(
+            name
+            for name in type(self).model_fields
+            if _PLACEHOLDER.search(str(getattr(self, name)))
+        )
+
+
+def is_draft(markdown: str) -> bool:
+    """Whether a rendered datasheet carries the draft banner of unfilled placeholders."""
+    return any(line.startswith(DRAFT_MARKER) for line in markdown.split("\n"))
 
 
 def load_datasheet_spec(path: Path | str) -> DatasheetSpec:
@@ -91,6 +115,7 @@ def datasheet(
     *,
     levels: Sequence[LabelLevel] = _ALL_LEVELS,
     conformance: str | None = None,
+    allow_placeholders: bool = False,
 ) -> str:
     """Render the datasheet as one byte-stable markdown document (no trailing newline).
 
@@ -102,9 +127,26 @@ def datasheet(
         conformance: Optional pre-rendered ``tulip data validate`` markdown to
             embed as a data-quality section (the CLI supplies it when a source
             manifest is given).
+        allow_placeholders: Render a spec that still has ``TODO`` placeholders,
+            as a draft that opens with a banner naming the unfilled fields.
+
+    Raises:
+        ConfigurationError: if a spec field still holds a ``TODO`` placeholder and
+            ``allow_placeholders`` is false. The message lists every such field.
     """
+    unfilled = spec.placeholder_fields()
+    if unfilled and not allow_placeholders:
+        from tulip.core.exceptions import ConfigurationError
+
+        raise ConfigurationError(
+            f"the datasheet spec still has TODO placeholders in: {', '.join(unfilled)}; "
+            "fill them in, or pass --allow-placeholders (allow_placeholders=True) to "
+            "render a marked draft"
+        )
     samples = [sample for group in splits.as_dict().values() for sample in group]
     parts = [f"# Datasheet: {_text(info.name)}"]
+    if unfilled:
+        parts.append(_draft_banner(unfilled))
     if str(info.description).strip():
         parts.append(str(info.description).strip())
     parts.append(_prose("Motivation", spec.motivation, spec.funding))
@@ -243,6 +285,14 @@ def _distribution_section(info: DatasetInfo, spec: DatasheetSpec) -> str:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def _draft_banner(fields: Sequence[str]) -> str:
+    """The notice that opens a datasheet rendered with placeholders still in it."""
+    return (
+        f"{DRAFT_MARKER} These spec fields still hold placeholder text: {', '.join(fields)}. "
+        "Fill them in and render again before publishing."
+    )
 
 
 def _prose(heading: str, *paragraphs: str) -> str:
