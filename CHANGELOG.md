@@ -52,7 +52,13 @@ published before this release were MIT.
     lock without redistributing the data, and a family-level config that uses
     NKJP, Common Voice and BIGOS as standard-Polish negatives.
   - Multi-track leaderboards, efficiency metrics (`tulip efficiency`), and
-    paired significance tests.
+    paired significance tests. A committed tracked board ranks synthetic text
+    and synthetic audio separately, each track with its own leaderboard,
+    provenance, and significance, and regenerates byte for byte
+    (`tulip repro verify --tracks`). Leaderboard models run on one native thread
+    each, so a board no longer depends on the core count or on `--jobs`, and
+    `tulip repro from-scratch` generates synthetic corpora inside its scratch
+    tree.
   - Hierarchical partial-credit metrics, statistical power, and fairness across
     geographic and demographic slices (`tulip analyze --hierarchical`,
     `--power`, `--fairness`).

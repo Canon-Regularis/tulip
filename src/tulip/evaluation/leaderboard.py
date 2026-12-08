@@ -40,11 +40,15 @@ from tulip.utils.logging import get_logger
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from tulip.config.schemas import ExperimentConfig
+
 
 _logger = get_logger(__name__)
 
 #: Split whose reports feed the committed leaderboard and provenance.
 DEFAULT_SPLIT = "test"
+#: Native threads each leaderboard model may use (see :func:`run_leaderboard`).
+_LEADERBOARD_BLAS_THREADS = 1
 #: File names written by :func:`write_leaderboard`.
 LEADERBOARD_MD = "leaderboard.md"
 LEADERBOARD_JSON = "leaderboard.json"
@@ -153,6 +157,12 @@ def run_leaderboard(
             byte-for-byte unchanged; above 1 trains in separate processes with
             identical results.
 
+    Every model runs with its native thread pools (BLAS, OpenMP) capped at one
+    thread. A dense product sums in a different order on a different number of
+    threads, so without the cap an audio feature such as an MFCC would change in
+    its last bits with the machine's core count, and with ``n_jobs``. The cap makes
+    the board depend only on its inputs.
+
     Returns:
         One :class:`BenchmarkResult` per ``(config, model)`` pair.
     """
@@ -165,13 +175,43 @@ def run_leaderboard(
     for config_path in suite.configs:
         config = load_experiment_config(config_path)
         if output_dir is not None:
-            config = config.model_copy(update={"output_dir": Path(output_dir)})
+            config = _isolated(config, Path(output_dir))
         _logger.info("leaderboard %r: benchmarking config %r", suite.name, config.name)
         results.extend(
-            run_benchmark(config, models, calibration_bins=suite.calibration_bins, n_jobs=n_jobs)
+            run_benchmark(
+                config,
+                models,
+                calibration_bins=suite.calibration_bins,
+                n_jobs=n_jobs,
+                blas_threads=_LEADERBOARD_BLAS_THREADS,
+            )
         )
     _logger.info("leaderboard %r: produced %d result(s)", suite.name, len(results))
     return results
+
+
+def _isolated(config: ExperimentConfig, build_root: Path) -> ExperimentConfig:
+    """Redirect everything ``config`` builds into ``build_root``.
+
+    That is its ``output_dir`` (splits and models), and the root of every corpus
+    its loader generates rather than reads (see
+    :attr:`~tulip.core.interfaces.DatasetLoader.generates_corpus`), which goes to
+    ``build_root/<config>/raw/<dataset>``. An acquired corpus is still read from
+    ``data/raw``. Split fingerprints name an audio clip by its file name only, so
+    the move leaves every committed digest unchanged.
+    """
+    from tulip.data.registry import DATASETS
+
+    datasets = []
+    for dataset in config.data.datasets:
+        if DATASETS.get(dataset.name).generates_corpus:
+            private_root = (build_root / config.name / "raw" / dataset.name).absolute()
+            dataset = dataset.model_copy(
+                update={"params": {**dataset.params, "root": str(private_root)}}
+            )
+        datasets.append(dataset)
+    data = config.data.model_copy(update={"datasets": datasets})
+    return config.model_copy(update={"output_dir": build_root, "data": data})
 
 
 def render_leaderboard_markdown(

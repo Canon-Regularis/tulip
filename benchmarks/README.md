@@ -5,7 +5,8 @@ identification. There is no widely adopted benchmark for this task. Comparable
 numbers require everyone to train on identical, frozen, speaker-disjoint splits.
 This directory is that shared reference point.
 
-Everything here runs on the offline `synthetic` corpus. The whole suite
+Everything committed here runs on offline synthetic corpora (`synthetic`, and
+`synthetic_audio` for the tracked board's audio track). Every committed board
 regenerates with no downloads and no locally acquired data.
 
 > **What these numbers are not.** `synthetic` is a generated fixture, not real
@@ -19,6 +20,7 @@ regenerates with no downloads and no locally acquired data.
 | Path | Purpose |
 | :--- | :--- |
 | `suite.yaml` | The `LeaderboardSuite`: which configs to run, and which models to apply to each. |
+| `tracked_suite.yaml` | A `TrackedSuite`: one ranking per input modality (synthetic text and synthetic audio). See [The tracked board](#the-tracked-board-one-ranking-per-modality). |
 | `configs/*.yaml` | Runnable `ExperimentConfig`s (feature "tracks"), one benchmark run each. |
 | `results/<suite>/` | The committed artifacts (see below). |
 
@@ -92,6 +94,11 @@ The guarantee holds by construction:
 - **Pinned task difficulty.** Each config pins the generator's `marker_dropout`,
   `noise_level`, and `seed`. It does not inherit library defaults, so a changed
   default cannot silently move the numbers.
+- **One native thread per model.** Each model trains and predicts with its BLAS
+  and OpenMP pools capped at one thread. A dense product sums in a different
+  order on a different number of threads, so without the cap an audio feature such
+  as an MFCC changes in its last bits with the machine's core count and with
+  `--jobs`. With it, `--jobs 4` and a sequential run write the same bytes.
 - **No wall-clock time in the artifacts.** `leaderboard.md` renders only
   `{experiment, model, accuracy, f1_macro, f1_weighted, roc_auc, n_train}`. It
   never renders the nondeterministic `wall_seconds`.
@@ -129,6 +136,61 @@ artifact):
 tulip benchmark benchmarks/configs/char_baseline.yaml -m naive_bayes -m logistic_regression
 ```
 
+## The tracked board (one ranking per modality)
+
+A text model and an audio model never see the same input, so one table that
+ranks them together would mislead. `tracked_suite.yaml` splits the board into
+tracks, each a competition among models that share an input modality: `text`
+(the char n-gram config) and `audio` (classical acoustic features on the
+`synthetic_audio` corpus). Both corpora are generated offline, so it regenerates
+from a clean checkout too. The audio track needs the `audio` extra
+(`pip install "tulip-dialect[audio]"`).
+
+```bash
+tulip leaderboard benchmarks/tracked_suite.yaml --tracks --out benchmarks/results
+```
+
+It writes a combined ranking plus a full board per track, with the same
+artifacts and the same guarantee as the single table:
+
+```text
+results/synthetic-tracked/
+    leaderboard-tracks.md          every track's ranking, one section each
+    text/                          leaderboard.md, provenance.json, significance-*
+    audio/                         leaderboard.md, provenance.json, significance-*
+```
+
+Each track's `provenance.json` names its board and track (`synthetic-tracked/audio`),
+and `leaderboard.json` stays uncommitted at every depth. Check it the same way,
+with `--tracks`:
+
+```bash
+tulip repro verify benchmarks/tracked_suite.yaml --tracks
+tulip repro from-scratch benchmarks/tracked_suite.yaml --tracks
+```
+
+CI regenerates the tracked suite twice and diffs every track, alongside the
+single table. A track directory is an ordinary board, so it feeds the paper-style
+report directly:
+
+```bash
+tulip card benchmark benchmarks/results/synthetic-tracked/audio --synthetic
+```
+
+Each run generates the synthetic audio clips under `data/raw/synthetic_audio/`
+from the pinned seed, so a rerun produces the same bytes and leaves the existing
+files alone. `tulip repro from-scratch` generates them inside its scratch tree
+instead, so it still reads and writes nothing outside it.
+
+`real_tracked_suite.yaml` is the real companion: text from `dialektarium` and
+`dgp`, audio from `dialektarium`'s recordings (`configs/real_audio_classical.yaml`),
+and the text an ASR system heard in those recordings
+(`configs/real_transcribed_char.yaml`). It needs the real corpora, and the
+transcribed track needs the manifest from
+`tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr`
+(the `speech` extra). Like the real-text suite, its board is local and not
+committed.
+
 ## The real-text track (real corpora, not reproducible)
 
 `suite.yaml` measures the machinery on a generated fixture. `real_text_suite.yaml`
@@ -162,6 +224,10 @@ char-versus-lexical contrast, so the real board reads the same way.
   `data.datasets` on `synthetic`, and pin its `params`). List it under
   `suite.yaml`'s `configs`.
 
+- **New modality track.** Add a track to `tracked_suite.yaml` with its own `name`,
+  `task`, `configs`, and `models`. Every config in a track must share its `task`.
+
 Then regenerate and commit the updated `leaderboard.md`, `provenance.json`, and
-`significance-*` files. Run `tulip repro verify benchmarks/suite.yaml` first to
-confirm the board still reproduces.
+`significance-*` files. Run `tulip repro verify benchmarks/suite.yaml` (or
+`tulip repro verify benchmarks/tracked_suite.yaml --tracks`) first to confirm the
+board still reproduces.

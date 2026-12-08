@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,7 +11,12 @@ from pydantic import ValidationError
 from tulip.core.exceptions import ConfigurationError
 from tulip.core.types import TaskType
 from tulip.evaluation.benchmark import BenchmarkResult
-from tulip.evaluation.leaderboard import LEADERBOARD_JSON, LeaderboardSuite
+from tulip.evaluation.leaderboard import (
+    LEADERBOARD_JSON,
+    LEADERBOARD_MD,
+    PROVENANCE_JSON,
+    LeaderboardSuite,
+)
 from tulip.evaluation.metrics import compute_metrics
 from tulip.evaluation.tracks import (
     TRACKS_MD,
@@ -120,15 +126,92 @@ def test_render_has_a_section_per_track_and_is_deterministic() -> None:
     assert render_tracked_markdown(track_results, name="demo") == markdown
 
 
-def test_write_emits_combined_markdown_and_per_track_json(tmp_path: Path) -> None:
+def test_write_emits_combined_markdown_and_a_full_board_per_track(tmp_path: Path) -> None:
     suite = TrackedSuite(
         name="demo",
         tracks=[tr.track for tr in _track_results()],
     )
     write_tracked_leaderboard(_track_results(), tmp_path, suite=suite)
     assert (tmp_path / TRACKS_MD).is_file()
-    assert (tmp_path / "text" / LEADERBOARD_JSON).is_file()
-    assert (tmp_path / "audio" / LEADERBOARD_JSON).is_file()
+    for track in ("text", "audio"):
+        for artifact in (LEADERBOARD_MD, LEADERBOARD_JSON, PROVENANCE_JSON):
+            assert (tmp_path / track / artifact).is_file(), f"{track}/{artifact}"
+
+
+def test_each_track_records_its_board_and_track_in_provenance(tmp_path: Path) -> None:
+    suite = TrackedSuite(name="demo", tracks=[tr.track for tr in _track_results()])
+    write_tracked_leaderboard(_track_results(), tmp_path, suite=suite)
+    for track in ("text", "audio"):
+        provenance = json.loads((tmp_path / track / PROVENANCE_JSON).read_text(encoding="utf-8"))
+        assert provenance["suite"] == f"demo/{track}"
+
+
+def test_a_track_board_ranks_only_that_track(tmp_path: Path) -> None:
+    suite = TrackedSuite(name="demo", tracks=[tr.track for tr in _track_results()])
+    write_tracked_leaderboard(_track_results(), tmp_path, suite=suite)
+    text_board = (tmp_path / "text" / LEADERBOARD_MD).read_text(encoding="utf-8")
+    assert "e-text" in text_board
+    assert "e-audio" not in text_board
+
+
+def test_the_caption_heads_the_combined_and_every_track_board(tmp_path: Path) -> None:
+    suite = TrackedSuite(
+        name="demo",
+        tracks=[tr.track for tr in _track_results()],
+        caption="**Synthetic fixture.**",
+    )
+    write_tracked_leaderboard(_track_results(), tmp_path, suite=suite)
+    combined = (tmp_path / TRACKS_MD).read_text(encoding="utf-8")
+    assert combined.startswith("# Leaderboard: demo\n\n**Synthetic fixture.**\n\n## Track:")
+    for track in ("text", "audio"):
+        board = (tmp_path / track / LEADERBOARD_MD).read_text(encoding="utf-8")
+        assert board.startswith("**Synthetic fixture.**")
+
+
+def test_without_a_caption_the_combined_board_is_unchanged() -> None:
+    markdown = render_tracked_markdown(_track_results(), name="demo")
+    assert markdown.startswith("# Leaderboard: demo\n\n## Track: text")
+
+
+def test_the_written_board_is_byte_stable(tmp_path: Path) -> None:
+    suite = TrackedSuite(name="demo", tracks=[tr.track for tr in _track_results()])
+    first, second = tmp_path / "a", tmp_path / "b"
+    write_tracked_leaderboard(_track_results(), first, suite=suite)
+    write_tracked_leaderboard(_track_results(), second, suite=suite)
+    files = sorted(
+        path.relative_to(first)
+        for path in first.rglob("*")
+        if path.is_file() and path.name != LEADERBOARD_JSON
+    )
+    assert len(files) == 5  # the combined ranking, then leaderboard.md + provenance per track
+    for relative in files:
+        assert (first / relative).read_bytes() == (second / relative).read_bytes(), relative
+
+
+def test_suite_for_names_the_board_and_carries_the_caption() -> None:
+    track = Track(name="audio", task=TaskType.AUDIO, configs=[], models=["majority"])
+    suite = TrackedSuite(name="board", tracks=[track], caption="note")
+    single = suite.suite_for(track)
+    assert single.name == "board/audio"
+    assert single.caption == "note"
+    assert single.models == ["majority"]
+
+
+def test_run_tracked_leaderboard_forwards_isolation_and_jobs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tulip.evaluation import tracks
+
+    calls: list[tuple[str, Path | None, int]] = []
+
+    def fake_run(suite: LeaderboardSuite, *, output_dir: Path | None = None, n_jobs: int = 1):
+        calls.append((suite.name, output_dir, n_jobs))
+        return []
+
+    monkeypatch.setattr(tracks, "run_leaderboard", fake_run)
+    suite = TrackedSuite(name="board", tracks=[tr.track for tr in _track_results()])
+    tracks.run_tracked_leaderboard(suite, output_dir=tmp_path, n_jobs=3)
+    assert calls == [("board/text", tmp_path, 3), ("board/audio", tmp_path, 3)]
 
 
 # --------------------------------------------------------------- loading
@@ -205,3 +288,104 @@ def test_cli_leaderboard_tracks(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     assert (tmp_path / "out" / "cli-tracks" / TRACKS_MD).is_file()
+
+
+def _two_model_cli_suite(tmp_path: Path) -> Path:
+    config_path = tmp_path / "text.yaml"
+    config_path.write_text(
+        _CONFIG_YAML.format(name="synth-text", output_dir=(tmp_path / "artifacts").as_posix()),
+        encoding="utf-8",
+    )
+    suite_path = tmp_path / "tracks.yaml"
+    suite_path.write_text(
+        _tracked_suite_yaml("cli-tracks", config_path, "naive_bayes, logistic_regression"),
+        encoding="utf-8",
+    )
+    return suite_path
+
+
+def test_cli_leaderboard_tracks_writes_significance_per_track(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from tulip.cli.app import app
+
+    suite_path = _two_model_cli_suite(tmp_path)
+    out = tmp_path / "out"
+    result = CliRunner().invoke(
+        app, ["leaderboard", str(suite_path), "--tracks", "--out", str(out), "--jobs", "1"]
+    )
+    assert result.exit_code == 0, result.output
+    track_dir = out / "cli-tracks" / "text"
+    assert (track_dir / LEADERBOARD_MD).is_file()
+    assert (track_dir / PROVENANCE_JSON).is_file()
+    assert (track_dir / "significance-synth-text.md").is_file()
+    assert (track_dir / "significance-synth-text.json").is_file()
+
+
+def test_cli_leaderboard_tracks_no_significance(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from tulip.cli.app import app
+
+    suite_path = _two_model_cli_suite(tmp_path)
+    out = tmp_path / "out"
+    result = CliRunner().invoke(
+        app, ["leaderboard", str(suite_path), "--tracks", "--out", str(out), "--no-significance"]
+    )
+    assert result.exit_code == 0, result.output
+    track_dir = out / "cli-tracks" / "text"
+    assert (track_dir / LEADERBOARD_MD).is_file()
+    assert not list(track_dir.glob("significance-*"))
+
+
+def test_write_tracked_significance_writes_into_each_track(tmp_path: Path) -> None:
+    from tulip.evaluation.tracks import run_tracked_leaderboard, write_tracked_significance
+
+    suite = load_tracked_suite(_two_model_cli_suite(tmp_path))
+    track_results = run_tracked_leaderboard(suite)
+    written = write_tracked_significance(track_results, tmp_path / "board")
+    assert written == {"text": ["synth-text"]}
+    assert (tmp_path / "board" / "text" / "significance-synth-text.md").is_file()
+
+
+def test_cli_leaderboard_tracks_forwards_jobs_and_the_significance_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typer.testing import CliRunner
+
+    from tulip.cli.app import app
+    from tulip.evaluation import tracks
+
+    seen: dict[str, object] = {}
+
+    def fake_run(suite: TrackedSuite, *, output_dir: Path | None = None, n_jobs: int = 1):
+        seen["n_jobs"] = n_jobs
+        return []
+
+    def fake_significance(results, out_dir, *, seed: int = 0):
+        seen["seed"] = seed
+        return {}
+
+    monkeypatch.setattr(tracks, "run_tracked_leaderboard", fake_run)
+    monkeypatch.setattr(tracks, "write_tracked_leaderboard", lambda *a, **k: None)
+    monkeypatch.setattr(tracks, "write_tracked_significance", fake_significance)
+    suite_path = tmp_path / "tracks.yaml"
+    suite_path.write_text(
+        _tracked_suite_yaml("fwd", tmp_path / "unused.yaml", "majority"), encoding="utf-8"
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "leaderboard",
+            str(suite_path),
+            "--tracks",
+            "--jobs",
+            "3",
+            "--sig-seed",
+            "7",
+            "--out",
+            str(tmp_path / "out"),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert seen == {"n_jobs": 3, "seed": 7}

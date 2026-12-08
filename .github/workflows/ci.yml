@@ -99,6 +99,9 @@ jobs:
     # differences across OSes can perturb the last ULP of a probability-derived
     # metric. `tulip repro verify` performs the stricter match-the-committed
     # check locally, on the platform that produced the board.
+    #
+    # The tracked (multi-modality) suite gets the same treatment, over every
+    # track's board. Its audio track needs the `audio` extra.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -107,7 +110,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: pip install -e "."
+      - run: pip install -e ".[audio]"
       - name: Regenerate the suite twice and diff the deterministic artifacts
         run: |
           tulip leaderboard benchmarks/suite.yaml --out run-a >/dev/null
@@ -119,6 +122,13 @@ jobs:
             diff "$artifact" "run-b/$board/$(basename "$artifact")"
           done
           echo "leaderboard suite is deterministic"
+      - name: Regenerate the tracked suite twice and diff every track
+        run: |
+          tulip leaderboard benchmarks/tracked_suite.yaml --tracks --out tracked-a >/dev/null
+          tulip leaderboard benchmarks/tracked_suite.yaml --tracks --out tracked-b >/dev/null
+          # leaderboard.json keeps wall-clock timings, so it is the one file left out.
+          diff -r -x leaderboard.json tracked-a/synthetic-tracked tracked-b/synthetic-tracked
+          echo "tracked suite is deterministic"
 
   typecheck:
     # Blocking. mypy reports zero issues across the package today, so gating

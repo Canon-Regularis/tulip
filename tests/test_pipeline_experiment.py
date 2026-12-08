@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -163,3 +164,69 @@ class TestRunBenchmark:
 
     def test_configs_directory_is_not_empty(self) -> None:
         assert list(CONFIGS_DIR.glob("*.yaml")), "example configs must ship with the repo"
+
+
+class TestNativeThreadCap:
+    """A capped benchmark trains each model with its native pools at that size.
+
+    A dense product sums in a different order on a different number of threads,
+    so an MFCC changes in its last bits with the core count. The leaderboard caps
+    the pools so its numbers depend only on its inputs.
+    """
+
+    @staticmethod
+    def _record_threads(monkeypatch: pytest.MonkeyPatch) -> list[set[int]]:
+        from threadpoolctl import threadpool_info
+
+        from tulip.pipeline import experiment
+
+        seen: list[set[int]] = []
+
+        def fake_train(config: Any, entry: Any, splits: Any, calibration_bins: Any) -> Any:
+            seen.append({pool["num_threads"] for pool in threadpool_info()})
+            return "result"
+
+        monkeypatch.setattr(experiment, "_train_and_evaluate", fake_train)
+        return seen
+
+    def test_the_cap_applies_inside_the_model_task(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from threadpoolctl import threadpool_info
+
+        from tulip.pipeline import experiment
+
+        if not threadpool_info():
+            pytest.skip("no native thread pool is loaded in this environment")
+        seen = self._record_threads(monkeypatch)
+        nothing = cast("Any", None)
+        result = experiment._benchmark_one_model(nothing, nothing, nothing, None, blas_threads=1)
+        assert result == "result"
+        assert seen == [{1}]
+
+    def test_no_cap_leaves_the_pools_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from threadpoolctl import threadpool_info
+
+        from tulip.pipeline import experiment
+
+        before = {pool["num_threads"] for pool in threadpool_info()}
+        seen = self._record_threads(monkeypatch)
+        nothing = cast("Any", None)
+        experiment._benchmark_one_model(nothing, nothing, nothing, None)
+        assert seen == [before]
+
+    def test_the_leaderboard_caps_every_model(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tulip.evaluation.leaderboard import LeaderboardSuite, run_leaderboard
+
+        calls: list[int | None] = []
+
+        def fake_run_benchmark(
+            config: Any, models: Any, *, calibration_bins: Any, n_jobs: Any, blas_threads: Any
+        ) -> list[Any]:
+            calls.append(blas_threads)
+            return []
+
+        monkeypatch.setattr("tulip.pipeline.experiment.run_benchmark", fake_run_benchmark)
+        config = CONFIGS_DIR / "synthetic_text.yaml"
+        run_leaderboard(LeaderboardSuite(name="s", configs=[config, config]))
+        assert calls == [1, 1]

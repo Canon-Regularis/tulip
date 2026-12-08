@@ -1,0 +1,107 @@
+{
+  "configs": [
+    {
+      "class_distribution": {
+        "test": {
+          "kashubia": 6,
+          "mazovia_proper": 6,
+          "podhale": 6,
+          "silesia": 6
+        },
+        "train": {
+          "kashubia": 36,
+          "mazovia_proper": 36,
+          "podhale": 36,
+          "silesia": 36
+        },
+        "validation": {
+          "kashubia": 6,
+          "mazovia_proper": 6,
+          "podhale": 6,
+          "silesia": 6
+        }
+      },
+      "dataset_digest": "e8c53f49608836149499f75f15ce34bf",
+      "name": "synthetic-audio-baseline",
+      "path": "benchmarks/configs/synthetic_audio_baseline.yaml",
+      "seed": 42,
+      "sizes": {
+        "test": 24,
+        "train": 144,
+        "validation": 24
+      },
+      "split_seed": 42
+    }
+  ],
+  "environment": {
+    "digest": "blake2b-128",
+    "inputs": {
+      "benchmarks/configs/synthetic_audio_baseline.yaml": "4fe89e9f220b04b0127eaa988686df1d",
+      "lexicon:dialect_markers.yaml": "a076c69d8d24b349fd2c432d228eefb2",
+      "lexicon:isoglosses.yaml": "23cffac8cc8c4c46acc0ca2fe15cf42d"
+    },
+    "key_dependencies": {
+      "numpy": "2.5.1",
+      "pandas": "3.0.3",
+      "scikit-learn": "1.9.0",
+      "scipy": "1.18.0"
+    },
+    "python": ">=3.11"
+  },
+  "float_precision": 6,
+  "models": [
+    "linear_svm",
+    "logistic_regression",
+    "majority",
+    "random_forest"
+  ],
+  "results": [
+    {
+      "accuracy": 1.0,
+      "brier": 0.043882,
+      "ece": 0.156541,
+      "experiment": "synthetic-audio-baseline",
+      "f1_macro": 1.0,
+      "f1_weighted": 1.0,
+      "model": "linear_svm",
+      "n_train": 144,
+      "roc_auc": 1.0
+    },
+    {
+      "accuracy": 1.0,
+      "brier": 0.0,
+      "ece": 2.3e-05,
+      "experiment": "synthetic-audio-baseline",
+      "f1_macro": 1.0,
+      "f1_weighted": 1.0,
+      "model": "logistic_regression",
+      "n_train": 144,
+      "roc_auc": 1.0
+    },
+    {
+      "accuracy": 1.0,
+      "brier": 0.004177,
+      "ece": 0.025417,
+      "experiment": "synthetic-audio-baseline",
+      "f1_macro": 1.0,
+      "f1_weighted": 1.0,
+      "model": "random_forest",
+      "n_train": 144,
+      "roc_auc": 1.0
+    },
+    {
+      "accuracy": 0.25,
+      "brier": 0.75,
+      "ece": 0.0,
+      "experiment": "synthetic-audio-baseline",
+      "f1_macro": 0.1,
+      "f1_weighted": 0.1,
+      "model": "majority",
+      "n_train": 144,
+      "roc_auc": 0.5
+    }
+  ],
+  "split": "test",
+  "suite": "synthetic-tracked/audio",
+  "tulip_version": "0.1.0"
+}

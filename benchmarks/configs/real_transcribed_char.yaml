@@ -1,0 +1,51 @@
+# Transcribed-speech track of the real tracked leaderboard.
+#
+# A text model trained on what an ASR system heard, rather than on a human
+# transcript. It reads the manifest that the ASR bridge writes from dialektarium's
+# recordings, so produce that first (it needs the `speech` extra, for Whisper):
+#
+#   tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr
+#
+# Like the other real tracks it needs the dialektarium corpus under data/raw/
+# (issue #38 tracks acquiring it), so it does not run on a clean checkout and its
+# board is not committed. The transcribed manifest keeps each clip's speaker and
+# labels, so this track splits the same speakers the audio track does.
+#
+# output_dir points into the gitignored artifacts/ tree: this track's numbers
+# are yours to reproduce locally, not a shared reference point.
+name: real-transcribed-char
+seed: 42
+task: text
+target: dialect
+
+data:
+  root: data/raw
+  datasets:
+    - name: manifest
+      params:
+        root: dialektarium-asr
+        source: dialektarium-asr
+  clean: true
+  deduplicate: true
+  min_text_chars: 20
+
+features:
+  - name: char_tfidf
+    params:
+      ngram_range: [2, 5]
+
+model:
+  name: logistic_regression
+  params:
+    C: 1.0
+
+split:
+  train: 0.70
+  validation: 0.15
+  test: 0.15
+  group_by: speaker_id
+  stratify_by: dialect
+  seed: 42
+
+output_dir: artifacts/benchmarks
+abstain_threshold: null
