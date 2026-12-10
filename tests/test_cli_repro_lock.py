@@ -24,11 +24,16 @@ def _build_splits(seed: int | None = None):
     return config, DatasetBuilder(config.data).build(config.split, target=config.target)
 
 
-def test_verify_lock_passes_on_reproduction(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    # The build's own name, and the per-config name a multi-config suite commits.
+    "lock_name",
+    ["split_lock.json", "split_lock-synthetic-char-baseline.json"],
+)
+def test_verify_lock_passes_on_reproduction(tmp_path: Path, lock_name: str) -> None:
     from tulip.data.fingerprint import fingerprint_splits
 
     _, splits = _build_splits()
-    lock = tmp_path / "split_lock.json"
+    lock = tmp_path / lock_name
     fingerprint_splits(splits).save(lock)
 
     result = runner.invoke(app, ["repro", "verify-lock", str(_CONFIG), str(lock)])

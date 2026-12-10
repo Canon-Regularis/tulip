@@ -9,7 +9,10 @@
 #
 # The raw corpora are never committed; only digests and aggregates are. Run the
 # board locally, then commit the four artifact kinds documented in
-# benchmarks/results/real-text-leaderboard/README.md. The full runbook (build,
+# benchmarks/results/real-text-leaderboard/README.md, which is where the policy
+# lives. Each config's split lock is copied there under its own name
+# (split_lock-real-text-char.json, split_lock-real-text-lexical.json), because
+# every build writes its lock as split_lock.json. The full runbook (build,
 # datasheet, report, and the verify-lock reproducibility check) is in
 # docs/guide/real-corpus.md; in short:
 #

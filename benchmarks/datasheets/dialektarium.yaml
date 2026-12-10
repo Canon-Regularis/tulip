@@ -39,10 +39,10 @@ uses: >-
   metadata is present. TODO: note any out-of-scope or discouraged uses.
 
 distribution_terms: >-
-  The raw corpus is NOT redistributed with tulip. Only the split fingerprint
-  (split_lock.json), provenance, and aggregate metrics are committed, so the
-  benchmark is reproducible in principle while the underlying speech and transcripts
-  stay private. TODO: state the licence and terms under which you may hold and use
+  The raw corpus is NOT redistributed with tulip. Only the split fingerprints
+  (one split lock per config), provenance, and aggregate metrics are committed, so
+  the benchmark is reproducible in principle while the underlying speech and
+  transcripts stay private. TODO: state the licence and terms under which you may hold and use
   the source material.
 
 maintenance_contact: "TODO: name and contact for corrections, updates, and takedown requests."

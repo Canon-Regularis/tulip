@@ -1,14 +1,20 @@
 # Character n-gram TF-IDF track of the real-text leaderboard.
 #
 # Unlike the synthetic suite, this track trains on REAL locally-acquired
-# corpora (dialektarium + dgp), so it does not run on a clean checkout and its
-# board is not committed. Acquiring these corpora is a manual, licence-bound
-# step, not something tulip can automate; see benchmarks/README.md and
-# docs/datasets.md for the acquisition instructions. Once the corpora sit under
-# data/raw/, run the real-text suite exactly like the synthetic one.
+# corpora (dialektarium + dgp), so it does not run on a clean checkout and CI
+# never regenerates its board. Acquiring these corpora is a manual,
+# licence-bound step, not something tulip can automate; see
+# benchmarks/README.md and docs/datasets.md for the acquisition instructions.
+# Once the corpora sit under data/raw/, run the real-text suite exactly like the
+# synthetic one.
 #
-# output_dir points into the gitignored artifacts/ tree: this track's numbers
-# are yours to reproduce locally, not a shared reference point.
+# Only the board's digests and aggregates are committed, under
+# benchmarks/results/real-text-leaderboard/ (its README holds the policy). This
+# config's split lock goes there as split_lock-real-text-char.json.
+#
+# output_dir points into the gitignored artifacts/ tree. It holds the build
+# (models and frozen splits), which never leaves your machine; the split lock is
+# copied out of artifacts/benchmarks/real-text-char/splits/.
 name: real-text-char
 seed: 42
 task: text

@@ -392,10 +392,10 @@ against the `pyproject.toml` version, which is the single source of truth.
   regenerates byte-identically. Rows are keyed by `(experiment, model)`. The
   board carries ECE/Brier columns when the suite sets `calibration_bins`, and
   `write_significance` emits per-experiment paired-significance artifacts. Each
-  config's provenance also carries a `dataset_digest`: the committed split lock's
-  combined content hash, so a silent change to the underlying data is caught the
-  same way an edited config or lexicon is (deterministic, so it does not threaten
-  the byte-stable guarantee; `null` when no split lock is on disk).
+  config's provenance also carries a `dataset_digest`: the combined content hash
+  of the split lock its build wrote, so a silent change to the underlying data is
+  caught the same way an edited config or lexicon is (deterministic, so it does
+  not threaten the byte-stable guarantee; `null` when no split lock is on disk).
 - `tracks.py`: `TrackedSuite`/`Track` layer one ranking per input modality (text,
   audio, transcribed speech) on top of the leaderboard machinery, reusing
   `run_leaderboard` and `render_leaderboard_markdown` unchanged. The combined
