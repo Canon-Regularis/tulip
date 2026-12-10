@@ -54,6 +54,7 @@ class SyntheticLoader(DatasetLoader):
     """
 
     auto_downloadable: ClassVar[bool] = False
+    generates_corpus: ClassVar[bool] = True
 
     acquisition: ClassVar[str] = (
         "none required: this corpus is generated in-process by "

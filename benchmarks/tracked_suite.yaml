@@ -1,0 +1,46 @@
+# Reproducible tracked (multi-modality) leaderboard suite.
+#
+# A text model and an audio model never see the same input, so ranking them in
+# one table would mislead. Each track below is its own competition, ranked among
+# models that share an input modality. Both use offline synthetic corpora, so the
+# whole suite runs deterministically with no downloads and no acquired data.
+#
+# Regenerate it (needs the `audio` extra for the audio track):
+#   tulip leaderboard benchmarks/tracked_suite.yaml --tracks
+# Check it against the committed board:
+#   tulip repro verify benchmarks/tracked_suite.yaml --tracks
+# See benchmarks/README.md for the layout of the committed board.
+name: synthetic-tracked
+
+# Rendered above the combined ranking and above every track's leaderboard.md.
+caption: >-
+  **Synthetic fixture, not real dialect accuracy.** These scores come from
+  procedurally generated text and audio that exercise the pipeline; they say
+  nothing about real dialect classification. See docs/benchmark.md for the real
+  benchmark.
+
+tracks:
+  - name: text
+    task: text
+    configs:
+      - benchmarks/configs/char_baseline.yaml
+    models:
+      - majority
+      - naive_bayes
+      - logistic_regression
+      - linear_svm
+      - random_forest
+    calibration_bins: 10
+
+  # Naive Bayes is left out: MultinomialNB needs non-negative features, and MFCCs
+  # are signed.
+  - name: audio
+    task: audio
+    configs:
+      - benchmarks/configs/synthetic_audio_baseline.yaml
+    models:
+      - majority
+      - logistic_regression
+      - linear_svm
+      - random_forest
+    calibration_bins: 10

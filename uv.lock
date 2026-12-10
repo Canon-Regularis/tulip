@@ -4754,6 +4754,7 @@ dependencies = [
     { name = "scikit-learn" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "threadpoolctl" },
     { name = "typer" },
 ]
 
@@ -4864,6 +4865,7 @@ requires-dist = [
     { name = "shap", marker = "extra == 'explain'", specifier = ">=0.45" },
     { name = "soundfile", marker = "extra == 'audio'", specifier = ">=0.12" },
     { name = "speechbrain", marker = "extra == 'speech'", specifier = ">=1.1.0" },
+    { name = "threadpoolctl", specifier = ">=3.1" },
     { name = "torch", marker = "extra == 'speech'", specifier = ">=2.1" },
     { name = "torch", marker = "extra == 'transformers'", specifier = ">=2.1" },
     { name = "torchaudio", marker = "extra == 'speech'", specifier = ">=2.1" },

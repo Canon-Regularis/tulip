@@ -86,6 +86,12 @@ class DatasetLoader(abc.ABC):
     #: in docs/datasets.md). Empty means "see the catalog URL".
     acquisition: ClassVar[str] = ""
 
+    #: Whether the corpus is generated from the loader's parameters rather than
+    #: read from acquired data. A generated corpus is a build output, so an
+    #: isolated run (``tulip repro from-scratch``) generates it inside its own
+    #: tree instead of the shared ``data/raw``.
+    generates_corpus: ClassVar[bool] = False
+
     @property
     @abc.abstractmethod
     def info(self) -> DatasetInfo:

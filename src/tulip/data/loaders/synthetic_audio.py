@@ -56,6 +56,7 @@ class SyntheticAudioLoader(DatasetLoader):
     """
 
     auto_downloadable: ClassVar[bool] = False
+    generates_corpus: ClassVar[bool] = True
 
     acquisition: ClassVar[str] = (
         "none required: this corpus is synthesised in-process by "

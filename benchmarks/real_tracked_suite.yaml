@@ -1,0 +1,53 @@
+# Real tracked (multi-modality) leaderboard suite.
+#
+# The same three-way split as the synthetic tracked suite, on real dialect data:
+# written text, raw audio, and the text an ASR system heard in that audio. Each
+# track is ranked only among models that share its input.
+#
+# It does not run on a clean checkout. Every track needs locally acquired corpora
+# (dialektarium and dgp, issue #38), the audio track needs the `audio` extra, and
+# the transcribed-speech track needs the manifest from
+# `tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr`.
+# Its board is yours to reproduce locally and is not committed.
+#
+#   tulip leaderboard benchmarks/real_tracked_suite.yaml --tracks --out artifacts/real-tracked
+name: real-tracked-leaderboard
+
+tracks:
+  - name: text
+    task: text
+    configs:
+      - benchmarks/configs/real_text_char.yaml
+      - benchmarks/configs/real_text_lexical.yaml
+    models:
+      - majority
+      - naive_bayes
+      - logistic_regression
+      - linear_svm
+      - random_forest
+    calibration_bins: 10
+
+  # Naive Bayes is left out: MultinomialNB needs non-negative features, and MFCCs
+  # are signed.
+  - name: audio
+    task: audio
+    configs:
+      - benchmarks/configs/real_audio_classical.yaml
+    models:
+      - majority
+      - logistic_regression
+      - linear_svm
+      - random_forest
+    calibration_bins: 10
+
+  - name: transcribed_speech
+    task: text
+    configs:
+      - benchmarks/configs/real_transcribed_char.yaml
+    models:
+      - majority
+      - naive_bayes
+      - logistic_regression
+      - linear_svm
+      - random_forest
+    calibration_bins: 10

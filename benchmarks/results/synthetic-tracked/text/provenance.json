@@ -1,0 +1,125 @@
+{
+  "configs": [
+    {
+      "class_distribution": {
+        "test": {
+          "greater_poland": 24,
+          "kashubia": 24,
+          "kurpie": 24,
+          "mazovia_proper": 24,
+          "podhale": 24,
+          "silesia": 24
+        },
+        "train": {
+          "greater_poland": 96,
+          "kashubia": 96,
+          "kurpie": 96,
+          "mazovia_proper": 96,
+          "podhale": 96,
+          "silesia": 96
+        },
+        "validation": {
+          "greater_poland": 24,
+          "kashubia": 24,
+          "kurpie": 24,
+          "mazovia_proper": 24,
+          "podhale": 24,
+          "silesia": 24
+        }
+      },
+      "dataset_digest": "0da314729ae9cac441a9407fedba93f5",
+      "name": "synthetic-char-baseline",
+      "path": "benchmarks/configs/char_baseline.yaml",
+      "seed": 42,
+      "sizes": {
+        "test": 144,
+        "train": 576,
+        "validation": 144
+      },
+      "split_seed": 42
+    }
+  ],
+  "environment": {
+    "digest": "blake2b-128",
+    "inputs": {
+      "benchmarks/configs/char_baseline.yaml": "2c08bf8dc9ca78259fb11900300efc91",
+      "lexicon:dialect_markers.yaml": "a076c69d8d24b349fd2c432d228eefb2",
+      "lexicon:isoglosses.yaml": "23cffac8cc8c4c46acc0ca2fe15cf42d"
+    },
+    "key_dependencies": {
+      "numpy": "2.5.1",
+      "pandas": "3.0.3",
+      "scikit-learn": "1.9.0",
+      "scipy": "1.18.0"
+    },
+    "python": ">=3.11"
+  },
+  "float_precision": 6,
+  "models": [
+    "linear_svm",
+    "logistic_regression",
+    "majority",
+    "naive_bayes",
+    "random_forest"
+  ],
+  "results": [
+    {
+      "accuracy": 0.833333,
+      "brier": 0.314185,
+      "ece": 0.197469,
+      "experiment": "synthetic-char-baseline",
+      "f1_macro": 0.831328,
+      "f1_weighted": 0.831328,
+      "model": "linear_svm",
+      "n_train": 576,
+      "roc_auc": 0.952025
+    },
+    {
+      "accuracy": 0.8125,
+      "brier": 0.263696,
+      "ece": 0.052095,
+      "experiment": "synthetic-char-baseline",
+      "f1_macro": 0.810945,
+      "f1_weighted": 0.810945,
+      "model": "naive_bayes",
+      "n_train": 576,
+      "roc_auc": 0.967419
+    },
+    {
+      "accuracy": 0.798611,
+      "brier": 0.453971,
+      "ece": 0.356421,
+      "experiment": "synthetic-char-baseline",
+      "f1_macro": 0.797249,
+      "f1_weighted": 0.797249,
+      "model": "logistic_regression",
+      "n_train": 576,
+      "roc_auc": 0.950521
+    },
+    {
+      "accuracy": 0.680556,
+      "brier": 0.468603,
+      "ece": 0.143889,
+      "experiment": "synthetic-char-baseline",
+      "f1_macro": 0.689966,
+      "f1_weighted": 0.689966,
+      "model": "random_forest",
+      "n_train": 576,
+      "roc_auc": 0.904601
+    },
+    {
+      "accuracy": 0.166667,
+      "brier": 0.833333,
+      "ece": 0.0,
+      "experiment": "synthetic-char-baseline",
+      "f1_macro": 0.047619,
+      "f1_weighted": 0.047619,
+      "model": "majority",
+      "n_train": 576,
+      "roc_auc": 0.5
+    }
+  ],
+  "split": "test",
+  "suite": "synthetic-tracked/text",
+  "tulip_version": "0.1.0"
+}

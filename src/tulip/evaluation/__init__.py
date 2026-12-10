@@ -98,6 +98,7 @@ from tulip.evaluation.tracks import (
     render_tracked_markdown,
     run_tracked_leaderboard,
     write_tracked_leaderboard,
+    write_tracked_significance,
 )
 from tulip.evaluation.transcription import (
     SampleErrors,
@@ -194,4 +195,5 @@ __all__ = [
     "write_leaderboard",
     "write_significance",
     "write_tracked_leaderboard",
+    "write_tracked_significance",
 ]

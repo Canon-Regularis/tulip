@@ -12,6 +12,8 @@ package that pulls it) stays light for the text-only pipelines.
 
 from __future__ import annotations
 
+import io
+import os
 import wave
 from typing import TYPE_CHECKING
 
@@ -35,6 +37,11 @@ def write_int16_pcm_wav(path: Path, signal: np.ndarray, sample_rate: int) -> Non
     rely on. The caller passes a 1-D signal; a multi-channel source must be
     downmixed to mono first.
 
+    A file that already holds exactly these bytes is left alone, and any other
+    write lands through a temporary file swapped into place. So a process reading
+    the clip at the same moment (two runs sharing one generated corpus) never sees
+    it half written.
+
     Args:
         path: Destination WAV file.
         signal: 1-D float signal, nominally in ``[-1, 1]``.
@@ -43,8 +50,18 @@ def write_int16_pcm_wav(path: Path, signal: np.ndarray, sample_rate: int) -> Non
     import numpy as np
 
     quantised = np.clip(np.round(signal * INT16_MAX), INT16_MIN, INT16_MAX).astype("<i2")
-    with wave.open(str(path), "wb") as handle:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
         handle.setnchannels(1)
         handle.setsampwidth(2)
         handle.setframerate(sample_rate)
         handle.writeframes(quantised.tobytes())
+    content = buffer.getvalue()
+    try:
+        if path.read_bytes() == content:
+            return
+    except OSError:
+        pass  # absent or unreadable: write it below
+    staging = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    staging.write_bytes(content)
+    staging.replace(path)

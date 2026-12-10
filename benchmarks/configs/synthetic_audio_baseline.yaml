@@ -1,0 +1,69 @@
+# Classical-audio track of the reproducible tracked leaderboard.
+#
+# Uses the offline "synthetic_audio" corpus: short, dialect-correlated WAV clips
+# synthesised in process (see tulip.data.synthetic_audio), so the track runs with
+# no downloads and no locally acquired data. Each run generates the clips under
+# data/raw/synthetic_audio/ (a clip already holding the same bytes is left
+# alone); `tulip repro from-scratch` generates them inside its own scratch tree.
+#
+# The generator params below are pinned rather than left to library defaults, so
+# a change to a default can never silently move the committed numbers.
+#
+# The features are all classical (MFCC, pitch, formants, spectral centroid). They
+# need the `audio` extra (librosa, soundfile, parselmouth) but no torch.
+#
+# `output_dir` points into the gitignored artifacts/ tree because run_benchmark
+# writes models and split files there. Only the rendered board is committed,
+# under benchmarks/results/synthetic-tracked/.
+name: synthetic-audio-baseline
+seed: 42
+task: audio
+target: dialect
+
+data:
+  root: data/raw
+  datasets:
+    - name: synthetic_audio
+      params:
+        n_speakers_per_dialect: 8
+        samples_per_speaker: 6
+        duration_s: 0.8
+        sample_rate: 16000
+        jitter: 0.06
+        seed: 7
+  # Audio-only samples carry no text, so the text pipeline is off.
+  clean: false
+  deduplicate: false
+  min_text_chars: 0
+
+features:
+  - name: mfcc
+    params:
+      n_mfcc: 20
+  # The synthetic voices sit between about 100 and 245 Hz (110 to 225 Hz per
+  # dialect, plus jitter and vibrato), so the F0 search is narrowed to 80-300 Hz
+  # and the hop doubled. pyin finds the same F0 at a third of the cost, which
+  # keeps the CI repro job quick.
+  - name: pitch
+    params:
+      fmin: 80.0
+      fmax: 300.0
+      hop_length: 512
+  - name: formants
+  - name: spectral_centroid
+
+model:
+  name: logistic_regression
+  params:
+    C: 1.0
+
+split:
+  train: 0.70
+  validation: 0.15
+  test: 0.15
+  group_by: speaker_id
+  stratify_by: dialect
+  seed: 42
+
+output_dir: artifacts/benchmarks
+abstain_threshold: null

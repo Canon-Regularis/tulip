@@ -37,11 +37,14 @@ def leaderboard(
     ``leaderboard.md`` and ``provenance.json`` are deterministic: the same seeds
     reproduce them byte for byte, which is what makes the committed artifact an
     auditable benchmark rather than a snapshot. ``--tracks`` reads a multi-track
-    suite instead and writes one ranking per modality (text, audio, transcribed
-    speech) to ``leaderboard-tracks.md``.
+    suite instead: it writes one ranking per modality (text, audio, transcribed
+    speech) to ``leaderboard-tracks.md``, and a full board per track under
+    ``<suite>/<track>/`` with the same artifacts and guarantees.
     """
     if tracks:
-        _run_tracked_leaderboard(suite_path, out)
+        _run_tracked_leaderboard(
+            suite_path, out, significance=significance, sig_seed=sig_seed, jobs=jobs
+        )
         return
 
     from tulip.evaluation.benchmark import comparison_table
@@ -68,21 +71,32 @@ def leaderboard(
     _console.print(f"[green]leaderboard written to {destination}[/green]")
 
 
-def _run_tracked_leaderboard(suite_path: Path, out: Path) -> None:
+def _run_tracked_leaderboard(
+    suite_path: Path, out: Path, *, significance: bool, sig_seed: int, jobs: int
+) -> None:
     """Run and write a multi-track leaderboard (``leaderboard --tracks``)."""
     from tulip.evaluation.tracks import (
         load_tracked_suite,
         run_tracked_leaderboard,
         write_tracked_leaderboard,
+        write_tracked_significance,
     )
 
     suite = load_tracked_suite(suite_path)
-    track_results = run_tracked_leaderboard(suite)
+    track_results = run_tracked_leaderboard(suite, n_jobs=jobs)
     destination = out / suite.name
     write_tracked_leaderboard(track_results, destination, suite=suite)
+    written = (
+        write_tracked_significance(track_results, destination, seed=sig_seed)
+        if significance
+        else {}
+    )
     for track_result in track_results:
+        name = track_result.track.name
+        experiments = written.get(name, [])
         _console.print(
-            f"[dim]track {track_result.track.name}: {len(track_result.results)} result(s)[/dim]"
+            f"[dim]track {name}: {len(track_result.results)} result(s), "
+            f"significance for {len(experiments)} experiment(s)[/dim]"
         )
     _console.print(f"[green]tracked leaderboard written to {destination}[/green]")
 
@@ -139,20 +153,25 @@ def repro_verify(
     against: Path = typer.Option(
         Path("benchmarks/results"), "--against", help="Committed artifact root to compare with."
     ),
+    tracks: bool = typer.Option(
+        False, "--tracks", help="Read a multi-track suite and check every track's board."
+    ),
 ) -> None:
     """Regenerate a suite and fail if it no longer matches the committed board.
 
     Byte-compares every committed artifact except ``leaderboard.json`` (which
     carries wall-clock timings). Exits non-zero on any drift, so CI catches a
     hidden nondeterminism, a moved generator default, an environment shift, or a
-    silent metric regression instead of shipping it.
+    silent metric regression instead of shipping it. With ``--tracks`` it reads a
+    multi-track suite and checks the combined ranking and every track's board,
+    skipping each ``leaderboard.json`` the same way.
     """
     import tempfile
 
     from tulip.cli._repro import verify_reproduction
 
     with tempfile.TemporaryDirectory(prefix="tulip-repro-") as scratch:
-        drift = verify_reproduction(suite_path, against, Path(scratch))
+        drift = verify_reproduction(suite_path, against, Path(scratch), tracked=tracks)
     _report_repro_drift(drift)
 
 
@@ -163,6 +182,9 @@ def repro_from_scratch(
     against: Path = typer.Option(
         Path("benchmarks/results"), "--against", help="Committed artifact root to compare with."
     ),
+    tracks: bool = typer.Option(
+        False, "--tracks", help="Read a multi-track suite and check every track's board."
+    ),
 ) -> None:
     """Reproduce the committed board in full isolation, then match it byte-for-byte.
 
@@ -171,14 +193,15 @@ def repro_from_scratch(
     nothing outside it. This proves the committed board depends only on the
     committed source, exactly as a fresh checkout in a clean container does, and
     is the command the Dockerfile runs. Byte-exact matching is platform sensitive,
-    so run it on the platform that produced the committed board.
+    so run it on the platform that produced the committed board. ``--tracks``
+    reproduces a multi-track suite the same way.
     """
     import tempfile
 
     from tulip.cli._repro import reproduce_from_scratch
 
     with tempfile.TemporaryDirectory(prefix="tulip-scratch-") as scratch:
-        drift = reproduce_from_scratch(suite_path, against, Path(scratch))
+        drift = reproduce_from_scratch(suite_path, against, Path(scratch), tracked=tracks)
     _report_repro_drift(drift)
 
 
