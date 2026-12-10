@@ -26,7 +26,7 @@ Generate one datasheet per corpus with `tulip card datasheet <build-dir> --spec 
 
 ## Protocol
 
-Every model is trained and scored on one identical, frozen split. The split is speaker-disjoint and label-stratified: whole speaker groups are assigned to train, validation, or test, so no speaker crosses partitions and a score measures generalisation to unseen speakers, not recall of a memorised voice. The split is content-fingerprinted (a per-split BLAKE2b digest recorded in ``split_lock.json``), so any silent change to the data is caught and the exact split behind a reported number can be reconstructed and verified.
+Every model is trained and scored on one identical, frozen split. The split is speaker-disjoint and label-stratified: whole speaker groups are assigned to train, validation, or test, so no speaker crosses partitions and a score measures generalisation to unseen speakers, not recall of a memorised voice. The split is content-fingerprinted (a per-split BLAKE2b digest recorded in each config's split lock), so any silent change to the data is caught and the exact split behind a reported number can be reconstructed and verified.
 
 Reported metrics are accuracy, macro-averaged F1 (which weights every dialect equally, so a strong score cannot come from the majority class alone), weighted F1, one-versus-rest ROC AUC where probabilities allow it, and top-label calibration (expected calibration error and Brier score). Models are ranked by macro F1, ties broken deterministically, and each is compared to the majority-class floor with a paired bootstrap confidence interval and an exact McNemar test, Holm-corrected across the comparison set.
 

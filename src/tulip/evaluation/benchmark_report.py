@@ -60,7 +60,7 @@ _PROTOCOL = (
     "to train, validation, or test, so no speaker crosses partitions and a score "
     "measures generalisation to unseen speakers, not recall of a memorised voice. "
     "The split is content-fingerprinted (a per-split BLAKE2b digest recorded in "
-    "``split_lock.json``), so any silent change to the data is caught and the exact "
+    "each config's split lock), so any silent change to the data is caught and the exact "
     "split behind a reported number can be reconstructed and verified.\n\n"
     "Reported metrics are accuracy, macro-averaged F1 (which weights every dialect "
     "equally, so a strong score cannot come from the majority class alone), "

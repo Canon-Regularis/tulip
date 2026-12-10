@@ -5,9 +5,10 @@ identification. There is no widely adopted benchmark for this task. Comparable
 numbers require everyone to train on identical, frozen, speaker-disjoint splits.
 This directory is that shared reference point.
 
-Everything committed here runs on offline synthetic corpora (`synthetic`, and
-`synthetic_audio` for the tracked board's audio track). Every committed board
-regenerates with no downloads and no locally acquired data.
+The board regenerated here runs on the offline `synthetic` corpus. The whole suite
+regenerates with no downloads and no locally acquired data. The one exception is
+the real-text board (see below): its digests and aggregates are committed too, but
+only someone holding the real corpora can produce them.
 
 > **What these numbers are not.** `synthetic` is a generated fixture, not real
 > speech. The scores measure whether a model can pick up injected lexical markers
@@ -197,23 +198,33 @@ committed.
 is its scientific companion: the same classical competitor set and feature tracks,
 trained on real dialect prose (`dialektarium` + `dgp`) instead of `synthetic`.
 
-The trade is deliberate. Real corpora make the numbers meaningful, but they cannot
-be committed or regenerated from a clean checkout, because acquiring them is a
-manual, licence-bound step, not code. tulip cannot fetch either corpus for you:
+The trade is deliberate. Real corpora make the numbers meaningful, but the corpora
+cannot be committed and the board cannot be regenerated from a clean checkout,
+because acquiring them is a manual, licence-bound step, not code. Only the board's
+digests and aggregates are committed, once someone holding the corpora has run it.
+tulip cannot fetch either corpus for you:
 `dialektarium` (<https://dialektarium.pl/>) and `dgp`
 (<https://przewodnik.tmjp.pl/>) are published without a licence-clean bulk source.
 Assemble each under `data/raw/<name>/` as a local manifest, following the
 acquisition notes in `docs/datasets.md` and `tulip data list`.
 
 Once both corpora are present, run it exactly like the synthetic suite, but point
-`--out` at a local directory, since nothing here is committed:
+`--out` at a local directory so you can review the board before committing any of
+it:
 
 ```bash
 tulip leaderboard benchmarks/real_text_suite.yaml --out artifacts/real-text
 ```
 
+Then copy its `leaderboard.md`, `provenance.json` and `significance-*` files, plus
+one split lock per config (`split_lock-real-text-char.json`,
+`split_lock-real-text-lexical.json`), into `results/real-text-leaderboard/`. That
+directory's README holds the commit policy and the exact copy commands.
+
 There is no `tulip repro verify` for this suite: its inputs are not part of the
-repository, so byte-for-byte reproducibility across machines is not claimed. The
+repository, so byte-for-byte reproducibility across machines is not claimed.
+Instead, anyone holding the corpora checks that their data still produces the
+committed split with `tulip repro verify-lock` against a committed lock. The
 two feature tracks (`real_text_char`, `real_text_lexical`) mirror the synthetic
 char-versus-lexical contrast, so the real board reads the same way.
 

@@ -66,21 +66,38 @@ tulip card benchmark artifacts/real-text/real-text-leaderboard \
     --datasheet artifacts/real-text/datasheet-dgp.md \
     --bias artifacts/real-text/bias.md --out docs/benchmark.md
 
-# (e) The reproducibility check: rebuild the split from your local data and
-#     confirm it matches the committed fingerprint. Each config writes its lock
-#     under artifacts/benchmarks/<config-name>/splits/.
+# (e) Copy the board's digests and aggregates into the committed results
+#     directory. Each config writes its lock as split_lock.json under
+#     artifacts/benchmarks/<config-name>/splits/, so it gets the config name
+#     on the way in and the two locks never overwrite each other.
+cp artifacts/real-text/real-text-leaderboard/leaderboard.md \
+    artifacts/real-text/real-text-leaderboard/provenance.json \
+    artifacts/real-text/real-text-leaderboard/significance-* \
+    benchmarks/results/real-text-leaderboard/
+cp artifacts/benchmarks/real-text-char/splits/split_lock.json \
+    benchmarks/results/real-text-leaderboard/split_lock-real-text-char.json
+cp artifacts/benchmarks/real-text-lexical/splits/split_lock.json \
+    benchmarks/results/real-text-leaderboard/split_lock-real-text-lexical.json
+
+# (f) The reproducibility check: rebuild each split from your local data and
+#     confirm it matches the committed lock. Anyone else holding the corpora
+#     runs the same commands.
 tulip repro verify-lock benchmarks/configs/real_text_char.yaml \
-    artifacts/benchmarks/real-text-char/splits/split_lock.json
+    benchmarks/results/real-text-leaderboard/split_lock-real-text-char.json
+tulip repro verify-lock benchmarks/configs/real_text_lexical.yaml \
+    benchmarks/results/real-text-leaderboard/split_lock-real-text-lexical.json
 ```
 
 ## 3. What to commit
 
 Commit only the digests and aggregates under
-`benchmarks/results/real-text-leaderboard/` (`split_lock.json`, `provenance.json`,
-`leaderboard.md`, `significance-*`), plus the assembled `docs/benchmark.md` and the
-filled-in datasheets. Never commit the corpus text, audio, or the per-sample
-predictions. See `benchmarks/results/real-text-leaderboard/README.md` for the
-exact policy.
+`benchmarks/results/real-text-leaderboard/`: one split lock per config
+(`split_lock-real-text-char.json`, `split_lock-real-text-lexical.json`),
+`provenance.json`, `leaderboard.md`, and `significance-*`. Also commit the
+assembled `docs/benchmark.md` and the filled-in datasheets. Never commit the corpus
+text, audio, the per-sample predictions, or `leaderboard.json` (it carries
+timings). `benchmarks/results/real-text-leaderboard/README.md` is where the policy
+is stated in full.
 
 ## 4. A note on split viability
 

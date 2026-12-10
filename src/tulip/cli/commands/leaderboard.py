@@ -219,13 +219,17 @@ def _report_repro_drift(drift: list[str]) -> None:
 @_tulip_errors
 def repro_verify_lock(
     config_path: Path = typer.Argument(..., help="Experiment config YAML whose splits to rebuild."),
-    lock: Path = typer.Argument(..., help="Committed split_lock.json to reproduce."),
+    lock: Path = typer.Argument(
+        ..., help="Committed split lock to reproduce, e.g. split_lock-real-text-char.json."
+    ),
 ) -> None:
     """Rebuild an experiment's splits from local data and check the committed lock.
 
     The reproducibility check for a benchmark whose corpus cannot be
-    redistributed: the split fingerprint (``split_lock.json``) is committed but the
-    raw data is not. This rebuilds the speaker-disjoint split from the local
+    redistributed: the split fingerprint is committed but the raw data is not. A
+    build writes its lock as ``split_lock.json``; a suite with several configs
+    commits each one under its config's name (``split_lock-<config name>.json``),
+    and any name works here. This rebuilds the speaker-disjoint split from the local
     ``data/raw`` and confirms it reproduces the committed fingerprint, so the exact
     split behind the committed real numbers is verifiable while the data stays
     private. It fails loudly if the local data no longer produces that split.

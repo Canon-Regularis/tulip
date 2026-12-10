@@ -6,9 +6,11 @@
 # same real corpora shows which signal each dialect actually carries.
 #
 # Like real_text_char.yaml, this trains on REAL locally-acquired corpora
-# (dialektarium + dgp): it does not run on a clean checkout, its board is not
-# committed, and acquiring the corpora is a manual licence-bound step (see
-# benchmarks/README.md and docs/datasets.md).
+# (dialektarium + dgp): it does not run on a clean checkout, CI never
+# regenerates its board, and acquiring the corpora is a manual licence-bound
+# step (see benchmarks/README.md and docs/datasets.md). Only the board's digests
+# and aggregates are committed, under benchmarks/results/real-text-leaderboard/;
+# this config's split lock goes there as split_lock-real-text-lexical.json.
 name: real-text-lexical
 seed: 42
 task: text

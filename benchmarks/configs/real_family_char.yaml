@@ -7,7 +7,8 @@
 # negatives. Their loaders label every sample family=standard.
 #
 # Like real_text_char.yaml, this trains on REAL locally acquired corpora, so it
-# does not run on a clean checkout and its board is not committed. All five
+# does not run on a clean checkout. It is not part of the real-text board
+# either, so nothing from it is committed. All five
 # corpora must sit under data/raw/ first; see docs/datasets.md. The standard
 # corpora are far larger than the dialect ones, which is why the model keeps
 # logistic regression's balanced class weights (its default).

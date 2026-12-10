@@ -395,9 +395,14 @@ prose (`dialektarium` + `dgp`). Acquire those two corpora as above first, then:
 tulip leaderboard benchmarks/real_text_suite.yaml --out artifacts/real-text
 ```
 
-Nothing from the real-text suite is committed, because its inputs are not in the
-repository, so it makes no byte-for-byte reproducibility claim. See
-`benchmarks/README.md`.
+Its inputs are not in the repository, so CI never runs it and it makes no
+byte-for-byte reproducibility claim. Once someone holding the corpora has run it,
+only its digests and aggregates are committed: `leaderboard.md`,
+`provenance.json`, the `significance-*` files, and one split lock per config
+(`split_lock-real-text-char.json`, `split_lock-real-text-lexical.json`), under
+`benchmarks/results/real-text-leaderboard/`. That directory's README holds the
+policy, and `tulip repro verify-lock` rebuilds a config's split from your local
+data and checks it against the committed lock. See `benchmarks/README.md`.
 
 That suite is the dialect-level track. For the family level, with NKJP, Common
 Voice and BIGOS as standard-Polish negatives, train
