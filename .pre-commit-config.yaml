@@ -25,6 +25,12 @@ repos:
       # `pass_filenames: false` + empty `args` makes mypy read its own
       # [tool.mypy] config (packages = ["tulip"], mypy_path = "src") instead of
       # being handed a partial file list, which would resolve imports wrongly.
+      #
+      # This env is isolated, so the list below must track the core runtime
+      # dependencies in pyproject.toml: every typed one appears here with the same
+      # specifier, so mypy sees what CI's install sees. The untyped ones (sklearn,
+      # pandas, and so on) sit in mypy's ignore_missing_imports override instead
+      # and are not needed. tests/test_precommit_hooks.py checks this.
       - id: mypy
         files: ^src/
         pass_filenames: false
@@ -32,4 +38,6 @@ repos:
         additional_dependencies:
           - pydantic>=2.5
           - numpy>=1.24
+          - typer>=0.12
+          - rich>=13.0
           - types-PyYAML>=6.0.12.20260518
