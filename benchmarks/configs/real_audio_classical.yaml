@@ -1,0 +1,50 @@
+# Classical-audio track of the real tracked leaderboard.
+#
+# Trains on the REAL dialektarium recordings, so it does not run on a clean
+# checkout and its board is not committed. It needs dialektarium under
+# data/raw/dialektarium/ with an audio_path column (issue #38 tracks acquiring it),
+# and the `audio` extra (librosa, soundfile, parselmouth). Rows without a clip are
+# skipped, so a manifest that mixes text-only and recorded samples still works.
+#
+# The features match the synthetic audio track, so the two boards are read the
+# same way.
+#
+# output_dir points into the gitignored artifacts/ tree: this track's numbers
+# are yours to reproduce locally, not a shared reference point.
+name: real-audio-classical
+seed: 42
+task: audio
+target: dialect
+
+data:
+  root: data/raw
+  datasets:
+    - name: dialektarium
+  # Audio samples carry no text to clean or deduplicate.
+  clean: false
+  deduplicate: false
+  min_text_chars: 0
+
+features:
+  - name: mfcc
+    params:
+      n_mfcc: 20
+  - name: pitch
+  - name: formants
+  - name: spectral_centroid
+
+model:
+  name: logistic_regression
+  params:
+    C: 1.0
+
+split:
+  train: 0.70
+  validation: 0.15
+  test: 0.15
+  group_by: speaker_id
+  stratify_by: dialect
+  seed: 42
+
+output_dir: artifacts/benchmarks
+abstain_threshold: null

@@ -53,7 +53,10 @@ One ranking per input modality. A text model and an audio model never compete on
 the same input, so a track is one modality-homogeneous competition, and the
 combined artifact keys every row by track, experiment, and model. Running and
 rendering reuse the leaderboard machinery, so each track's ranking is
-byte-stable exactly as the single table is.
+byte-stable exactly as the single table is. Each track also gets a full board of
+its own under `<suite>/<track>/` (`leaderboard.md`, `provenance.json`, and
+significance), so `tulip repro verify --tracks` can check it and
+`tulip card benchmark` can report on it.
 
 ::: tulip.evaluation.TrackedSuite
 
@@ -62,6 +65,8 @@ byte-stable exactly as the single table is.
 ::: tulip.evaluation.run_tracked_leaderboard
 
 ::: tulip.evaluation.write_tracked_leaderboard
+
+::: tulip.evaluation.write_tracked_significance
 
 ## Efficiency
 

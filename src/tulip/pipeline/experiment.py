@@ -141,6 +141,7 @@ def run_benchmark(
     *,
     calibration_bins: int | None = None,
     n_jobs: int = 1,
+    blas_threads: int | None = None,
 ) -> list[BenchmarkResult]:
     """Compare several models over one identical, frozen, speaker-disjoint split.
 
@@ -156,7 +157,16 @@ def run_benchmark(
             sequentially (the default, and what the committed leaderboard uses).
             Above 1 (or ``-1`` for all cores) trains models in separate processes
             via joblib; because every fit re-seeds its own process, the results
-            and their order are identical to the sequential run.
+            and their order match the sequential run. A worker gets fewer native
+            threads than the parent, though, so dense features (MFCCs) can differ
+            in their last bits unless ``blas_threads`` fixes the count for both.
+        blas_threads: When set, each model trains and predicts with its native
+            thread pools (BLAS, OpenMP) capped at this many threads. A dense
+            product sums in a different order on a different number of threads,
+            so features such as MFCCs change in their last bits with the core
+            count. Capping it makes the results depend only on the inputs, not on
+            the machine or on ``n_jobs``, which the reproducible leaderboard
+            needs. ``None`` (the default) leaves the pools alone.
 
     Returns:
         One :class:`BenchmarkResult` per model, in the given order. Also
@@ -180,7 +190,8 @@ def run_benchmark(
     # ones exactly. n_jobs=1 stays in-process, leaving the committed board's
     # byte-for-byte reproducibility untouched.
     results: list[BenchmarkResult] = Parallel(n_jobs=n_jobs)(
-        delayed(_benchmark_one_model)(config, entry, splits, calibration_bins) for entry in entries
+        delayed(_benchmark_one_model)(config, entry, splits, calibration_bins, blas_threads)
+        for entry in entries
     )
 
     save_benchmark(results, output_dir / "benchmark.json")
@@ -195,12 +206,30 @@ def _benchmark_one_model(
     entry: ComponentConfig,
     splits: DatasetSplits,
     calibration_bins: int | None,
+    blas_threads: int | None = None,
 ) -> BenchmarkResult:
     """Train and evaluate one competitor on the frozen split (a parallel unit).
 
     A module-level function so joblib's process backend can pickle it; its inputs
-    and the returned :class:`BenchmarkResult` are all picklable.
+    and the returned :class:`BenchmarkResult` are all picklable. The thread cap is
+    applied here, inside the unit, because a joblib worker does not inherit the
+    parent's limits.
     """
+    if blas_threads is None:
+        return _train_and_evaluate(config, entry, splits, calibration_bins)
+    from threadpoolctl import threadpool_limits
+
+    with threadpool_limits(limits=blas_threads):
+        return _train_and_evaluate(config, entry, splits, calibration_bins)
+
+
+def _train_and_evaluate(
+    config: ExperimentConfig,
+    entry: ComponentConfig,
+    splits: DatasetSplits,
+    calibration_bins: int | None,
+) -> BenchmarkResult:
+    """Fit one competitor on the train split and score it on the others."""
     candidate_config = config.model_copy(update={"model": entry})
     _logger.info("benchmark %r: training %s", config.name, entry.name)
     started = time.perf_counter()

@@ -359,8 +359,8 @@ teacher-to-student distillation with an accuracy-versus-cost report),
 (standalone; the command group the contract lists), `explain-global`
 (corpus-level dialect-evidence roll-up ranked by class-conditional lift),
 `benchmark`, `leaderboard`
-(also emits significance; `--tracks` reads a multi-track suite and ranks each
-modality separately), `efficiency` (latency/size/params, an excluded artifact),
+(also emits significance; `--tracks` reads a multi-track suite, ranks each
+modality separately, and writes a full board per track), `efficiency` (latency/size/params, an excluded artifact),
 `analyze` (selective + error report from a saved
 `predictions_<split>.json`; `--hierarchical` adds family/dialect partial credit,
 `--power` the minimum detectable effect, `--fairness` the worst-versus-best
@@ -389,7 +389,10 @@ against the `pyproject.toml` version, which is the single source of truth.
 - `leaderboard.py`: `LeaderboardSuite` + `run_leaderboard`/`write_leaderboard`
   over the untouched `run_benchmark`. `leaderboard.md` and `provenance.json` are
   deterministic (no timestamps, no `wall_seconds`), so a committed leaderboard
-  regenerates byte-identically. Rows are keyed by `(experiment, model)`. The
+  regenerates byte-identically. It asks `run_benchmark` to cap each model's
+  native thread pools at one thread (`blas_threads=1`), because a dense product
+  such as an MFCC's changes in its last bits with the thread count, and so with
+  the core count and `--jobs`. Rows are keyed by `(experiment, model)`. The
   board carries ECE/Brier columns when the suite sets `calibration_bins`, and
   `write_significance` emits per-experiment paired-significance artifacts. Each
   config's provenance also carries a `dataset_digest`: the combined content hash
@@ -400,7 +403,11 @@ against the `pyproject.toml` version, which is the single source of truth.
   audio, transcribed speech) on top of the leaderboard machinery, reusing
   `run_leaderboard` and `render_leaderboard_markdown` unchanged. The combined
   `leaderboard-tracks.md` keys every row by `(track, experiment, model)` and is
-  byte-stable like the single table. Reachable as `tulip leaderboard --tracks`.
+  byte-stable like the single table. Each track is also written as a full board
+  under `<suite>/<track>/` by the same `write_leaderboard` and
+  `write_significance`, with provenance naming `<suite>/<track>`. Reachable as
+  `tulip leaderboard --tracks`, and checked by `tulip repro verify --tracks`, whose
+  comparison walks the board's subdirectories.
 - `efficiency.py`: `measure_efficiency` records the cost of a win (median
   per-sample inference latency, saved model size, best-effort parameter count) as
   an `EfficiencyRecord`. These are machine dependent, so they are written only to

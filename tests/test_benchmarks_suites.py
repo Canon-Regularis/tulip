@@ -4,7 +4,8 @@ These suites are wired by hand in YAML, so a typo (a renamed feature, a dropped
 dataset) would only surface at run time, and the real-text suite cannot run
 without a manually-acquired corpus. This test validates the wiring statically:
 each suite loads, every referenced config loads, and every dataset, feature,
-and model name it names is registered.
+and model name it names is registered. A tracked suite is checked track by track,
+and each config must share its track's input modality.
 """
 
 from __future__ import annotations
@@ -15,9 +16,11 @@ import pytest
 
 from tulip.config import load_experiment_config
 from tulip.data.registry import DATASETS
-from tulip.evaluation.leaderboard import load_suite
+from tulip.evaluation.leaderboard import LeaderboardSuite, load_suite
+from tulip.evaluation.tracks import load_tracked_suite
 from tulip.features.registries import AUDIO_FEATURES, TEXT_FEATURES
 from tulip.models.registry import MODELS
+from tulip.utils.io import read_yaml
 
 _BENCHMARKS = Path(__file__).resolve().parent.parent / "benchmarks"
 
@@ -28,24 +31,39 @@ _SUITES = sorted(_BENCHMARKS.glob("*suite*.yaml"))
 def test_suite_files_are_discovered() -> None:
     # Guard against the glob silently matching nothing (e.g. a moved directory).
     names = {path.name for path in _SUITES}
-    assert {"suite.yaml", "real_text_suite.yaml"} <= names
+    assert {
+        "suite.yaml",
+        "real_text_suite.yaml",
+        "tracked_suite.yaml",
+        "real_tracked_suite.yaml",
+    } <= names
+
+
+def _competitions(suite_path: Path) -> list[tuple[LeaderboardSuite, str | None]]:
+    """Each table a suite ranks, with the modality its track requires (if any)."""
+    if "tracks" in (read_yaml(suite_path) or {}):
+        tracked = load_tracked_suite(suite_path)
+        return [(tracked.suite_for(track), track.task.value) for track in tracked.tracks]
+    return [(load_suite(suite_path), None)]
 
 
 @pytest.mark.parametrize("suite_path", _SUITES, ids=lambda path: path.stem)
 def test_suite_wiring_resolves(suite_path: Path) -> None:
-    suite = load_suite(suite_path)
-    assert suite.configs, f"{suite_path.name} lists no configs"
+    for suite, task in _competitions(suite_path):
+        assert suite.configs, f"{suite.name} lists no configs"
 
-    for model_name in suite.models:
-        MODELS.get(model_name)  # raises UnknownComponentError if unregistered
+        for model_name in suite.models:
+            MODELS.get(model_name)  # raises UnknownComponentError if unregistered
 
-    for config_path in suite.configs:
-        config = load_experiment_config(config_path)
-        for dataset in config.data.datasets:
-            DATASETS.get(dataset.name)
-        registry = AUDIO_FEATURES if config.task.value == "audio" else TEXT_FEATURES
-        for feature in config.features:
-            registry.get(feature.name)
+        for config_path in suite.configs:
+            config = load_experiment_config(config_path)
+            if task is not None:
+                assert config.task.value == task, f"{config_path} is not a {task} config"
+            for dataset in config.data.datasets:
+                DATASETS.get(dataset.name)
+            registry = AUDIO_FEATURES if config.task.value == "audio" else TEXT_FEATURES
+            for feature in config.features:
+                registry.get(feature.name)
 
 
 def test_real_text_suite_targets_dialektarium_and_dgp() -> None:
@@ -58,6 +76,44 @@ def test_real_text_suite_targets_dialektarium_and_dgp() -> None:
         for dataset in load_experiment_config(config_path).data.datasets
     }
     assert corpora == {"dialektarium", "dgp"}
+
+
+def test_real_tracked_suite_covers_all_three_modalities() -> None:
+    # Text from both prose corpora, audio from dialektarium's recordings, and the
+    # text the ASR bridge wrote from those recordings.
+    suite = load_tracked_suite(_BENCHMARKS / "real_tracked_suite.yaml")
+    corpora = {
+        track.name: {
+            dataset.name
+            for config_path in track.configs
+            for dataset in load_experiment_config(config_path).data.datasets
+        }
+        for track in suite.tracks
+    }
+    assert corpora == {
+        "text": {"dialektarium", "dgp"},
+        "audio": {"dialektarium"},
+        "transcribed_speech": {"manifest"},
+    }
+    (transcribed_config,) = suite.tracks[2].configs
+    (dataset,) = load_experiment_config(transcribed_config).data.datasets
+    assert dataset.params["root"] == "dialektarium-asr"
+
+
+def test_tracked_suite_runs_offline_on_synthetic_corpora() -> None:
+    suite = load_tracked_suite(_BENCHMARKS / "tracked_suite.yaml")
+    assert [(track.name, track.task.value) for track in suite.tracks] == [
+        ("text", "text"),
+        ("audio", "audio"),
+    ]
+    corpora = {
+        dataset.name
+        for track in suite.tracks
+        for config_path in track.configs
+        for dataset in load_experiment_config(config_path).data.datasets
+    }
+    assert corpora == {"synthetic", "synthetic_audio"}
+    assert suite.caption is not None and "Synthetic fixture" in suite.caption
 
 
 # ------------------------------------------- the family track's standard negatives
@@ -142,3 +198,60 @@ def test_family_config_prepares_once_the_corpora_exist(tmp_path: Path) -> None:
     train_speakers = {s.speaker_id for s in splits.train}
     held_out = {s.speaker_id for s in [*splits.validation, *splits.test]}
     assert not train_speakers & held_out
+
+
+# ------------------------------------------------- the CI determinism gate
+
+
+def test_ci_repro_job_regenerates_the_tracked_suite_with_the_audio_extra() -> None:
+    import yaml
+
+    workflow = yaml.safe_load(
+        (_BENCHMARKS.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["repro"]["steps"]
+    commands = "\n".join(str(step.get("run", "")) for step in steps)
+    assert 'pip install -e ".[audio]"' in commands
+    assert commands.count("tulip leaderboard benchmarks/tracked_suite.yaml --tracks") == 2
+    assert "diff -r -x leaderboard.json" in commands
+
+
+# ------------------------------------------------- the committed tracked board
+
+_TRACKED_BOARD = _BENCHMARKS / "results" / "synthetic-tracked"
+
+
+def test_the_committed_tracked_board_has_a_full_board_per_track() -> None:
+    committed = sorted(
+        path.relative_to(_TRACKED_BOARD).as_posix()
+        for path in _TRACKED_BOARD.rglob("*")
+        if path.is_file() and path.name != "leaderboard.json"
+    )
+    assert committed == [
+        "audio/leaderboard.md",
+        "audio/provenance.json",
+        "audio/significance-synthetic-audio-baseline.json",
+        "audio/significance-synthetic-audio-baseline.md",
+        "leaderboard-tracks.md",
+        "text/leaderboard.md",
+        "text/provenance.json",
+        "text/significance-synthetic-char-baseline.json",
+        "text/significance-synthetic-char-baseline.md",
+    ]
+
+
+def test_the_committed_tracked_board_is_labelled_synthetic() -> None:
+    combined = (_TRACKED_BOARD / "leaderboard-tracks.md").read_text(encoding="utf-8")
+    assert sum(line.startswith("# ") for line in combined.splitlines()) == 1
+    for track in ("text", "audio"):
+        board = (_TRACKED_BOARD / track / "leaderboard.md").read_text(encoding="utf-8")
+        assert board.startswith("**Synthetic fixture, not real dialect accuracy.**")
+
+
+def test_a_committed_track_feeds_the_benchmark_report() -> None:
+    from tulip.evaluation.benchmark_report import benchmark_report
+
+    report = benchmark_report(_TRACKED_BOARD / "audio", synthetic=True)
+    assert sum(line.startswith("# ") for line in report.splitlines()) == 1
+    assert "### synthetic-audio-baseline" in report
+    assert "linear_svm" in report
