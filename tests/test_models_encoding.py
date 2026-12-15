@@ -1,5 +1,11 @@
-"""Tests for tulip.models._encoding: label encoding, fit-input validation,
-balanced class weights, and the id<->label maps the fine-tuning heads consume."""
+"""Tests for the label encoder module (``tulip.models._encoding``).
+
+They cover label encoding, fit-input validation, balanced class weights, and the
+id<->label maps the fine-tuning heads consume. The module name stays off the
+first two lines on purpose: there, a word ending in "coding" followed by a colon
+reads as a PEP 263 source-encoding declaration, and static analysers then skip
+the file.
+"""
 
 from __future__ import annotations
 

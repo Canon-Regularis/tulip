@@ -83,4 +83,5 @@ class DenseTextExtractor(TransformerMixin, BaseEstimator):
     # transform is subclass responsibility; declared for the type checker only.
     if TYPE_CHECKING:
 
-        def transform(self, X: Sequence[str]) -> np.ndarray: ...
+        def transform(self, X: Sequence[str]) -> np.ndarray:
+            """Return one feature row per document (each subclass implements it)."""
