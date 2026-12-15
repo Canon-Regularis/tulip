@@ -76,6 +76,8 @@ jobs:
     # A lockfile nothing verifies is decoration. This fails when pyproject.toml
     # changed without re-running `uv lock`, so uv.lock cannot silently go stale.
     # Installs still use pip; the lock exists for reproducible `uv sync`.
+    # Dependabot's uv ecosystem commits uv.lock with each bump, so its PRs pass
+    # this check as they are.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
