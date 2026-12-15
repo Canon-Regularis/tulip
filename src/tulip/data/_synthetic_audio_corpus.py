@@ -33,6 +33,17 @@ that order, matching :data:`FORMANT_BANDWIDTHS` and :data:`FORMANT_WEIGHTS`.
 
 from __future__ import annotations
 
+__all__ = [
+    "DIALECTS",
+    "DIALECT_ACOUSTICS",
+    "FORMANT_BANDWIDTHS",
+    "FORMANT_WEIGHTS",
+    "NOISE_RMS_FRACTION",
+    "TARGET_RMS",
+    "VIBRATO_DEPTH",
+    "VIBRATO_RATE_HZ",
+]
+
 #: Class keys are taxonomy ``RegionalDialect`` values, so
 #: ``DialectLabels(dialect=key)`` auto-derives a family. The four chosen classes
 #: also fall in four *distinct* families (lesser_polish, silesian, kashubian,

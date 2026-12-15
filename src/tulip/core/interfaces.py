@@ -31,9 +31,11 @@ class FeatureExtractor(Protocol):
     sparse matrix with one row per input.
     """
 
-    def fit(self, X: Sequence[Any], y: Any = None) -> FeatureExtractor: ...
+    def fit(self, X: Sequence[Any], y: Any = None) -> FeatureExtractor:
+        """Learn whatever the features need from ``X`` and return ``self``."""
 
-    def transform(self, X: Sequence[Any]) -> Any: ...
+    def transform(self, X: Sequence[Any]) -> Any:
+        """Return one feature row per input, as a 2-D array or sparse matrix."""
 
 
 @runtime_checkable
@@ -52,18 +54,22 @@ class Classifier(Protocol):
 
     classes_: np.ndarray
 
-    def fit(self, X: Any, y: Any) -> Classifier: ...
+    def fit(self, X: Any, y: Any) -> Classifier:
+        """Train on features ``X`` and labels ``y``, then return ``self``."""
 
-    def predict(self, X: Any) -> np.ndarray: ...
+    def predict(self, X: Any) -> np.ndarray:
+        """Return the predicted class label for each row of ``X``."""
 
-    def predict_proba(self, X: Any) -> np.ndarray: ...
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """Return class probabilities, one row per input, columns in ``classes_`` order."""
 
 
 @runtime_checkable
 class Explainer(Protocol):
     """Produces an :class:`~tulip.core.types.Explanation` for one input."""
 
-    def explain(self, pipeline: Any, raw_input: Any, **kwargs: Any) -> Explanation: ...
+    def explain(self, pipeline: Any, raw_input: Any, **kwargs: Any) -> Explanation:
+        """Explain the prediction ``pipeline`` makes for ``raw_input``."""
 
 
 class DatasetLoader(abc.ABC):

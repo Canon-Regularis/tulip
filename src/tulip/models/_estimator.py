@@ -82,7 +82,8 @@ class ArgmaxPredictMixin:
 
     if TYPE_CHECKING:  # concrete classes provide the real implementation
 
-        def predict_proba(self, X: Sequence[Any]) -> np.ndarray: ...
+        def predict_proba(self, X: Sequence[Any]) -> np.ndarray:
+            """Return class probabilities, one row per input (each subclass implements it)."""
 
     def predict(self, X: Sequence[Any]) -> np.ndarray:
         """Return the most probable class label for each input."""

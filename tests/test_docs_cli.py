@@ -99,11 +99,8 @@ def test_documented_command_parses(source: str, command_line: str) -> None:
     rest = tokens[1:]
 
     two, one = " ".join(rest[:2]), (rest[0] if rest else "")
-    if two in tree:
-        command, flag_start = two, 2
-    elif one in tree:
-        command, flag_start = one, 1
-    else:
+    command, flag_start = (two, 2) if two in tree else (one, 1)
+    if command not in tree:
         pytest.fail(f"{source}: no such command in `{command_line}` (have: {sorted(tree)[:5]}...)")
 
     valid = tree[command]

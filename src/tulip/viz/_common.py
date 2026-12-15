@@ -9,6 +9,19 @@ from tulip.core.exceptions import ConfigurationError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+# Shared within the viz package only; the leading underscores keep these names
+# out of the public tulip.viz API.
+__all__ = [
+    "_BACKENDS",
+    "_BAR_COLOR",
+    "_GRIDLINE",
+    "_INK_MUTED",
+    "_INK_SECONDARY",
+    "_WINNER_COLOR",
+    "_validate_backend",
+    "_validate_choice",
+]
+
 #: Rendering backends shared by the chart and plot builders.
 _BACKENDS = ("matplotlib", "plotly")
 

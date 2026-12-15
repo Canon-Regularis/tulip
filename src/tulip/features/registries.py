@@ -6,6 +6,8 @@ from typing import Any
 
 from tulip.core.registry import Registry
 
+__all__ = ["AUDIO_FEATURES", "TEXT_FEATURES"]
+
 #: Text feature extractors (operate on sequences of strings).
 TEXT_FEATURES: Registry[Any] = Registry("text feature")
 
