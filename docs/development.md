@@ -74,6 +74,41 @@ area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
   registration tests everywhere. `slow`-marked smoke tests cover the paths where
   a GPU-less run is realistic.
 
+## Dependencies
+
+`pyproject.toml` holds the floors tulip supports, and `uv.lock` pins one tested
+resolution of them. CI's `lock` job fails a PR whose `pyproject.toml` changed
+without the lock.
+
+- **Weekly updates.** Dependabot's uv ecosystem opens PRs that update `uv.lock`
+  only (`versioning-strategy: lockfile-only` in `.github/dependabot.yml`). Every
+  package in the `dev` extra arrives in one grouped `dev-tooling` PR.
+- **Raising a floor** is a deliberate edit: change `pyproject.toml`, run
+  `uv lock`, and commit both.
+- **Packages locked twice are bumped by hand.** `uv.lock` holds numpy, scipy,
+  shap and xgboost at two versions, one per Python range, because their newest
+  releases dropped Python 3.11. Dependabot would pin one version across both
+  ranges, so it ignores them. Bump one with `uv lock --upgrade-package <name>`,
+  which upgrades every range. A test keeps that ignore list equal to the packages
+  the lock actually splits.
+- **numpy, pandas, scikit-learn and scipy** record their locked versions in the
+  committed boards' `provenance.json`. pandas and scikit-learn arrive together as
+  one `reproducibility` PR, and numpy and scipy come from a hand bump. Either way,
+  `tests/test_dependency_automation.py` fails until the boards are regenerated on
+  that branch:
+
+  ```bash
+  tulip leaderboard benchmarks/suite.yaml --out benchmarks/results
+  tulip leaderboard benchmarks/tracked_suite.yaml --tracks --out benchmarks/results
+  tulip repro verify benchmarks/suite.yaml
+  tulip repro verify benchmarks/tracked_suite.yaml --tracks
+  ```
+
+- **Security.** Dependabot alerts and security updates are enabled on the
+  repository. The ignore list applies to security updates too, so an alert for
+  numpy, scipy, shap or xgboost is fixed with a hand bump. A security update for
+  any of the four provenance packages needs the same regeneration.
+
 ## Release checklist
 
 Releases are automated. Pushing a version tag runs the `Release` workflow. It

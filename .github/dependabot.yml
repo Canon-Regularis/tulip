@@ -1,13 +1,46 @@
 version: 2
 updates:
-  - package-ecosystem: pip
+  # The uv ecosystem updates uv.lock in the same PR as each bump, so CI's
+  # `uv lock --check` passes without a separate sync workflow or token.
+  - package-ecosystem: uv
     directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # tulip is a library: its pyproject.toml floors are the oldest versions it
+    # supports, not the newest ones it was tested with. Dependabot moves only
+    # uv.lock, and raising a floor stays a deliberate edit followed by `uv lock`.
+    versioning-strategy: lockfile-only
+    # uv.lock holds these at two versions, one per Python range (the newer
+    # release dropped Python 3.11). Dependabot bumps a package by pinning one
+    # version for the whole resolution, which would downgrade or freeze the
+    # newer one. Bump them by hand with `uv lock --upgrade-package <name>`, which
+    # upgrades every range. tests/test_dependency_automation.py keeps this list
+    # equal to the direct dependencies that are locked twice.
+    ignore:
+      - dependency-name: numpy
+      - dependency-name: scipy
+      - dependency-name: shap
+      - dependency-name: xgboost
+    # A dependency joins the first group whose patterns match it, so the
+    # reproducibility group must stay ahead of any broader pattern.
     groups:
+      # The packages whose locked versions provenance.json records
+      # (KEY_DEPENDENCIES in src/tulip/evaluation/_provenance_env.py). A bump
+      # changes the committed boards' provenance, so it lands as one PR, and
+      # tests/test_dependency_automation.py fails it until the boards are
+      # regenerated on that branch (see docs/development.md). numpy and scipy
+      # stay listed while ignored above, so they rejoin the group once uv.lock
+      # holds them at a single version again.
+      reproducibility:
+        patterns:
+          - numpy
+          - pandas
+          - scikit-learn
+          - scipy
       # Dev tooling moves fast and rarely breaks the library; batch it into one
-      # PR so the review queue stays about the runtime dependencies.
+      # PR so the review queue stays about the runtime dependencies. Every
+      # package in the `dev` extra must match one of these patterns.
       dev-tooling:
         patterns:
           - ruff
@@ -15,6 +48,7 @@ updates:
           - pytest*
           - pre-commit
           - hypothesis
+          - import-linter
           - types-*
 
   - package-ecosystem: github-actions
