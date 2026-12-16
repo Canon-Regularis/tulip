@@ -54,6 +54,8 @@ class Wav2Vec2EmbeddingExtractor(TransformerMixin, BaseEstimator):
             selects CUDA when available.
         max_seconds: If set, audio is truncated to this length before
             embedding to bound memory use.
+        revision: Hub revision (a commit SHA, branch, or tag) to load the
+            checkpoint at; ``None`` takes the latest.
     """
 
     def __init__(
@@ -63,8 +65,10 @@ class Wav2Vec2EmbeddingExtractor(TransformerMixin, BaseEstimator):
         batch_size: int = 4,
         device: str | None = None,
         max_seconds: float | None = None,
+        revision: str | None = None,
     ) -> None:
         self.checkpoint = checkpoint
+        self.revision = revision
         self.sample_rate = sample_rate
         self.batch_size = batch_size
         self.device = device
@@ -87,7 +91,7 @@ class Wav2Vec2EmbeddingExtractor(TransformerMixin, BaseEstimator):
         transformers = optional.optional_import(
             "transformers", extra="speech", purpose="wav2vec2 speech embeddings"
         )
-        config = transformers.AutoConfig.from_pretrained(self.checkpoint)
+        config = transformers.AutoConfig.from_pretrained(self.checkpoint, revision=self.revision)
         self.hidden_size_ = int(config.hidden_size)
         return self
 
@@ -156,13 +160,16 @@ class Wav2Vec2EmbeddingExtractor(TransformerMixin, BaseEstimator):
         transformers = optional.optional_import(
             "transformers", extra="speech", purpose="wav2vec2 speech embeddings"
         )
+        wanted = (self.checkpoint, self.revision)
         if (
             getattr(self, "_model", None) is None
-            or getattr(self, "_loaded_checkpoint", None) != self.checkpoint
+            or getattr(self, "_loaded_checkpoint", None) != wanted
         ):
-            logger.info("loading wav2vec2 checkpoint %s", self.checkpoint)
-            processor = transformers.AutoFeatureExtractor.from_pretrained(self.checkpoint)
-            model = transformers.AutoModel.from_pretrained(self.checkpoint)
+            logger.info("loading wav2vec2 checkpoint %s (revision %s)", *wanted)
+            processor = transformers.AutoFeatureExtractor.from_pretrained(
+                self.checkpoint, revision=self.revision
+            )
+            model = transformers.AutoModel.from_pretrained(self.checkpoint, revision=self.revision)
             model.eval()
             device_name = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
             device = torch.device(device_name)
@@ -170,7 +177,7 @@ class Wav2Vec2EmbeddingExtractor(TransformerMixin, BaseEstimator):
             self._model = model
             self._processor = processor
             self._torch_device = device
-            self._loaded_checkpoint = self.checkpoint
+            self._loaded_checkpoint = wanted
             self.hidden_size_ = int(model.config.hidden_size)
         return self._model, self._processor, self._torch_device
 

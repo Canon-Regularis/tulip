@@ -274,6 +274,11 @@ def data_transcribe(
         "--checkpoint",
         help="ASR checkpoint (default: the Whisper model the speech classifiers use).",
     ),
+    revision: str | None = typer.Option(
+        None,
+        "--revision",
+        help="Hub revision of the checkpoint (pin a commit SHA for reproducible transcripts).",
+    ),
     language: str = typer.Option("pl", "--language", help="Language forced during decoding."),
     cache: Path | None = typer.Option(
         None, "--cache", help="Transcript cache directory; reruns become offline and free."
@@ -327,7 +332,10 @@ def data_transcribe(
             "or as a registered corpus (tulip data transcribe --dataset NAME --out DIR)"
         )
     config = TranscribeConfig(
-        checkpoint=checkpoint or DEFAULT_CHECKPOINT, language=language, cache_dir=cache
+        checkpoint=checkpoint or DEFAULT_CHECKPOINT,
+        revision=revision,
+        language=language,
+        cache_dir=cache,
     )
     with_audio = [sample for sample in source if sample.audio_path is not None]
     # A text-only fetch still names each row's clip, so check the files exist:
@@ -359,7 +367,12 @@ def _write_transcription_report(
     """Score the transcripts against their references, save, and summarise."""
     from tulip.evaluation.transcription import transcription_report
 
-    scored = transcription_report(samples, checkpoint=config.checkpoint, language=config.language)
+    scored = transcription_report(
+        samples,
+        checkpoint=config.checkpoint,
+        language=config.language,
+        revision=config.revision,
+    )
     scored.save(path)
     if scored.wer is None or scored.cer is None:
         _console.print(

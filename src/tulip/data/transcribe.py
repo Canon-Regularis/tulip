@@ -8,10 +8,11 @@ copies keep their ``audio_path`` and their labels, so one corpus can then feed
 both the audio track and the transcribed-speech track.
 
 Transcription is expensive and model-dependent, so results go through a
-content-addressed cache keyed by the audio bytes, the checkpoint, and the
-language, mirroring the LLM baseline's response cache. A cached corpus
-re-transcribes for free and offline, and the cache key changes whenever the
-audio or the model does.
+content-addressed cache keyed by the audio bytes, the checkpoint, the pinned
+revision (when there is one), and the language, mirroring the LLM baseline's
+response cache. A cached corpus re-transcribes for free and offline. Without a
+pinned revision the key cannot tell when the checkpoint's weights change
+upstream, so pin one for transcripts that must stay reproducible.
 
 The Whisper engine is injectable. Tests pass a fake callable; the default is
 built lazily from the ``speech`` extra, so importing this module never
@@ -68,6 +69,9 @@ class TranscribeConfig(BaseModel):
 
     Attributes:
         checkpoint: Hugging Face ASR checkpoint to load.
+        revision: Hub revision (a commit SHA, branch, or tag) to load the
+            checkpoint at; ``None`` takes the latest. Pin a commit SHA so a
+            rerun transcribes with the same weights.
         language: Language token forced during decoding, so short or noisy
             clips are not misdetected as another language.
         cache_dir: Directory backing the transcript cache; ``None`` caches only
@@ -77,6 +81,7 @@ class TranscribeConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     checkpoint: str = DEFAULT_CHECKPOINT
+    revision: str | None = None
     language: str = "pl"
     cache_dir: Path | None = None
 
@@ -96,12 +101,20 @@ class TranscriptCache:
         self._memory: dict[str, str] = {}
 
     @staticmethod
-    def key(audio_bytes: bytes, *, checkpoint: str, language: str) -> str:
-        """Content-address one clip under one model and language."""
+    def key(
+        audio_bytes: bytes, *, checkpoint: str, language: str, revision: str | None = None
+    ) -> str:
+        """Content-address one clip under one model, revision, and language.
+
+        Without a revision the key is what earlier releases wrote, so an
+        existing cache stays valid; a pinned revision gets entries of its own.
+        """
         digest = hashlib.sha256()
         digest.update(audio_bytes)
         digest.update(checkpoint.encode("utf-8"))
         digest.update(language.encode("utf-8"))
+        if revision is not None:
+            digest.update(b"\x00revision=" + revision.encode("utf-8"))
         return digest.hexdigest()
 
     def get(self, key: str) -> str | None:
@@ -173,7 +186,10 @@ def transcribe_samples(
             continue
         audio_bytes = _read_audio_bytes(sample.audio_path)
         key = TranscriptCache.key(
-            audio_bytes, checkpoint=config.checkpoint, language=config.language
+            audio_bytes,
+            checkpoint=config.checkpoint,
+            language=config.language,
+            revision=config.revision,
         )
         text = cache.get(key)
         if text is None:
@@ -186,6 +202,8 @@ def transcribe_samples(
             "transcribed_by": config.checkpoint,
             "transcription_language": config.language,
         }
+        if config.revision is not None:
+            metadata["transcription_revision"] = config.revision
         reference = _reference_of(sample)
         if reference is not None:
             metadata[REFERENCE_KEY] = reference
@@ -273,7 +291,12 @@ def _to_manifest_record(sample: Sample, folder: Path) -> dict[str, object]:
         value = getattr(sample.labels, field)
         if value is not None:
             record[field] = value
-    for key in ("transcribed_by", "transcription_language", REFERENCE_KEY):
+    for key in (
+        "transcribed_by",
+        "transcription_revision",
+        "transcription_language",
+        REFERENCE_KEY,
+    ):
         if key in sample.metadata:
             record[key] = sample.metadata[key]
     return record
@@ -319,6 +342,7 @@ def _build_whisper_asr(config: TranscribeConfig) -> Callable[[Path], str]:
     pipe = transformers.pipeline(
         "automatic-speech-recognition",
         model=config.checkpoint,
+        revision=config.revision,
         generate_kwargs={
             "language": config.language,
             "task": "transcribe",

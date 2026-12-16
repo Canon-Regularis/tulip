@@ -37,6 +37,7 @@ from tulip.models._common import (
     checkpoint_factory,
     label_id_maps,
     require_fitted,
+    require_raw_inputs,
     resolve_class_weights,
     resolve_device,
     train_classifier_from_estimator,
@@ -89,6 +90,7 @@ class FinetunedSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
         self,
         checkpoint: str = "facebook/wav2vec2-xls-r-300m",
         *,
+        revision: str | None = None,
         max_seconds: float = 10.0,
         sample_rate: int = TARGET_SAMPLE_RATE,
         epochs: int = 3,
@@ -112,6 +114,9 @@ class FinetunedSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
 
         Args:
             checkpoint: Hugging Face audio-classification checkpoint.
+            revision: Hub revision (a commit SHA, branch, or tag) to load the
+                checkpoint at; ``None`` takes the latest. Pin a commit SHA for
+                results that must stay reproducible.
             max_seconds: Clips are truncated to this many seconds.
             sample_rate: Model input sample rate in Hz.
             epochs: Training epochs.
@@ -135,6 +140,7 @@ class FinetunedSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
             via ``set_params`` (e.g. by ``GridSearchCV``) are validated too.
         """
         self.checkpoint = checkpoint
+        self.revision = revision
         self.max_seconds = max_seconds
         self.sample_rate = sample_rate
         self.epochs = epochs
@@ -183,6 +189,7 @@ class FinetunedSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
                 undecodable.
         """
         self._validate_hyperparameters()  # before imports: valid config first
+        require_raw_inputs(X, model=type(self).__name__)
         torch = optional_import("torch", extra="speech", purpose="fine-tuning speech models")
         transformers = optional_import(
             "transformers", extra="speech", purpose="speech classification models"
@@ -195,15 +202,21 @@ class FinetunedSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
         # the new classification head from the ambient RNG, so seeding only
         # inside the training loop would leave fit() non-reproducible.
         torch.manual_seed(self.seed)
-        feature_extractor = transformers.AutoFeatureExtractor.from_pretrained(self.checkpoint)
+        feature_extractor = transformers.AutoFeatureExtractor.from_pretrained(
+            self.checkpoint, revision=self.revision
+        )
         id2label, label2id = label_id_maps(classes)
         model_cls = (
             transformers.WhisperForAudioClassification
             if is_whisper_extractor(feature_extractor)
             else transformers.AutoModelForAudioClassification
         )
+        # A fresh head sized to this task's labels; see the note in
+        # TransformerTextClassifier.fit on ignore_mismatched_sizes.
         model = model_cls.from_pretrained(
             self.checkpoint,
+            revision=self.revision,
+            ignore_mismatched_sizes=True,
             num_labels=len(classes),
             id2label=id2label,
             label2id=label2id,

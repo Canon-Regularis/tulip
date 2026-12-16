@@ -1,0 +1,50 @@
+# wav2vec2 track of the real tracked leaderboard.
+#
+# A raw-input experiment: no features, so a fine-tuned wav2vec2 (XLS-R 300M)
+# reads the dialektarium clips directly. Its data and split blocks are copied
+# verbatim from real_audio_classical.yaml, so both build the same frozen
+# speaker-disjoint split (a test checks they stay identical). `majority` runs
+# here too, as this experiment's own floor for the significance table.
+#
+# It needs dialektarium under data/raw/dialektarium/ with an audio_path column,
+# the `speech` extra, and a GPU (16 GB at these settings: 10 s clips, batch 8).
+# Only the board's aggregates are ever committed.
+#
+# The model below is what `tulip train` fits (for `tulip efficiency`); the
+# leaderboard takes its competitors from benchmarks/real_tracked_suite.yaml.
+# Both pin the checkpoint to one Hub commit.
+name: real-audio-neural
+seed: 42
+task: audio
+target: dialect
+
+data:
+  root: data/raw
+  datasets:
+    - name: dialektarium
+  # Audio samples carry no text to clean or deduplicate.
+  clean: false
+  deduplicate: false
+  min_text_chars: 0
+
+features: []
+
+model:
+  name: wav2vec2
+  params:
+    revision: 1a640f32ac3e39899438a2931f9924c02f080a54
+    max_seconds: 10.0
+    batch_size: 8
+    epochs: 3
+    learning_rate: 3.0e-5
+
+split:
+  train: 0.70
+  validation: 0.15
+  test: 0.15
+  group_by: speaker_id
+  stratify_by: dialect
+  seed: 42
+
+output_dir: artifacts/benchmarks
+abstain_threshold: null

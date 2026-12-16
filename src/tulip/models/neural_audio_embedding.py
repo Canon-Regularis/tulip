@@ -29,6 +29,7 @@ from tulip.models._common import (
     checkpoint_factory,
     empty_proba,
     require_fitted,
+    require_raw_inputs,
     resolve_device,
     validate_class_weight,
     validate_fit_inputs,
@@ -189,6 +190,7 @@ class EmbeddingSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
                 undecodable.
         """
         self._validate_hyperparameters()  # before imports: valid config first
+        require_raw_inputs(X, model=type(self).__name__)
         torch = optional_import(
             "torch", extra="speech", purpose="pretrained speaker embedding encoders"
         )

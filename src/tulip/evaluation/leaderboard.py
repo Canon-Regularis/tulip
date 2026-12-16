@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from tulip._serialize import write_markdown
 from tulip.config.loader import load_experiment_config
+from tulip.config.schemas import ComponentConfig
 from tulip.evaluation._format import format_metric, markdown_table, write_sorted_json
 from tulip.evaluation._provenance import PROVENANCE_JSON, build_provenance
 from tulip.evaluation._suite_loader import load_yaml_model
@@ -97,8 +98,10 @@ class LeaderboardSuite(BaseModel):
             :func:`~tulip.pipeline.experiment.run_benchmark`. Relative paths are
             resolved against the process working directory (run from the repo
             root, as documented in ``benchmarks/README.md``).
-        models: Competitor model registry names applied to *every* config. When
-            empty, each config's own ``model`` entry is the sole competitor.
+        models: Competitors applied to *every* config: registry names, or
+            ``{name, params}`` entries for a competitor that needs settings,
+            such as a pinned checkpoint ``revision``. When empty, each config's
+            own ``model`` entry is the sole competitor.
         calibration_bins: When set, every model's report gains a top-label
             calibration block (ECE/MCE/Brier) with this many uniform bins, and
             the leaderboard shows ECE and Brier columns. ``None`` (the default)
@@ -109,7 +112,7 @@ class LeaderboardSuite(BaseModel):
 
     name: str
     configs: list[Path]
-    models: list[str] = Field(default_factory=list)
+    models: list[str | ComponentConfig] = Field(default_factory=list)
     calibration_bins: int | None = Field(default=None, ge=1)
     caption: str | None = Field(default=None)
     """An optional note rendered above the ``leaderboard.md`` table, for example to

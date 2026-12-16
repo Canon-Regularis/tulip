@@ -135,6 +135,8 @@ class TranscriptionReport(BaseModel):
 
     Attributes:
         checkpoint: The ASR checkpoint that produced the transcripts.
+        revision: The Hub revision the checkpoint was pinned to, or ``None``
+            when the run took the latest weights.
         language: The language decoding was forced to.
         scored: Samples that had a reference and were scored.
         unscored: Samples with no reference, left out of every total.
@@ -151,6 +153,7 @@ class TranscriptionReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     checkpoint: str
+    revision: str | None = None
     language: str
     scored: int
     unscored: int
@@ -168,7 +171,7 @@ class TranscriptionReport(BaseModel):
 
 
 def transcription_report(
-    samples: Iterable[Sample], *, checkpoint: str, language: str
+    samples: Iterable[Sample], *, checkpoint: str, language: str, revision: str | None = None
 ) -> TranscriptionReport:
     """Score each sample's ``text`` against its reference transcript.
 
@@ -182,6 +185,7 @@ def transcription_report(
     Args:
         samples: Transcribed samples.
         checkpoint: The ASR checkpoint, recorded in the report.
+        revision: The checkpoint's pinned Hub revision, recorded in the report.
         language: The decoding language, recorded in the report.
 
     Returns:
@@ -210,6 +214,7 @@ def transcription_report(
     character_errors = sum(errors.character_errors for errors in scored)
     return TranscriptionReport(
         checkpoint=checkpoint,
+        revision=revision,
         language=language,
         scored=len(scored),
         unscored=unscored,

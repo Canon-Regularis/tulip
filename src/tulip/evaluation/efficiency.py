@@ -124,8 +124,10 @@ def count_parameters(estimator: Any) -> int | None:
     """Best-effort parameter count of a fitted estimator or pipeline.
 
     Sums a linear model's coefficients (plus intercepts) or a torch module's
-    tensor sizes. A pipeline is summed over its steps. Returns ``None`` when no
-    step exposes a countable parameter set, rather than fabricating a number.
+    tensor sizes. A pipeline is summed over its steps, and a fitted neural
+    wrapper (HerBERT, wav2vec2) is counted through the torch module it holds in
+    ``model_``. Returns ``None`` when no step exposes a countable parameter set,
+    rather than fabricating a number.
 
     Args:
         estimator: A fitted estimator, sklearn ``Pipeline``, or torch module.
@@ -151,6 +153,10 @@ def count_parameters(estimator: Any) -> int | None:
             return int(sum(int(tensor.numel()) for tensor in parameters()))
         except (TypeError, ValueError, AttributeError):
             return None
+
+    inner = getattr(estimator, "model_", None)
+    if inner is not None and inner is not estimator:
+        return count_parameters(inner)
     return None
 
 

@@ -25,6 +25,7 @@ from tulip.models._encoding import (
 from tulip.models._estimator import (
     ArgmaxPredictMixin,
     require_fitted,
+    require_raw_inputs,
     validate_class_weight,
     validate_common_training_params,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "reconcile_param_alias",
     "reconcile_seed_param",
     "require_fitted",
+    "require_raw_inputs",
     "resolve_class_weights",
     "resolve_device",
     "train_classifier_from_estimator",

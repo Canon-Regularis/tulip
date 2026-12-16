@@ -40,6 +40,24 @@ tracks:
       - random_forest
     calibration_bins: 10
 
+  # wav2vec2 reads the raw clips, so it needs an experiment with no features and
+  # gets its own track and majority floor, on the same split as the audio track.
+  # Pinned to one Hub commit; needs the `speech` extra and a GPU.
+  - name: audio_neural
+    task: audio
+    configs:
+      - benchmarks/configs/real_audio_neural.yaml
+    models:
+      - majority
+      - name: wav2vec2
+        params:
+          revision: 1a640f32ac3e39899438a2931f9924c02f080a54
+          max_seconds: 10.0
+          batch_size: 8
+          epochs: 3
+          learning_rate: 3.0e-5
+    calibration_bins: 10
+
   - name: transcribed_speech
     task: text
     configs:

@@ -70,6 +70,25 @@ def validate_common_training_params(estimator: Any) -> None:
     validate_class_weight(estimator)
 
 
+def require_raw_inputs(X: Any, *, model: str) -> None:
+    """Refuse a feature matrix where a model reads raw texts or audio paths.
+
+    A raw-input model placed on a config with ``features`` would otherwise be
+    handed the feature matrix and coerce each row to a string, training quietly
+    on its printed form.
+
+    Raises:
+        ConfigurationError: if ``X`` is two-dimensional (a dense or sparse
+            feature matrix) rather than a sequence of raw inputs.
+    """
+    shape = getattr(X, "shape", None)
+    if shape is not None and len(shape) == 2:
+        raise ConfigurationError(
+            f"{model} reads raw inputs, but was given a {shape[0]}x{shape[1]} feature "
+            "matrix; give its experiment config `features: []`"
+        )
+
+
 class ArgmaxPredictMixin:
     """Derive ``predict`` from ``predict_proba`` (argmax over ``classes_``).
 

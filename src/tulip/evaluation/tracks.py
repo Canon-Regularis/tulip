@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from tulip._serialize import write_markdown
+from tulip.config.schemas import ComponentConfig
 from tulip.core.types import TaskType
 from tulip.evaluation._suite_loader import load_yaml_model
 from tulip.evaluation.leaderboard import (
@@ -79,8 +80,8 @@ class Track(BaseModel):
             transcribed speech both use :attr:`~tulip.core.types.TaskType.TEXT`;
             the track name carries the distinction the task type cannot.
         configs: Experiment YAMLs benchmarked in this track.
-        models: Competitor models applied to every config (empty uses each
-            config's own model).
+        models: Competitors applied to every config: registry names, or
+            ``{name, params}`` entries (empty uses each config's own model).
         calibration_bins: Calibration bin count, or ``None`` to leave it off.
     """
 
@@ -89,7 +90,7 @@ class Track(BaseModel):
     name: str
     task: TaskType
     configs: list[Path]
-    models: list[str] = Field(default_factory=list)
+    models: list[str | ComponentConfig] = Field(default_factory=list)
     calibration_bins: int | None = Field(default=None, ge=1)
 
     def as_suite(self, *, name: str | None = None, caption: str | None = None) -> LeaderboardSuite:
