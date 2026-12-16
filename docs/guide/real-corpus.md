@@ -127,3 +127,44 @@ small corpora and surrogate speaker ids, a 70/15/15 split across several classes
 can be tight. `tulip data prepare` fails loudly if a class cannot be split, so run
 it first and widen the corpus or coarsen the target level (for example benchmark
 at `family` rather than `dialect`) if it does.
+
+## 5. The neural rows (GPU)
+
+HerBERT, wav2vec2, and the Whisper transcription need a GPU; 16 GB is
+comfortable at the shipped settings. Every checkpoint is pinned to one Hub commit
+(`revision`), so a rerun fine-tunes from exactly the same weights. Install the
+`transformers`, `speech`, and `audio` extras (`pip install -e ".[transformers,speech,audio]"`),
+with the torch build that matches the card: the `audio` extra decodes the clips
+for Whisper and wav2vec2 and runs the classical audio track.
+
+```bash
+# (a) Transcribe dialektarium with Whisper, pinned; --cache makes reruns free.
+tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr \
+    --revision 973afd24965f72e36ca33b3055d56a652f456b4d \
+    --cache artifacts/asr-cache --report artifacts/real-text/transcription.json
+
+# (b) HerBERT against the classical floor. Each track gets its own significance
+#     table against its own majority row.
+tulip leaderboard benchmarks/real_text_neural_suite.yaml --tracks --out artifacts/real-text
+
+# (c) wav2vec2 and the rest of the real tracked board.
+tulip leaderboard benchmarks/real_tracked_suite.yaml --tracks --out artifacts/real-tracked
+
+# (d) The neural experiment builds the very split the classical one committed.
+tulip repro verify-lock benchmarks/configs/real_text_neural.yaml \
+    benchmarks/results/real-text-leaderboard/split_lock-real-text-char.json
+
+# (e) Size and speed. The leaderboard keeps no models, so train the neural
+#     config once and measure the saved model on the test split.
+tulip train benchmarks/configs/real_text_neural.yaml
+tulip efficiency artifacts/benchmarks/real-text-neural/model \
+    artifacts/benchmarks/real-text-neural/splits/test.jsonl \
+    --model herbert --out artifacts/real-text/efficiency-herbert.json
+```
+
+Each neural board's `provenance.json` records the pinned competitors with their
+params and, under `environment.neural_dependencies`, the installed `torch`,
+`transformers` (and, for speech, `torchaudio`) versions, so the exact CUDA build is
+on record. The commit policy is unchanged: only the aggregates of each track
+(`leaderboard.md`, `provenance.json`, `significance-*`) go under
+`benchmarks/results/`, never models, predictions, or `leaderboard.json`.

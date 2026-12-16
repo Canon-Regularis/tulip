@@ -96,11 +96,24 @@ def test_the_copy_steps_rename_each_lock_after_its_config(relative: str) -> None
 def test_each_config_is_verified_against_its_own_committed_lock(relative: str) -> None:
     text = (_ROOT / relative).read_text(encoding="utf-8")
     configs = _suite_configs()
-    checks = {
-        configs.get(match["config"], match["config"]): match["target"]
-        for match in _LOCK_CHECK.finditer(text)
-    }
-    assert checks == {name: _lock_name(name) for name in configs.values()}
+    matches = [(match["config"], match["target"]) for match in _LOCK_CHECK.finditer(text)]
+    own = {configs[path]: target for path, target in matches if path in configs}
+    assert own == {name: _lock_name(name) for name in configs.values()}
+    # Any other config checked against a committed lock must build that lock's
+    # split exactly, as the neural experiment does for the char one's.
+    by_lock = {_lock_name(name): path for path, name in configs.items()}
+    for path, target in matches:
+        if path in configs:
+            continue
+        assert target in by_lock, f"{path} is checked against {target}, which is not committed"
+        other = load_experiment_config(_ROOT / path)
+        source = load_experiment_config(_ROOT / by_lock[target])
+        # verify-lock filters by target before splitting, so it must match too.
+        assert (other.data, other.split, other.target) == (
+            source.data,
+            source.split,
+            source.target,
+        ), (path, target)
 
 
 @pytest.mark.parametrize("relative", _DOCUMENTS)

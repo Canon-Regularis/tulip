@@ -103,6 +103,7 @@ class TestMetadata:
             "hubert",
             "llm_fewshot",
             "llm_zeroshot",
+            "majority",
             "mbert",
             "polish_roberta",
             "wav2vec2",

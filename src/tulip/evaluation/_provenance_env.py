@@ -18,6 +18,12 @@ point: two machines with the same commit produce the same block regardless of
 what happens to be installed. If one of these inputs changes, the block changes
 and the reproducibility gate flags it, which is correct, because a numpy bump
 or an edited config can legitimately move the numbers.
+
+Neural boards are the one deliberate exception. Their numbers depend on the
+torch stack, and the build that matters is the one installed: a CUDA wheel such
+as ``2.13.0+cu121`` is not in the lockfile at all. :func:`neural_dependencies`
+therefore reads installed versions, and only boards with a neural competitor
+carry them, so the classical boards stay byte-identical across machines.
 """
 
 from __future__ import annotations
@@ -32,9 +38,9 @@ import tomllib
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
-__all__ = ["KEY_DEPENDENCIES", "environment_provenance"]
+__all__ = ["KEY_DEPENDENCIES", "NEURAL_EXTRAS", "environment_provenance", "neural_dependencies"]
 
 _logger = get_logger(__name__)
 
@@ -49,6 +55,36 @@ _LEXICONS = ("dialect_markers.yaml", "isoglosses.yaml")
 
 #: Compact digest size (bytes) for the BLAKE2b content hashes.
 _DIGEST_BYTES = 16
+
+
+#: The torch stack behind each model extra that runs a neural network.
+NEURAL_EXTRAS: dict[str, tuple[str, ...]] = {
+    "speech": ("speechbrain", "torch", "torchaudio", "transformers"),
+    "transformers": ("torch", "transformers"),
+}
+
+
+def neural_dependencies(extras: Iterable[str]) -> dict[str, str | None]:
+    """Installed versions of the torch stack the given model extras rely on.
+
+    Args:
+        extras: The install extras of the board's competitors; extras that do
+            not run a neural network contribute nothing.
+
+    Returns:
+        Package name to installed version (``None`` when not installed), sorted;
+        empty when no extra is neural.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    wanted = sorted({package for extra in extras for package in NEURAL_EXTRAS.get(extra, ())})
+    versions: dict[str, str | None] = {}
+    for package in wanted:
+        try:
+            versions[package] = version(package)
+        except PackageNotFoundError:
+            versions[package] = None
+    return versions
 
 
 def environment_provenance(

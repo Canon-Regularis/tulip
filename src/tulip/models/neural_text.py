@@ -33,6 +33,7 @@ from tulip.models._common import (
     checkpoint_factory,
     label_id_maps,
     require_fitted,
+    require_raw_inputs,
     resolve_class_weights,
     resolve_device,
     train_classifier_from_estimator,
@@ -81,6 +82,7 @@ class TransformerTextClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
         self,
         checkpoint: str = "allegro/herbert-base-cased",
         *,
+        revision: str | None = None,
         max_length: int = 256,
         epochs: int = 3,
         batch_size: int = 16,
@@ -97,6 +99,9 @@ class TransformerTextClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
 
         Args:
             checkpoint: Hugging Face model id or local path.
+            revision: Hub revision (a commit SHA, branch, or tag) to load the
+                checkpoint at; ``None`` takes the latest. Pin a commit SHA for
+                results that must stay reproducible.
             max_length: Token-truncation length for training and inference.
             epochs: Training epochs.
             batch_size: Batch size for training and inference.
@@ -117,6 +122,7 @@ class TransformerTextClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
             via ``set_params`` (e.g. by ``GridSearchCV``) are validated too.
         """
         self.checkpoint = checkpoint
+        self.revision = revision
         self.max_length = max_length
         self.epochs = epochs
         self.batch_size = batch_size
@@ -151,6 +157,7 @@ class TransformerTextClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
             DataError: if inputs are empty, mismatched, or single-class.
         """
         self._validate_hyperparameters()  # before imports: valid config first
+        require_raw_inputs(X, model=type(self).__name__)
         torch = optional_import(
             "torch", extra="transformers", purpose="fine-tuning transformer text models"
         )
@@ -166,9 +173,18 @@ class TransformerTextClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
         # inside the training loop would leave fit() non-reproducible.
         torch.manual_seed(self.seed)
         id2label, label2id = label_id_maps(classes)
-        tokenizer = transformers.AutoTokenizer.from_pretrained(self.checkpoint)
+        tokenizer = transformers.AutoTokenizer.from_pretrained(
+            self.checkpoint, revision=self.revision
+        )
+        # The head is always new, sized to this task's labels. A checkpoint that
+        # already carries a classification head of another size (a fine-tuned
+        # model, or a test checkpoint) would otherwise refuse to load;
+        # ignore_mismatched_sizes re-initialises only the weights whose shape
+        # differs, which is that head.
         model = transformers.AutoModelForSequenceClassification.from_pretrained(
             self.checkpoint,
+            revision=self.revision,
+            ignore_mismatched_sizes=True,
             num_labels=len(classes),
             id2label=id2label,
             label2id=label2id,

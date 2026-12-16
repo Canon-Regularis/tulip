@@ -5,6 +5,27 @@ Changelog, and the project follows Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Checkpoint revisions: the transformer text, fine-tuned speech, and wav2vec2
+  embedding models take `revision`, and `tulip data transcribe` takes `--revision`,
+  so every Hugging Face load can be pinned to one Hub commit. A pinned
+  transcription caches separately from an unpinned one.
+- Leaderboard suites accept `{name, params}` competitors, so a suite can pin a
+  checkpoint; provenance records the params.
+- Neural rows, ready for the GPU run: `benchmarks/real_text_neural_suite.yaml`
+  (HerBERT) and an `audio_neural` track (wav2vec2) in the real tracked suite, each
+  on the classical split with its own majority floor. A neural board's provenance
+  records the installed torch, transformers, and torchaudio versions.
+
+### Changed
+
+- `majority` accepts raw input, so it can be the floor of a `features: []`
+  experiment.
+- A transformer or speech model given a feature matrix now fails with a clear
+  error instead of training on the matrix's printed form.
+- `tulip efficiency` counts the parameters of a fine-tuned neural model.
+
 ## [0.1.0] - 2026-12-04
 
 First public release. tulip is licensed under Apache 2.0; development snapshots

@@ -124,7 +124,9 @@ class LabelEncodedClassifier(ClassifierMixin, BaseEstimator):
         return f"{type(self).__name__}(estimator={self.estimator!r})"
 
 
-@MODELS.register("majority")
+# raw_input: it never reads X, so it can also sit in an experiment with no
+# features, giving a neural model a majority floor on its own split.
+@MODELS.register("majority", metadata={"raw_input": True})
 def majority(**params: Any) -> Any:
     """Majority-class baseline: always predicts the most frequent training label.
 
@@ -132,7 +134,9 @@ def majority(**params: Any) -> Any:
     predicts the single most frequent class; ``predict_proba`` returns the class
     priors. On an imbalanced dialect corpus a respectable-looking accuracy can be
     almost entirely this baseline, so it belongs at the top of every benchmark
-    table as the reference point.
+    table as the reference point. Because it never reads the inputs, it runs on
+    raw texts or audio paths too, which is how an experiment with
+    ``features: []`` (a neural model's) gets its own floor.
 
     Args:
         **params: Overrides forwarded to ``DummyClassifier``. ``random_state``/

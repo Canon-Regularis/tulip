@@ -230,7 +230,17 @@ char-versus-lexical contrast, so the real board reads the same way.
 
 ## Add a competitor or a track
 
-- **New competitor model.** Add its registry name to `suite.yaml`'s `models`.
+- **New competitor model.** Add its registry name to `suite.yaml`'s `models`. A
+  competitor that needs settings takes a mapping instead, for example
+  `{name: herbert, params: {revision: <commit sha>}}`; provenance records the
+  params with the name.
+- **Neural competitor.** A model that reads raw text or audio (HerBERT, wav2vec2)
+  needs an experiment with `features: []`, so it gets its own track with its own
+  `majority` floor, on a config whose `data` and `split` blocks match the
+  classical one's. `real_text_neural_suite.yaml` and the `audio_neural` track of
+  `real_tracked_suite.yaml` are laid out this way; pin each checkpoint to a Hub
+  commit with `revision`. The neural board's provenance then records the
+  installed torch stack under `environment.neural_dependencies`.
 - **New feature track.** Add a `configs/<name>.yaml` (mirror an existing one, keep
   `data.datasets` on `synthetic`, and pin its `params`). List it under
   `suite.yaml`'s `configs`.

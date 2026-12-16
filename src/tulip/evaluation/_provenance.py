@@ -21,14 +21,14 @@ from typing import TYPE_CHECKING, Any
 
 from tulip._serialize import tulip_version
 from tulip.config.loader import load_experiment_config
-from tulip.evaluation._provenance_env import environment_provenance
+from tulip.evaluation._provenance_env import environment_provenance, neural_dependencies
 from tulip.utils.io import read_json
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from tulip.config.schemas import ExperimentConfig
+    from tulip.config.schemas import ComponentConfig, ExperimentConfig
     from tulip.evaluation.benchmark import BenchmarkResult
     from tulip.evaluation.leaderboard import LeaderboardSuite
 
@@ -73,16 +73,54 @@ def build_provenance(
     ]
     # Total, seed-independent order: experiment, then best-first, then model.
     result_entries.sort(key=lambda e: (e["experiment"], -e["f1_macro"], e["model"]))
+    environment = environment_provenance(suite.configs)
+    names = [_model_name(entry) for entry in suite.models] + [result.model for result in results]
+    neural = neural_dependencies(_model_extras(names))
+    if neural:
+        environment["neural_dependencies"] = neural
     return {
         "configs": config_entries,
-        "environment": environment_provenance(suite.configs),
+        "environment": environment,
         "float_precision": PROVENANCE_FLOAT_DIGITS,
-        "models": sorted(suite.models),
+        "models": sorted((_model_record(entry) for entry in suite.models), key=_record_name),
         "results": result_entries,
         "split": split,
         "suite": suite.name,
         "tulip_version": tulip_version(),
     }
+
+
+def _model_name(entry: str | ComponentConfig) -> str:
+    """The registry name of a suite competitor entry."""
+    return entry if isinstance(entry, str) else entry.name
+
+
+def _model_record(entry: str | ComponentConfig) -> str | dict[str, Any]:
+    """A competitor as provenance records it: a bare name, or name with params.
+
+    A bare name stays a string, so boards whose competitors carry no settings
+    keep exactly the provenance they had.
+    """
+    if isinstance(entry, str):
+        return entry
+    return {"name": entry.name, "params": entry.params}
+
+
+def _record_name(record: str | dict[str, Any]) -> str:
+    return record if isinstance(record, str) else str(record["name"])
+
+
+def _model_extras(names: Sequence[str]) -> set[str]:
+    """The install extras of the named competitors that are registered."""
+    from tulip.models import MODELS
+
+    extras = set()
+    for name in set(names):
+        if name in MODELS:
+            extra = MODELS.metadata(name).get("extra")
+            if isinstance(extra, str):
+                extras.add(extra)
+    return extras
 
 
 def _config_provenance(

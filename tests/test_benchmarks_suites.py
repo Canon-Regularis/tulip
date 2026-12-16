@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tulip.config import load_experiment_config
+from tulip.config import ExperimentConfig, load_experiment_config
 from tulip.data.registry import DATASETS
 from tulip.evaluation.leaderboard import LeaderboardSuite, load_suite
 from tulip.evaluation.tracks import load_tracked_suite
@@ -36,6 +36,7 @@ def test_suite_files_are_discovered() -> None:
         "real_text_suite.yaml",
         "tracked_suite.yaml",
         "real_tracked_suite.yaml",
+        "real_text_neural_suite.yaml",
     } <= names
 
 
@@ -52,11 +53,14 @@ def test_suite_wiring_resolves(suite_path: Path) -> None:
     for suite, task in _competitions(suite_path):
         assert suite.configs, f"{suite.name} lists no configs"
 
-        for model_name in suite.models:
+        names = [entry if isinstance(entry, str) else entry.name for entry in suite.models]
+        for model_name in names:
             MODELS.get(model_name)  # raises UnknownComponentError if unregistered
 
         for config_path in suite.configs:
             config = load_experiment_config(config_path)
+            for model_name in names:
+                _assert_model_reads_the_config_input(model_name, config, config_path)
             if task is not None:
                 assert config.task.value == task, f"{config_path} is not a {task} config"
             for dataset in config.data.datasets:
@@ -64,6 +68,63 @@ def test_suite_wiring_resolves(suite_path: Path) -> None:
             registry = AUDIO_FEATURES if config.task.value == "audio" else TEXT_FEATURES
             for feature in config.features:
                 registry.get(feature.name)
+
+
+#: Install extras whose models run a neural network on raw inputs only.
+_NEURAL_EXTRAS = {"transformers", "speech"}
+
+
+def _assert_model_reads_the_config_input(
+    model_name: str, config: ExperimentConfig, path: Path
+) -> None:
+    """A suite may only pair a model with an experiment whose input it can read.
+
+    A feature-less experiment needs a raw-input model, and a neural model needs a
+    feature-less experiment: given features, it would train on the printed matrix.
+    """
+    metadata = MODELS.metadata(model_name)
+    features = config.features
+    if not features:
+        assert metadata.get("raw_input"), f"{model_name} cannot read the raw input of {path}"
+    if metadata.get("extra") in _NEURAL_EXTRAS:
+        assert not features, f"{model_name} reads raw input, but {path} declares features"
+
+
+def test_neural_configs_build_the_classical_split() -> None:
+    # The neural rows are only comparable with the classical ones if both
+    # experiments load the same data and split it the same way.
+    for neural, classical in (
+        ("real_text_neural.yaml", "real_text_char.yaml"),
+        ("real_audio_neural.yaml", "real_audio_classical.yaml"),
+    ):
+        a = load_experiment_config(_BENCHMARKS / "configs" / neural)
+        b = load_experiment_config(_BENCHMARKS / "configs" / classical)
+        assert a.data == b.data, neural
+        assert a.split == b.split, neural
+        assert a.target == b.target, neural
+        assert a.seed == b.seed, neural
+        assert not a.features, neural
+
+
+def test_neural_competitors_are_pinned_to_one_hub_commit() -> None:
+    suites = [
+        load_tracked_suite(_BENCHMARKS / "real_text_neural_suite.yaml"),
+        load_tracked_suite(_BENCHMARKS / "real_tracked_suite.yaml"),
+    ]
+    entries = [
+        entry
+        for suite in suites
+        for track in suite.tracks
+        for entry in track.models
+        if not isinstance(entry, str)
+    ]
+    assert {entry.name for entry in entries} == {"herbert", "wav2vec2"}
+    for entry in entries:
+        revision = str(entry.params.get("revision", ""))
+        assert len(revision) == 40 and all(c in "0123456789abcdef" for c in revision), entry
+    for config in ("real_text_neural.yaml", "real_audio_neural.yaml"):
+        model = load_experiment_config(_BENCHMARKS / "configs" / config).model
+        assert model.params["revision"] in {e.params["revision"] for e in entries}, config
 
 
 def test_real_text_suite_targets_dialektarium_and_dgp() -> None:
@@ -93,9 +154,11 @@ def test_real_tracked_suite_covers_all_three_modalities() -> None:
     assert corpora == {
         "text": {"dialektarium", "dgp"},
         "audio": {"dialektarium"},
+        "audio_neural": {"dialektarium"},
         "transcribed_speech": {"manifest"},
     }
-    (transcribed_config,) = suite.tracks[2].configs
+    (transcribed,) = (track for track in suite.tracks if track.name == "transcribed_speech")
+    (transcribed_config,) = transcribed.configs
     (dataset,) = load_experiment_config(transcribed_config).data.datasets
     assert dataset.params["root"] == "dialektarium-asr"
 

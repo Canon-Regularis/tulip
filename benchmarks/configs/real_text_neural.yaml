@@ -1,0 +1,54 @@
+# HerBERT track of the real-text neural leaderboard.
+#
+# A raw-input experiment: no features, so a fine-tuned transformer reads the
+# dialect texts directly. Its data and split blocks are copied verbatim from
+# real_text_char.yaml, so both build the same frozen speaker-disjoint split (a
+# test checks they stay identical) and the neural rows are scored on exactly the
+# samples the classical rows are. `majority` runs here too, as this
+# experiment's own floor for the significance table.
+#
+# It trains on the REAL dialektarium and dgp corpora and needs the
+# `transformers` extra and a GPU (16 GB is comfortable for HerBERT-base at these
+# settings); docs/guide/real-corpus.md has the run. Overlap: dialektarium
+# republishes recordings taken from dgp, so assemble one of them, or deduplicate
+# across them by informant and village, before building. Only the board's
+# aggregates are ever committed.
+#
+# The model below is what `tulip train` fits (for `tulip efficiency`); the
+# leaderboard takes its competitors from benchmarks/real_text_neural_suite.yaml.
+# Both pin the checkpoint to one Hub commit.
+name: real-text-neural
+seed: 42
+task: text
+target: dialect
+
+data:
+  root: data/raw
+  datasets:
+    - name: dialektarium
+    - name: dgp
+  clean: true
+  deduplicate: true
+  min_text_chars: 20
+
+features: []
+
+model:
+  name: herbert
+  params:
+    revision: 50e33e0567be0c0b313832314c586e3df0dc2297
+    max_length: 256
+    batch_size: 16
+    epochs: 3
+    learning_rate: 2.0e-5
+
+split:
+  train: 0.70
+  validation: 0.15
+  test: 0.15
+  group_by: speaker_id
+  stratify_by: dialect
+  seed: 42
+
+output_dir: artifacts/benchmarks
+abstain_threshold: null

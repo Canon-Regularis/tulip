@@ -1,0 +1,42 @@
+# Real-text neural leaderboard: HerBERT against the classical floor, on the
+# frozen split of the real-text board.
+#
+# Run with `tulip leaderboard benchmarks/real_text_neural_suite.yaml --tracks`.
+# A neural model reads raw text while the classical ones read features, and one
+# experiment cannot do both, so each kind gets a track:
+#
+# * text_classical: the char n-gram experiment, with majority and logistic
+#   regression;
+# * text_neural: the raw-text experiment, with majority and HerBERT.
+#
+# Both experiments build the same speaker-disjoint split, and each track's
+# significance table compares its models with that track's own majority floor.
+# HerBERT is pinned to one Hub commit, and its provenance records the installed
+# torch and transformers. It needs the `transformers` extra and a GPU, and only
+# the aggregates are ever committed; see docs/guide/real-corpus.md.
+name: real-text-neural
+
+tracks:
+  - name: text_classical
+    task: text
+    configs:
+      - benchmarks/configs/real_text_char.yaml
+    models:
+      - majority
+      - logistic_regression
+    calibration_bins: 10
+
+  - name: text_neural
+    task: text
+    configs:
+      - benchmarks/configs/real_text_neural.yaml
+    models:
+      - majority
+      - name: herbert
+        params:
+          revision: 50e33e0567be0c0b313832314c586e3df0dc2297
+          max_length: 256
+          batch_size: 16
+          epochs: 3
+          learning_rate: 2.0e-5
+    calibration_bins: 10
