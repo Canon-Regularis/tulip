@@ -225,9 +225,17 @@ def test_attention_runs_on_the_eager_kernel_and_restores_the_model() -> None:
 
 def test_the_model_kernel_is_restored_after_an_error() -> None:
     model = _KernelModel("sdpa")
-    with pytest.raises(RuntimeError, match="forward pass failed"):
+
+    # Raised inside a helper rather than directly under pytest.raises: CodeQL
+    # cannot tell that pytest.raises swallows the error, so it would mark the
+    # assert below as unreachable, and nesting the two with statements instead
+    # trips Ruff's SIM117.
+    def fail_on_the_eager_kernel() -> None:
         with _eager_attention(model):
             raise RuntimeError("forward pass failed")
+
+    with pytest.raises(RuntimeError, match="forward pass failed"):
+        fail_on_the_eager_kernel()
     assert model.config._attn_implementation == "sdpa"
 
 
