@@ -8,6 +8,12 @@
 # Once the corpora sit under data/raw/, run the real-text suite exactly like the
 # synthetic one.
 #
+# Overlap: dialektarium republishes recordings taken from dgp, so the two share
+# material and informants. Assemble one of them, or deduplicate across them by
+# informant and village before building; otherwise one informant can land on
+# both sides of the speaker-disjoint split under two speaker IDs. See
+# docs/datasets.md.
+#
 # Only the board's digests and aggregates are committed, under
 # benchmarks/results/real-text-leaderboard/ (its README holds the policy). This
 # config's split lock goes there as split_lock-real-text-char.json.

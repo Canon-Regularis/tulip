@@ -7,6 +7,12 @@
 # dialektarium and dgp corpora must be acquired by hand first (a licence-bound
 # step tulip cannot automate; see benchmarks/README.md and docs/datasets.md).
 #
+# Overlap: dialektarium republishes recordings taken from dgp, so the two share
+# material and informants. Assemble one of them, or deduplicate across them by
+# informant and village before building; otherwise one informant can land on
+# both sides of the speaker-disjoint split under two speaker IDs. See
+# docs/datasets.md.
+#
 # The raw corpora are never committed; only digests and aggregates are. Run the
 # board locally, then commit the four artifact kinds documented in
 # benchmarks/results/real-text-leaderboard/README.md, which is where the policy
