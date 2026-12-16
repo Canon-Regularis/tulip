@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any
 
 import pytest
 from sklearn.base import clone
@@ -95,8 +95,9 @@ class TestUniformPolicies:
             build_text_features(["char_tfdif"])
 
     def test_malformed_entry_raises(self) -> None:
+        malformed: Any = [42]  # deliberately not a feature spec
         with pytest.raises(ConfigurationError, match="cannot interpret"):
-            build_text_features(cast("Any", [42]))
+            build_text_features(malformed)
 
 
 class TestFitTimeValidation:
