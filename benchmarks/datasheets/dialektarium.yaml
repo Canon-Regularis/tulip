@@ -14,13 +14,20 @@ motivation: >-
   only on a synthetic fixture, and to ground the family/dialect/region/voivodeship
   taxonomy in attested speech. Source: dialektarium.pl (no bulk download).
 
-funding: "TODO: funding source(s) for the collection and annotation, or 'none'."
+funding: >-
+  The recordings were made for the "Dialekty i gwary polskie" compendium, whose
+  2010 edition credits funding from the Minister of Culture and National Heritage;
+  dialektarium.pl is run by IRJR, a state-funded cultural institution. TODO: name the
+  funding for your own selection, transcription and labelling, or 'none'.
 
 collection_process: >-
-  TODO: describe how the material was obtained and transcribed. dialektarium.pl has
-  no bulk download, so cover which recordings or pages were used, how they were
-  transcribed to text, who did the transcription and labelling, over what period,
-  and how each sample was tied to a speaker and a locality.
+  The source recordings were made in 2006 to 2010 in more than 100 villages for the
+  "Dialekty i gwary polskie" compendium and republished on dialektarium.pl by IRJR,
+  each with an orthographic transcription that keeps the main phonetic features.
+  dialektarium.pl overlaps with the dgp corpus, which holds the same recordings.
+  TODO: describe the permission you obtained, which entries you used, how you tied
+  each sample to a pseudonymous speaker and a locality, and how you avoided
+  duplicating material also taken from dgp.
 
 sampling_strategy: >-
   TODO: describe how speakers, localities, and samples were selected, the target

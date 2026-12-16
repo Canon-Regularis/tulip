@@ -81,11 +81,43 @@ Explicit speaker IDs always beat surrogates, so record them when you can.
 
 ## Tier 1: dialect corpora with fine-grained geography
 
+Neither corpus offers a licence or a bulk download, so getting either one starts
+with written permission from its publisher. The notes below record what the two
+sites say about themselves, as checked in December 2026; they are not legal
+advice.
+
+**The two overlap.** dialektarium republishes recordings taken from DGP, so they
+are largely the same material and often the same speakers. Listed as two
+independent corpora, they would give duplicate samples and put one informant on
+both sides of a "speaker-disjoint" split under two different speaker IDs. Treat
+DGP as the primary source, and either assemble one of the two or deduplicate
+across them by informant and village before any split.
+
+**Informants are identifiable.** DGP names each informant with their birth date,
+birthplace, village and family details, and dialektarium gives gender, birth year
+and village. Keep names out of the manifest and give each informant a pseudonymous
+`speaker_id`.
+
 ### dialektarium (<https://dialektarium.pl/>)
 
-Recordings of dialectal Polish with aligned transcriptions and per-sample
-village and region metadata. There is no bulk download. Export or transcribe the
-material you are licensed to use into:
+A popular-science portal of dialect recordings with orthographic transcriptions,
+run by the Instytut Różnorodności Językowej Rzeczypospolitej (IRJR), a state
+cultural institution, with Halina Karaś as author of its introduction
+(<https://dialektarium.pl/dialektarium/>).
+
+- **Material.** Recordings made in 2006 to 2010 in more than 100 villages across
+  the Mazovian, Lesser Polish, Greater Polish and Silesian dialects, each with a
+  transcription that keeps the main phonetic features. It has no Kashubian
+  section. The recordings come from DGP, supplied by the Towarzystwo Kultury
+  Języka, and the site says they were shared for educational purposes.
+- **Metadata per entry.** Dialect and regional gwara (from the page hierarchy),
+  village, the informant's gender and birth year, the recording date, and an MP3
+  (for example <https://dialektarium.pl/bronowanie/>). There is no speaker ID.
+- **Terms.** No licence or terms-of-use page; every page carries only
+  "© 2024 Instytut Różnorodności Językowej Rzeczypospolitej. Wszelkie prawa
+  zastrzeżone" (all rights reserved). No export or API.
+- **Permission contact.** IRJR, <kontakt@irjr.pl>, as listed on
+  <https://dialektarium.pl/>.
 
 ```text
 data/raw/dialektarium/
@@ -95,11 +127,32 @@ data/raw/dialektarium/
 
 ### dgp: Dialekty i gwary polskie. Kompendium internetowe
 
-<https://przewodnik.tmjp.pl/dgp-dialekty-i-gwary-polskie-kompendium-internetowe/>
+<http://www.dialektologia.uw.edu.pl/>, edited by Halina Karaś and described in the
+TMJP guide at
+<https://przewodnik.tmjp.pl/dgp-dialekty-i-gwary-polskie-kompendium-internetowe/>.
 
-Curated dialect text samples by dialect group and region. Assemble the texts you
-may use into `data/raw/dgp/manifest.csv` with `text`, `dialect`, `region`, and
-`village` columns.
+- **Publisher.** Zakład Historii Języka Polskiego i Dialektologii of the University
+  of Warsaw with the Towarzystwo Kultury Języka; the 2010 edition credits funding
+  from the Minister of Culture and National Heritage. It succeeds the earlier
+  "Gwary polskie. Przewodnik multimedialny" (<https://gwarypolskie.uw.edu.pl/>).
+- **Material.** Roughly 390 dialect texts from more than 100 villages across the
+  Mazovian, Greater Polish, Lesser Polish and Silesian dialects, plus 9 Kashubian
+  texts. Almost every text has an MP3 and an orthographic transcription that keeps
+  the main phonetic features. Dialect, region and village come from the page
+  hierarchy, not from structured fields.
+- **Terms.** The only rights statement is "© by Authors", and texts are credited to
+  many named authors. No licence, terms, download or contact page.
+- **Permission contact.** The responsible unit is the Zakład Historii Języka i
+  Dialektologii at the Instytut Języka Polskiego UW
+  (<https://ijp.uw.edu.pl/index.php/struktura/zaklad-historii-jezyka-i-dialektologii/>,
+  general contact <https://ijp.uw.edu.pl/index.php/o-instytucie/kontakt/>).
+- **Availability.** The site timed out when checked on 2026-12-16; archived copies
+  of its pages are on the Wayback Machine.
+
+```text
+data/raw/dgp/
+    manifest.csv        # text, speaker_id, dialect, region, village
+```
 
 ## Tier 2: single-dialect corpora
 

@@ -12,12 +12,20 @@ motivation: >-
   cross-corpus transfer can be measured and a model cannot simply memorise one
   source's idiosyncrasies. Source: the DGP compendium at https://przewodnik.tmjp.pl/.
 
-funding: "TODO: funding source(s), or 'none'."
+funding: >-
+  The compendium's 2010 edition, published by the University of Warsaw's
+  dialectology unit with the Towarzystwo Kultury Języka, credits funding from the
+  Minister of Culture and National Heritage. TODO: name the funding for your own
+  selection and labelling, or 'none'.
 
 collection_process: >-
-  TODO: describe how the material was obtained from the DGP compendium and turned
-  into text samples: which entries were used, who assembled and labelled them, and
-  over what period. Note that this corpus is text-only unless you added audio.
+  The compendium (edited by Halina Karaś) holds roughly 390 dialect texts recorded
+  in more than 100 villages of the Mazovian, Greater Polish, Lesser Polish and
+  Silesian dialects, plus 9 Kashubian texts. Almost every text has an MP3 and an
+  orthographic transcription that keeps the main phonetic features; dialect, region
+  and village come from the page hierarchy. dialektarium.pl republishes the same
+  recordings. TODO: describe the permission you obtained, which texts you used, who
+  assembled and labelled them, over what period, and whether you kept the audio.
 
 sampling_strategy: >-
   TODO: describe how localities and samples were selected, the target count per

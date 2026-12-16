@@ -11,6 +11,12 @@
 # step (see benchmarks/README.md and docs/datasets.md). Only the board's digests
 # and aggregates are committed, under benchmarks/results/real-text-leaderboard/;
 # this config's split lock goes there as split_lock-real-text-lexical.json.
+#
+# Overlap: dialektarium republishes recordings taken from dgp, so the two share
+# material and informants. Assemble one of them, or deduplicate across them by
+# informant and village before building; otherwise one informant can land on
+# both sides of the speaker-disjoint split under two speaker IDs. See
+# docs/datasets.md.
 name: real-text-lexical
 seed: 42
 task: text
