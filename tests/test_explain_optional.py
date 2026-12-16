@@ -14,6 +14,7 @@ from sklearn.pipeline import Pipeline
 
 from tulip.core.exceptions import ConfigurationError
 from tulip.explain import get_explainer
+from tulip.explain.attention import _eager_attention, _has_attention_weights
 
 PODHALE_QUERY = "Hej, baca się pyto, kaj się owce pasą na holi."
 
@@ -152,7 +153,10 @@ def _tiny_bert(tmp_path):  # -> duck-typed TransformerTextClassifier stand-in
 
 def test_attention_merges_subwords_into_words(tmp_path) -> None:
     duck = _tiny_bert(tmp_path)
+    kernel = getattr(duck.model_.config, "_attn_implementation", None)
     explanation = get_explainer("attention").explain(duck, "kaj sie owce pasa na holi")
+    # The explainer may borrow the eager kernel, but hands the model back as it was.
+    assert getattr(duck.model_.config, "_attn_implementation", None) == kernel
     assert explanation.method == "attention"
     tokens = [attribution.token for attribution in explanation.attributions]
     assert "owce" in tokens  # "ow" + "##ce" merged back into one word
@@ -197,3 +201,63 @@ def test_attention_marker_fallback_handles_sentencepiece() -> None:
     weights = np.array([0.5, 0.2, 0.2, 0.1, 0.0])
     merged = _merge_by_markers(tokens, weights, {"<s>", "</s>"})
     assert merged == [("kaj", pytest.approx(0.2)), ("owce", pytest.approx(0.3))]
+
+
+class _KernelModel:
+    """Records attention-kernel switches the way a transformers 5 model takes them."""
+
+    def __init__(self, kernel: str | None) -> None:
+        self.config = type("Config", (), {"_attn_implementation": kernel})()
+        self.switches: list[str] = []
+
+    def set_attn_implementation(self, kernel: str) -> None:
+        self.switches.append(kernel)
+        self.config._attn_implementation = kernel
+
+
+def test_attention_runs_on_the_eager_kernel_and_restores_the_model() -> None:
+    model = _KernelModel("sdpa")
+    with _eager_attention(model):
+        assert model.config._attn_implementation == "eager"
+    assert model.switches == ["eager", "sdpa"]
+    assert model.config._attn_implementation == "sdpa"
+
+
+def test_the_model_kernel_is_restored_after_an_error() -> None:
+    model = _KernelModel("sdpa")
+
+    # Raised inside a helper rather than directly under pytest.raises: CodeQL
+    # cannot tell that pytest.raises swallows the error, so it would mark the
+    # assert below as unreachable, and nesting the two with statements instead
+    # trips Ruff's SIM117.
+    def fail_on_the_eager_kernel() -> None:
+        with _eager_attention(model):
+            raise RuntimeError("forward pass failed")
+
+    with pytest.raises(RuntimeError, match="forward pass failed"):
+        fail_on_the_eager_kernel()
+    assert model.config._attn_implementation == "sdpa"
+
+
+@pytest.mark.parametrize("kernel", ["eager", None])
+def test_a_model_already_eager_or_unconfigured_is_left_alone(kernel: str | None) -> None:
+    model = _KernelModel(kernel)
+    with _eager_attention(model):
+        pass
+    assert model.switches == []
+
+
+def test_a_model_without_the_switch_is_left_alone() -> None:
+    # transformers before 4.54 has no set_attn_implementation; the explainer then
+    # relies on the model's own kernel and reports clearly if it gives no weights.
+    model = type("Old", (), {"config": type("Config", (), {"_attn_implementation": "sdpa"})()})()
+    with _eager_attention(model):
+        assert model.config._attn_implementation == "sdpa"
+
+
+@pytest.mark.parametrize(
+    ("attentions", "expected"),
+    [((np.zeros(1), np.zeros(1)), True), ((), False), (None, False), ((np.zeros(1), None), False)],
+)
+def test_attention_weights_must_cover_every_layer(attentions: object, expected: bool) -> None:
+    assert _has_attention_weights(attentions) is expected

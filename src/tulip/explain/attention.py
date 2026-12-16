@@ -18,7 +18,8 @@ optional dependency imported lazily inside ``explain``.
 
 from __future__ import annotations
 
-from typing import Any
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -28,7 +29,41 @@ from tulip.explain._shared import as_text
 from tulip.explain.registry import EXPLAINERS
 from tulip.utils.optional import optional_import
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 __all__ = ["AttentionExplainer"]
+
+#: The attention kernel that can return its weights. transformers 5 loads models
+#: with "sdpa" by default, which returns no attention weights at all.
+_EAGER = "eager"
+
+
+def _has_attention_weights(attentions: Any) -> bool:
+    """Whether a forward pass returned a weight tensor for every layer."""
+    return bool(attentions) and all(attention is not None for attention in attentions)
+
+
+@contextmanager
+def _eager_attention(model: Any) -> Iterator[None]:
+    """Run ``model`` on the eager attention kernel, then restore its own.
+
+    The fused kernels (``sdpa``, flash attention) never materialise the
+    attention matrix, so on transformers 5 a forward pass with
+    ``output_attentions=True`` returns no layers. A model without
+    ``set_attn_implementation``, or already on eager, is left as it is.
+    """
+    switch = getattr(model, "set_attn_implementation", None)
+    current = getattr(getattr(model, "config", None), "_attn_implementation", None)
+    if switch is None or current in (None, _EAGER):
+        yield
+        return
+    switch(_EAGER)
+    try:
+        yield
+    finally:
+        switch(current)
+
 
 #: Subword markers, by scheme: WordPiece continuation prefix, SentencePiece
 #: and byte-level BPE word-start prefixes, and the HerBERT-style end-of-word
@@ -214,8 +249,19 @@ class AttentionExplainer:
         model.eval()
         with torch.no_grad():
             outputs = model(**inputs, output_attentions=True)
+            # Switch kernels only when the model's own one returned no weights
+            # (transformers 5 defaults to sdpa). Where it already returns them,
+            # asking to switch would only log a refusal on every call.
+            if not _has_attention_weights(outputs.attentions):
+                with _eager_attention(model):
+                    outputs = model(**inputs, output_attentions=True)
 
         attentions = outputs.attentions  # per layer: (1, heads, seq, seq)
+        if not _has_attention_weights(attentions):
+            raise ConfigurationError(
+                f"{type(model).__name__} returned no attention weights, even after asking "
+                "for the eager attention kernel; load it with attn_implementation='eager'"
+            )
         n_layers = len(attentions)
         if not -n_layers <= layer < n_layers:
             raise ConfigurationError(
