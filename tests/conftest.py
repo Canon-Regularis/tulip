@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import re
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -12,7 +14,64 @@ from tulip.config.schemas import ComponentConfig, DataConfig, ExperimentConfig, 
 from tulip.core.types import DialectLabels, Sample
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
+
+    from _pytest.reports import CollectReport, TestReport
+
+#: Set to "1" by the Extras CI workflow, which installs every optional extra the
+#: tests use. There a skip from ``pytest.importorskip`` means a dependency is
+#: missing or broken, so it fails the run instead of passing quietly.
+FORBID_IMPORT_SKIPS_ENV = "TULIP_FORBID_IMPORT_SKIPS"
+
+#: The reason ``pytest.importorskip`` gives when the import fails.
+_IMPORT_SKIP = re.compile(r"could not import '([^']+)'")
+
+
+def _missing_module(longrepr: object) -> str | None:
+    """The module an import skip names, or ``None`` for any other kind of skip.
+
+    A skip report's ``longrepr`` is a ``(path, lineno, reason)`` tuple; a plain
+    string is accepted too.
+    """
+    reason = longrepr[2] if isinstance(longrepr, tuple) and len(longrepr) == 3 else longrepr
+    match = _IMPORT_SKIP.search(str(reason))
+    return match.group(1) if match else None
+
+
+def _fail_import_skip(report: CollectReport | TestReport) -> None:
+    """Turn an import skip into a failure when the strict mode is on."""
+    if os.environ.get(FORBID_IMPORT_SKIPS_ENV) != "1" or not report.skipped:
+        return
+    module = _missing_module(report.longrepr)
+    if module is None:
+        return
+    report.outcome = "failed"
+    report.longrepr = (
+        f"{FORBID_IMPORT_SKIPS_ENV}=1, but the test skipped because it could not import "
+        f"{module!r}. This run installs every optional extra the tests use, so the "
+        "dependency is missing or fails to import."
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, TestReport, TestReport]:
+    report = yield
+    _fail_import_skip(report)
+    return report
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(
+    collector: pytest.Collector,
+) -> Generator[None, CollectReport, CollectReport]:
+    # A module-level importorskip skips the whole file at collection time.
+    report = yield
+    _fail_import_skip(report)
+    return report
+
 
 #: Records shaped like the BIGOS Hub schema (see loaders/bigos.py field probes).
 BIGOS_HUB_RECORDS: list[dict[str, str]] = [

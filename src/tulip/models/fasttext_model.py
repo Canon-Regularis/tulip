@@ -300,12 +300,14 @@ class FastTextClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
         texts = [sanitise_fasttext_text(text) for text in X]
         if not texts:
             return empty_proba(len(self.classes_))
-        rows: list[np.ndarray] = []
-        for text in texts:
-            labels, probabilities = self.model_.predict(text, k=-1, threshold=0.0)
-            rows.append(
-                probability_row(labels, probabilities, self._class_to_index_, len(self.classes_))
-            )
+        # Always pass a list. For a single string, fastText's predict builds its
+        # result with np.array(..., copy=False), which numpy 2 rejects; the list
+        # form skips that call and scores every text in one pass.
+        all_labels, all_probabilities = self.model_.predict(texts, k=-1, threshold=0.0)
+        rows = [
+            probability_row(labels, probabilities, self._class_to_index_, len(self.classes_))
+            for labels, probabilities in zip(all_labels, all_probabilities, strict=True)
+        ]
         return np.vstack(rows)
 
     # The fitted fastText handle is a pybind11 C++ object with no pickle

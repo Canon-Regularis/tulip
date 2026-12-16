@@ -218,6 +218,35 @@ def test_fit_without_fasttext_names_fasttext_extra(monkeypatch: pytest.MonkeyPat
     assert 'pip install "tulip-dialect[fasttext]"' in str(excinfo.value)
 
 
+class _ListOnlyFastText:
+    """Mimics fastText's predict under numpy 2: a single string fails, a list works."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def predict(
+        self, text: str | list[str], k: int = 1, threshold: float = 0.0
+    ) -> tuple[list[tuple[str, ...]], list[list[float]]]:
+        if isinstance(text, str):
+            raise ValueError("Unable to avoid copy while creating an array as requested.")
+        self.calls.append(list(text))
+        return (
+            [("__label__b", "__label__a") for _ in text],
+            [[0.75, 0.25] for _ in text],
+        )
+
+
+def test_predict_proba_scores_every_text_in_one_list_call() -> None:
+    model = FastTextClassifier()
+    fake = _ListOnlyFastText()
+    model.model_ = fake
+    model.classes_ = np.array(["a", "b"])
+    model._class_to_index_ = {"a": 0, "b": 1}
+    probabilities = model.predict_proba(["ala ma kota", "kaj ta\nidziesz"])
+    assert fake.calls == [["ala ma kota", "kaj ta idziesz"]]
+    assert probabilities == pytest.approx(np.array([[0.25, 0.75], [0.25, 0.75]]))
+
+
 def test_predict_before_fit_raises_tulip_error() -> None:
     with pytest.raises(TulipError, match="not fitted"):
         FastTextClassifier().predict(["ala ma kota"])

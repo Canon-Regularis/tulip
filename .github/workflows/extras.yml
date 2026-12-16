@@ -1,0 +1,56 @@
+name: Extras
+
+# The CI test job installs the light extras and runs `-m "not slow"`, so pull
+# requests stay fast. That leaves tests nothing else runs: the torch numerics,
+# the tiny-BERT attention explainer, fastText, UMAP, and every slow test (the
+# reproducibility gates and the synthetic-audio checks). This workflow runs the
+# whole suite with those extras installed, once a week and on demand
+# (`gh workflow run extras.yml`). It has no push or pull_request trigger, and the
+# Release workflow does not call it, so neither waits on it.
+#
+# TULIP_FORBID_IMPORT_SKIPS=1 (see tests/conftest.py) turns any
+# `pytest.importorskip` skip into a failure. Every optional extra the tests use
+# is installed here, so such a skip can only mean a missing or broken
+# dependency, and a green run means those tests passed rather than skipped.
+
+on:
+  schedule:
+    # Mondays, a few hours after the CodeQL scan.
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: extras-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  extras:
+    runs-on: ubuntu-latest
+    # A local rehearsal (python:3.12-slim) took about 12 minutes to install and
+    # 26 to test; the headroom keeps a slow runner from timing out mid-suite.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # CPU wheels first, from PyTorch's own index: the default PyPI wheel for
+      # Linux bundles CUDA and is several GB. With torch already installed, the
+      # transformers extra keeps it rather than fetching another build.
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      # The CI test job's extras plus the heavy ones it leaves out. speech and
+      # anthropic are absent because no test needs them installed.
+      - run: pip install -e ".[dev,boosting,viz,explain,serve,hf,audio,transformers,fasttext,umap]"
+      # No -m filter, so slow tests run too. A module-level importorskip fails at
+      # collection; --continue-on-collection-errors keeps the rest of the run
+      # going so one missing extra does not hide every other result. No -r flag:
+      # one here would replace the `-ra` in pyproject.toml's addopts, and the
+      # summary would lose its FAILED and ERROR lines.
+      - run: pytest -q --continue-on-collection-errors
+        env:
+          TULIP_FORBID_IMPORT_SKIPS: "1"

@@ -13,11 +13,27 @@ pre-commit install
 
 ```bash
 python -m pytest -q                 # full suite (optional-dep tests skip cleanly)
-python -m pytest -q -m "not slow"   # what CI runs
+python -m pytest -q -m "not slow"   # what CI runs on every pull request
 python -m ruff format src tests     # format
 python -m ruff check src tests      # lint (--fix for autofixes)
 python -m mypy                      # type check (config in pyproject.toml)
 ```
+
+Pull requests skip the slow tests and the heavy extras. The `Extras` workflow
+(`.github/workflows/extras.yml`, job `extras`) covers them: every Monday, and on
+demand with `gh workflow run extras.yml`, it installs CPU torch plus the
+`transformers`, `fasttext` and `umap` extras on top of the pull request set, on
+Python 3.12, and runs the whole suite, slow tests included. It sets `TULIP_FORBID_IMPORT_SKIPS=1`, which
+turns any `pytest.importorskip` skip into a failure, so a green run means those
+tests passed. Set the same variable locally to check that your own install runs
+everything:
+
+```bash
+TULIP_FORBID_IMPORT_SKIPS=1 python -m pytest -q
+```
+
+A test that imports a new optional module with `importorskip` must also have its
+extra installed by that workflow; `tests/test_ci_extras.py` checks this.
 
 The architecture contract is in [docs/architecture.md](architecture.md). It
 covers the module layout, the canonical registry names, and the conventions
