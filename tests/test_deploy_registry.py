@@ -147,6 +147,20 @@ class TestIndexDeterminism:
         assert reopened.resolve("dialect@1").version == "1"
 
 
+class TestRequire:
+    def test_returns_the_registered_entry(self, model_a: Path, tmp_path: Path) -> None:
+        from tulip.deploy._registry_model import _require
+
+        entry = ModelRegistry(tmp_path / "reg").add(model_a, name="dialect", version="1")
+        assert _require([entry], "dialect", "1") is entry
+
+    def test_a_missing_version_names_what_is_absent(self) -> None:
+        from tulip.deploy._registry_model import _require
+
+        with pytest.raises(DataError, match=r"^dialect@2 is not registered$"):
+            _require([], "dialect", "2")
+
+
 class TestRegistryErrorBranches:
     def test_promote_an_unregistered_version_raises(self, tmp_path: Path) -> None:
         registry = ModelRegistry(tmp_path / "reg")

@@ -343,4 +343,4 @@ def make_manifest_experiment_config(
         "output_dir": output_dir,
     }
     fields.update(overrides)
-    return ExperimentConfig(**fields)  # type: ignore[arg-type]
+    return ExperimentConfig.model_validate(fields)

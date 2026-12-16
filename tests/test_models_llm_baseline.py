@@ -178,7 +178,7 @@ def test_set_params_cache_dir_is_honoured_after_a_predict(tmp_path: Path) -> Non
     assert list(dir_b.glob("*.json"))
 
 
-def test_a_full_cache_hit_never_builds_a_client(tmp_path: Path) -> None:
+def test_a_full_cache_hit_never_builds_a_client(tmp_path: Path, monkeypatch: Any) -> None:
     warm = _fitted(tmp_path)
     warm._client_ = _FakeClient()
     warm.predict(_X)
@@ -189,7 +189,7 @@ def test_a_full_cache_hit_never_builds_a_client(tmp_path: Path) -> None:
     def _boom() -> Any:
         raise AssertionError("client must not be built on a full cache hit")
 
-    cold._ensure_client = _boom  # type: ignore[method-assign]
+    monkeypatch.setattr(cold, "_ensure_client", _boom)
     assert list(cold.predict(_X)) == _Y
 
 

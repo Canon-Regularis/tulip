@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
@@ -94,7 +96,7 @@ class TestUniformPolicies:
 
     def test_malformed_entry_raises(self) -> None:
         with pytest.raises(ConfigurationError, match="cannot interpret"):
-            build_text_features([42])  # type: ignore[list-item]
+            build_text_features(cast("Any", [42]))
 
 
 class TestFitTimeValidation:

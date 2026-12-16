@@ -42,6 +42,7 @@ from tulip.deploy._registry_model import (
     _find,
     _Index,
     _meta,
+    _require,
     _restage,
     artifact_digest,
 )
@@ -127,7 +128,7 @@ class ModelRegistry:
             index = self._apply_promotion(index, name, version)
         self._save_index(index)
         logger.info("registered %s@%s (%s) digest=%s", name, version, stage.value, digest[:12])
-        return _find(index.entries, name, version)  # type: ignore[return-value]  # just added
+        return _require(index.entries, name, version)
 
     def promote(self, name: str, version: str, *, stage: Stage = Stage.PRODUCTION) -> RegistryEntry:
         """Move ``(name, version)`` to ``stage``.
@@ -140,8 +141,7 @@ class ModelRegistry:
             DataError: if ``(name, version)`` is not registered.
         """
         index = self._load_index()
-        if _find(index.entries, name, version) is None:
-            raise DataError(f"{name}@{version} is not registered")
+        _require(index.entries, name, version)
         if stage is Stage.PRODUCTION:
             index = self._apply_promotion(index, name, version)
         else:
@@ -153,7 +153,7 @@ class ModelRegistry:
             ]
         self._save_index(index)
         logger.info("promoted %s@%s to %s", name, version, stage.value)
-        return _find(index.entries, name, version)  # type: ignore[return-value]
+        return _require(index.entries, name, version)
 
     def rollback(self, name: str) -> RegistryEntry:
         """Restore the previous production version of ``name`` in one step.
@@ -175,7 +175,7 @@ class ModelRegistry:
         ]
         self._save_index(index)
         logger.info("rolled %s back to %s", name, previous)
-        return _find(index.entries, name, previous)  # type: ignore[return-value]
+        return _require(index.entries, name, previous)
 
     def resolve(self, reference: str) -> RegistryEntry:
         """Resolve a reference to a registered entry.

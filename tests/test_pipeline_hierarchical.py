@@ -21,6 +21,7 @@ from tulip.pipeline.hierarchical import (
     AllOf,
     AlwaysAccept,
     AnyOf,
+    BackoffPolicy,
     ConfidenceThreshold,
     HierarchicalDialectClassifier,
     MarginThreshold,
@@ -55,7 +56,7 @@ def corpus() -> list:
 def _fit(
     corpus: list,
     *,
-    policy: object | None = None,
+    policy: BackoffPolicy | None = None,
     mask_to_coarse: bool = True,
     seed: int = 42,
 ) -> HierarchicalDialectClassifier:
@@ -63,7 +64,7 @@ def _fit(
         levels=LEVELS,
         model="logistic_regression",
         features=FEATURES,
-        policy=policy,  # type: ignore[arg-type]
+        policy=policy,
         mask_to_coarse=mask_to_coarse,
         seed=seed,
     )
@@ -392,8 +393,11 @@ class TestPolicies:
             AnyOf((ConfidenceThreshold(0.9), MarginThreshold(0.05))),
         ],
     )
-    def test_policy_spec_round_trip(self, policy: object) -> None:
-        rebuilt = policy_from_spec(policy.to_spec())  # type: ignore[attr-defined]
+    def test_policy_spec_round_trip(
+        self,
+        policy: ConfidenceThreshold | MarginThreshold | NotAbstained | AlwaysAccept | AllOf | AnyOf,
+    ) -> None:
+        rebuilt = policy_from_spec(policy.to_spec())
         assert rebuilt == policy
 
     def test_policy_from_spec_rejects_unknown_kind(self) -> None:

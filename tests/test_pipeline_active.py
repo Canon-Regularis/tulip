@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -20,9 +21,6 @@ from tulip.pipeline.active import (
     rank_for_labeling,
 )
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 _LABELS = ("podhale", "silesia")
 
 
@@ -37,6 +35,11 @@ class _StubClassifier:
 
     def predict_proba(self, raws: Any) -> np.ndarray:
         return self._proba[: len(list(raws))]
+
+
+def _stub(proba: list[list[float]]) -> DialectClassifier:
+    """The stub, typed as the classifier rank_for_labeling takes (it reads only this surface)."""
+    return cast("DialectClassifier", _StubClassifier(proba))
 
 
 def _pool(*ids: str) -> list[Sample]:
@@ -90,60 +93,60 @@ def test_intensity_gated_rejects_non_text_inputs() -> None:
 
 def test_ranking_is_sorted_by_descending_score() -> None:
     # rows: confident, uncertain, middling -> uncertain ranks first.
-    stub = _StubClassifier([[0.95, 0.05], [0.5, 0.5], [0.7, 0.3]])
-    ranked = rank_for_labeling(stub, _pool("a", "b", "c"), strategy="least_confidence")  # type: ignore[arg-type]
+    stub = _stub([[0.95, 0.05], [0.5, 0.5], [0.7, 0.3]])
+    ranked = rank_for_labeling(stub, _pool("a", "b", "c"), strategy="least_confidence")
     assert [c.sample_id for c in ranked] == ["b", "c", "a"]
     assert all(ranked[i].score >= ranked[i + 1].score for i in range(len(ranked) - 1))
 
 
 def test_ties_break_by_sample_id() -> None:
-    stub = _StubClassifier([[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]])
-    ranked = rank_for_labeling(stub, _pool("z", "a", "m"), strategy="entropy")  # type: ignore[arg-type]
+    stub = _stub([[0.5, 0.5], [0.5, 0.5], [0.5, 0.5]])
+    ranked = rank_for_labeling(stub, _pool("z", "a", "m"), strategy="entropy")
     assert [c.sample_id for c in ranked] == ["a", "m", "z"]  # equal score -> id order
 
 
 def test_budget_keeps_the_top_n() -> None:
-    stub = _StubClassifier([[0.95, 0.05], [0.5, 0.5], [0.7, 0.3]])
-    ranked = rank_for_labeling(stub, _pool("a", "b", "c"), strategy="entropy", budget=2)  # type: ignore[arg-type]
+    stub = _stub([[0.95, 0.05], [0.5, 0.5], [0.7, 0.3]])
+    ranked = rank_for_labeling(stub, _pool("a", "b", "c"), strategy="entropy", budget=2)
     assert len(ranked) == 2
     assert ranked[0].sample_id == "b"
 
 
 def test_budget_must_be_positive() -> None:
-    stub = _StubClassifier([[0.5, 0.5]])
+    stub = _stub([[0.5, 0.5]])
     with pytest.raises(ConfigurationError, match="budget"):
-        rank_for_labeling(stub, _pool("a"), budget=0)  # type: ignore[arg-type]
+        rank_for_labeling(stub, _pool("a"), budget=0)
 
 
 def test_samples_without_the_modality_are_skipped() -> None:
-    stub = _StubClassifier([[0.5, 0.5]])  # only one text sample survives
+    stub = _stub([[0.5, 0.5]])  # only one text sample survives
     text_sample = Sample(id="t", text="baca", speaker_id="s", labels=DialectLabels(), source="p")
     audio_only = Sample(
         id="a",
-        audio_path="clip.wav",  # type: ignore[arg-type]
+        audio_path=Path("clip.wav"),
         speaker_id="s",
         labels=DialectLabels(),
         source="p",
     )
-    ranked = rank_for_labeling(stub, [text_sample, audio_only], strategy="entropy")  # type: ignore[arg-type]
+    ranked = rank_for_labeling(stub, [text_sample, audio_only], strategy="entropy")
     assert [c.sample_id for c in ranked] == ["t"]
 
 
 def test_unknown_strategy_raises() -> None:
-    stub = _StubClassifier([[0.5, 0.5]])
+    stub = _stub([[0.5, 0.5]])
     with pytest.raises(UnknownComponentError):
-        rank_for_labeling(stub, _pool("a"), strategy="does_not_exist")  # type: ignore[arg-type]
+        rank_for_labeling(stub, _pool("a"), strategy="does_not_exist")
 
 
 def test_a_strategy_instance_is_accepted() -> None:
-    stub = _StubClassifier([[0.5, 0.5]])
-    ranked = rank_for_labeling(stub, _pool("a"), strategy=IntensityGated(min_intensity=0.5))  # type: ignore[arg-type]
+    stub = _stub([[0.5, 0.5]])
+    ranked = rank_for_labeling(stub, _pool("a"), strategy=IntensityGated(min_intensity=0.5))
     assert ranked[0].strategy == "intensity_gated"
 
 
 def test_empty_pool_returns_empty() -> None:
-    stub = _StubClassifier([[0.5, 0.5]])
-    assert rank_for_labeling(stub, [], strategy="entropy") == []  # type: ignore[arg-type]
+    stub = _stub([[0.5, 0.5]])
+    assert rank_for_labeling(stub, [], strategy="entropy") == []
 
 
 # --------------------------------------------------------------- integration

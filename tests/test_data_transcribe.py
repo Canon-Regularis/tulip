@@ -121,7 +121,7 @@ def test_default_engine_needs_the_speech_extra(
 
 def test_config_rejects_unknown_fields() -> None:
     with pytest.raises(ValueError):
-        TranscribeConfig(bogus=1)  # type: ignore[call-arg]
+        TranscribeConfig.model_validate({"bogus": 1})
 
 
 def test_cli_data_transcribe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
@@ -15,9 +16,6 @@ from tulip.cli.app import app
 from tulip.core.types import DialectLabels, Explanation, Sample
 from tulip.explain.aggregate import dataset_evidence
 from tulip.labels.taxonomy import LabelLevel
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 runner = CliRunner()
 
@@ -198,7 +196,7 @@ def test_samples_without_text_or_a_gold_label_are_skipped() -> None:
     unlabelled = Sample(id="u", text="PH", speaker_id="s", labels=DialectLabels(), source="syn")
     audio_only = Sample(
         id="a",
-        audio_path="clip.wav",  # type: ignore[arg-type]
+        audio_path=Path("clip.wav"),
         speaker_id="s",
         labels=DialectLabels(dialect="podhale"),
         source="syn",
