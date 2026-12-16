@@ -212,7 +212,9 @@ class TestCards:
         result = runner.invoke(app, ["card", "model", str(model_dir), "--report", str(bad)])
         assert result.exit_code == 1
         assert "Traceback" not in result.output
-        assert "not a valid evaluation report" in result.output
+        # The message starts with the report's path, and the console wraps at 80
+        # columns, so where the phrase breaks depends on how long tmp_path is.
+        assert "not a valid evaluation report" in " ".join(result.output.split())
 
     def test_dataset_card_writes_to_a_file(self, mini_config: Path, tmp_path: Path) -> None:
         assert runner.invoke(app, ["train", str(mini_config)]).exit_code == 0
