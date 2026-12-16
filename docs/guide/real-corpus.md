@@ -86,7 +86,28 @@ tulip repro verify-lock benchmarks/configs/real_text_char.yaml \
     benchmarks/results/real-text-leaderboard/split_lock-real-text-char.json
 tulip repro verify-lock benchmarks/configs/real_text_lexical.yaml \
     benchmarks/results/real-text-leaderboard/split_lock-real-text-lexical.json
+
+# (g) What more annotation would buy: train each config on nested fractions of
+#     its training split and score every point on the same test split.
+tulip learning-curve benchmarks/configs/real_text_char.yaml \
+    --out artifacts/real-text/learning-curve-real-text-char.json
+tulip learning-curve benchmarks/configs/real_text_lexical.yaml \
+    --out artifacts/real-text/learning-curve-real-text-lexical.json
+
+# (h) Does the model learn dialect or corpus? Train on one corpus, test on the
+#     other. dialektarium republishes recordings from dgp, so the two share
+#     informants. The config's deduplication drops identical texts, but the same
+#     informant's other recordings stay in both, so before reading this matrix
+#     remove from one manifest every entry whose informant and village also
+#     appear in the other. Otherwise the off-diagonal cells partly measure shared
+#     speakers, not transfer. The command prints a markdown table, so keep it as
+#     a file.
+tulip transfer benchmarks/configs/real_text_char.yaml --matrix \
+    > artifacts/real-text/transfer-matrix-real-text-char.md
 ```
+
+Steps (g) and (h) stay local, like the bias analysis: their outputs are summaries
+you can quote in the report, not files for `benchmarks/results/`.
 
 ## 3. What to commit
 
