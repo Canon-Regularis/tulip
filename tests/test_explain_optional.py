@@ -225,8 +225,13 @@ def test_attention_runs_on_the_eager_kernel_and_restores_the_model() -> None:
 
 def test_the_model_kernel_is_restored_after_an_error() -> None:
     model = _KernelModel("sdpa")
-    with pytest.raises(RuntimeError), _eager_attention(model):
-        raise RuntimeError("forward pass failed")
+    try:
+        with _eager_attention(model):
+            raise RuntimeError("forward pass failed")
+    except RuntimeError:
+        pass
+    else:
+        pytest.fail("Expected RuntimeError was not raised")
     assert model.config._attn_implementation == "sdpa"
 
 
