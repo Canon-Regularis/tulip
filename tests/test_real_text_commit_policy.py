@@ -10,6 +10,7 @@ the same file.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -118,3 +119,107 @@ def test_every_document_points_at_the_committed_directory(relative: str) -> None
     # The directory path, not the bare board name: the suite file names the board
     # and the runbook's local output paths contain it too.
     assert "results/real-text-leaderboard" in text, f"{relative} does not point at {_RESULTS_DIR}"
+
+
+#: JSON keys under which per-sample content would appear: the sample text and model
+#: inputs, and the fields of tulip's own per-sample predictions dump
+#: (``records`` of id, speaker_id, y_true, y_pred and proba).
+_PER_SAMPLE_KEYS = frozenset(
+    {
+        "audio_path",
+        "id",
+        "ids",
+        "predictions",
+        "proba",
+        "raw",
+        "raws",
+        "records",
+        "samples",
+        "speaker_id",
+        "text",
+        "texts",
+        "y_pred",
+        "y_true",
+    }
+)
+
+
+def _allowed_files() -> set[str]:
+    """Every file the real-text results directory may hold, named after the suite."""
+    allowed = {"README.md", "leaderboard.md", "provenance.json"}
+    for name in _suite_config_names():
+        allowed |= {_lock_name(name), f"significance-{name}.md", f"significance-{name}.json"}
+    return allowed
+
+
+def _per_sample_keys(value: object, trail: str = "") -> list[str]:
+    """Paths to any per-sample key inside a parsed JSON value."""
+    if isinstance(value, dict):
+        found = [f"{trail}/{key}" for key in value if str(key).lower() in _PER_SAMPLE_KEYS]
+        for key, child in value.items():
+            found += _per_sample_keys(child, f"{trail}/{key}")
+        return found
+    if isinstance(value, list):
+        return [
+            hit
+            for index, child in enumerate(value)
+            for hit in _per_sample_keys(child, f"{trail}[{index}]")
+        ]
+    return []
+
+
+def _violations(directory: Path) -> list[str]:
+    """Why ``directory`` holds more than the digests and aggregates the policy allows."""
+    problems = []
+    allowed = _allowed_files()
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        relative = path.relative_to(directory).as_posix()
+        if relative not in allowed:
+            problems.append(f"{relative}: not a digest or aggregate the policy allows")
+        elif path.suffix == ".json":
+            keys = _per_sample_keys(json.loads(path.read_text(encoding="utf-8")))
+            problems += [f"{relative}: holds per-sample data at {key}" for key in keys]
+    return problems
+
+
+def test_the_committed_results_hold_only_digests_and_aggregates() -> None:
+    assert _violations(_ROOT / _RESULTS_DIR) == []
+
+
+def test_a_per_sample_file_or_field_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("policy", encoding="utf-8")
+    (tmp_path / "predictions_test.json").write_text("{}", encoding="utf-8")
+    name = _suite_config_names()[0]
+    (tmp_path / f"significance-{name}.json").write_text(
+        '{"comparisons": [{"model": "x", "samples": [{"text": "kaj"}]}]}', encoding="utf-8"
+    )
+    problems = _violations(tmp_path)
+    assert any(p.startswith("predictions_test.json:") for p in problems), problems
+    assert any("/samples" in p for p in problems), problems
+    assert any("/text" in p for p in problems), problems
+
+
+def test_a_predictions_dump_under_an_allowed_name_is_refused(tmp_path: Path) -> None:
+    # The shape tulip writes for per-sample predictions (predictions_test.json),
+    # saved under a name the allow-list accepts, must still be caught by content.
+    name = _suite_config_names()[0]
+    (tmp_path / f"significance-{name}.json").write_text(
+        json.dumps(
+            {
+                "labels": ["podhale", "kurpie"],
+                "records": [
+                    {
+                        "id": "dgp-001",
+                        "speaker_id": "inf-07",
+                        "y_true": "podhale",
+                        "y_pred": "kurpie",
+                        "proba": [0.4, 0.6],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    problems = _violations(tmp_path)
+    for key in ("records", "id", "speaker_id", "y_true", "y_pred", "proba"):
+        assert any(p.endswith(f"/{key}") for p in problems), (key, problems)
