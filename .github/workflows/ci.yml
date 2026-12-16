@@ -36,7 +36,7 @@ jobs:
       - run: lint-imports
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +46,16 @@ jobs:
         # floor was raised to 3.11 deliberately (not by papering over an untested
         # 3.10), and 3.11 is the lowest matrix entry, so the declared floor is
         # exercised on every run.
+        os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+        # tulip is also developed on Windows and has Windows-only paths (the
+        # drive guard for downloaded clip names, closing a file before it is
+        # unlinked, the serve temp files), so one Windows entry runs on the
+        # development Python. .gitattributes checks every text file out with LF,
+        # so committed artifacts and config digests match the Linux entries.
+        include:
+          - os: windows-latest
+            python-version: "3.14"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -67,8 +76,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          # upload-artifact@v4 errors on duplicate names across matrix jobs.
-          name: coverage-${{ matrix.python-version }}
+          # upload-artifact@v4 errors on duplicate names across matrix jobs, and
+          # 3.14 runs on two operating systems.
+          name: coverage-${{ matrix.os }}-${{ matrix.python-version }}
           path: coverage.xml
           if-no-files-found: error
 
