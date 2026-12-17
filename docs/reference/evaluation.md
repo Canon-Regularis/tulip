@@ -47,6 +47,17 @@ be compared and saved. Leaderboards and cards render byte-stable markdown.
 
 ::: tulip.evaluation.write_significance
 
+## Traceable reports
+
+`tulip card report` renders a Markdown template whose numbers are markers that
+read committed aggregates, so rendering again after a board is regenerated quotes
+the new figures. A number typed straight into the prose, or a marker that does not
+resolve, fails the render, and `--check --out FILE` fails when FILE is not the
+current render, so a stale copy is caught. The technical report template is
+`reports/technical-report.md`.
+
+::: tulip.evaluation.report_refs
+
 ## Multi-track leaderboards
 
 One ranking per input modality. A text model and an audio model never compete on

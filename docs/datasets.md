@@ -451,8 +451,9 @@ tulip leaderboard benchmarks/real_text_suite.yaml --out artifacts/real-text
 Its inputs are not in the repository, so CI never runs it and it makes no
 byte-for-byte reproducibility claim. Once someone holding the corpora has run it,
 only its digests and aggregates are committed: `leaderboard.md`,
-`provenance.json`, the `significance-*` files, and one split lock per config
-(`split_lock-real-text-char.json`, `split_lock-real-text-lexical.json`), under
+`provenance.json`, the `significance-*` files, one split lock per config
+(`split_lock-real-text-char.json`, `split_lock-real-text-lexical.json`), and the
+aggregate analysis JSON under `analyses/`, all under
 `benchmarks/results/real-text-leaderboard/`. That directory's README holds the
 policy, and `tulip repro verify-lock` rebuilds a config's split from your local
 data and checks it against the committed lock. See `benchmarks/README.md`.

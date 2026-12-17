@@ -17,6 +17,17 @@ Changelog, and the project follows Semantic Versioning.
   (HerBERT) and an `audio_neural` track (wav2vec2) in the real tracked suite, each
   on the classical split with its own majority floor. A neural board's provenance
   records the installed torch, transformers, and torchaudio versions.
+- Traceable reports: `tulip card report` renders a template whose every number
+  reads a committed aggregate, and refuses a number typed into the prose. The
+  technical report template, `reports/technical-report.md`, drafts the corpora,
+  protocol, and limitations, and quotes every result through such markers.
+- Committed analysis aggregates: `tulip transfer --out` saves the transfer scores
+  as JSON, `tulip analyze --aggregates-only` writes subgroup fairness, hierarchical
+  credit, and power without any per-sample field or speaker name, `tulip card
+  report --check --out FILE` fails when a rendered report is stale, and the
+  real-text board's
+  `analyses/` folder may hold learning-curve, transfer, robustness, contrast, and
+  fairness JSON.
 
 ### Changed
 
@@ -25,6 +36,8 @@ Changelog, and the project follows Semantic Versioning.
 - A transformer or speech model given a feature matrix now fails with a clear
   error instead of training on the matrix's printed form.
 - `tulip efficiency` counts the parameters of a fine-tuned neural model.
+- The real tracked suite and its audio and transcribed-speech configs now say what
+  the policy does: only each track's aggregates are committed.
 
 ## [0.1.0] - 2026-12-04
 

@@ -7,12 +7,14 @@
 #   tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr
 #
 # Like the other real tracks it needs the dialektarium corpus under data/raw/
-# (issue #38 tracks acquiring it), so it does not run on a clean checkout and its
-# board is not committed. The transcribed manifest keeps each clip's speaker and
-# labels, so this track splits the same speakers the audio track does.
+# (issue #38 tracks acquiring it), so it does not run on a clean checkout and CI
+# never regenerates its board; only its aggregates are committed (see
+# benchmarks/real_tracked_suite.yaml). The transcribed manifest keeps each
+# clip's speaker and labels, so this track splits the same speakers the audio
+# track does.
 #
-# output_dir points into the gitignored artifacts/ tree: this track's numbers
-# are yours to reproduce locally, not a shared reference point.
+# output_dir points into the gitignored artifacts/ tree, which holds the build
+# (models and splits) and never leaves your machine.
 name: real-transcribed-char
 seed: 42
 task: text

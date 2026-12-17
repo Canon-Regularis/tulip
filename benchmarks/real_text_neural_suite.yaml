@@ -13,7 +13,8 @@
 # significance table compares its models with that track's own majority floor.
 # HerBERT is pinned to one Hub commit, and its provenance records the installed
 # torch and transformers. It needs the `transformers` extra and a GPU, and only
-# the aggregates are ever committed; see docs/guide/real-corpus.md.
+# each track's aggregates are ever committed, under
+# benchmarks/results/real-text-neural/<track>/; see docs/guide/real-corpus.md.
 name: real-text-neural
 
 tracks:

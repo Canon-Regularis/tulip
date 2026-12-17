@@ -37,7 +37,8 @@ _DOCUMENTS = (
 
 #: Wording that says the board commits nothing, which the policy rules out.
 _NOTHING_COMMITTED = re.compile(
-    r"board\s+is\s+not\s+committed|nothing\b[^.]*?\bis\s+committed", re.IGNORECASE
+    r"board\s+is\s+(?:\w+\s+and\s+)?not\s+committed|nothing\b[^.]*?\bis\s+committed",
+    re.IGNORECASE,
 )
 
 _COMMENT_MARKER = re.compile(r"^[ \t]*#+", re.MULTILINE)
@@ -162,13 +163,35 @@ def _allowed_files() -> set[str]:
     allowed = {"README.md", "leaderboard.md", "provenance.json"}
     for name in _suite_config_names():
         allowed |= {_lock_name(name), f"significance-{name}.md", f"significance-{name}.json"}
+        allowed |= {
+            f"analyses/{kind}-{name}.json"
+            for kind in ("learning-curve", "transfer", "robustness", "fairness")
+        }
     return allowed
 
 
+#: A dialect-pair contrast in ``analyses/``; the dialects are taxonomy keys.
+_CONTRAST = re.compile(r"analyses/contrast-[a-z_]+-[a-z_]+\.json")
+
+
+#: Fields of a slice row that name its group: a sample or speaker when the row
+#: slices by a per-sample dimension.
+_GROUP_NAME_FIELDS = ("value", "best_group", "worst_group")
+
+
 def _per_sample_keys(value: object, trail: str = "") -> list[str]:
-    """Paths to any per-sample key inside a parsed JSON value."""
+    """Paths to any per-sample key inside a parsed JSON value.
+
+    A slice row can also name a sample in a value rather than a key, as in
+    ``{"dimension": "speaker_id", "value": "<speaker>"}``, so a row sliced by a
+    per-sample dimension must leave its group names empty.
+    """
     if isinstance(value, dict):
         found = [f"{trail}/{key}" for key in value if str(key).lower() in _PER_SAMPLE_KEYS]
+        if str(value.get("dimension", "")).lower() in _PER_SAMPLE_KEYS:
+            found += [
+                f"{trail}/{field}" for field in _GROUP_NAME_FIELDS if value.get(field) is not None
+            ]
         for key, child in value.items():
             found += _per_sample_keys(child, f"{trail}/{key}")
         return found
@@ -187,7 +210,7 @@ def _violations(directory: Path) -> list[str]:
     allowed = _allowed_files()
     for path in sorted(p for p in directory.rglob("*") if p.is_file()):
         relative = path.relative_to(directory).as_posix()
-        if relative not in allowed:
+        if relative not in allowed and not _CONTRAST.fullmatch(relative):
             problems.append(f"{relative}: not a digest or aggregate the policy allows")
         elif path.suffix == ".json":
             keys = _per_sample_keys(json.loads(path.read_text(encoding="utf-8")))
@@ -236,3 +259,86 @@ def test_a_predictions_dump_under_an_allowed_name_is_refused(tmp_path: Path) -> 
     problems = _violations(tmp_path)
     for key in ("records", "id", "speaker_id", "y_true", "y_pred", "proba"):
         assert any(p.endswith(f"/{key}") for p in problems), (key, problems)
+
+
+def test_the_analyses_named_in_the_policy_are_allowed(tmp_path: Path) -> None:
+    name = _suite_config_names()[0]
+    analyses = tmp_path / "analyses"
+    analyses.mkdir()
+    for kind in ("learning-curve", "transfer", "robustness", "fairness"):
+        (analyses / f"{kind}-{name}.json").write_text('{"points": []}', encoding="utf-8")
+    (analyses / "contrast-podhale-silesia.json").write_text('{"features": []}', encoding="utf-8")
+    assert _violations(tmp_path) == []
+
+
+def test_an_unlisted_analysis_or_a_per_sample_field_in_one_is_refused(tmp_path: Path) -> None:
+    analyses = tmp_path / "analyses"
+    analyses.mkdir()
+    (analyses / "notes.json").write_text("{}", encoding="utf-8")
+    name = _suite_config_names()[0]
+    (analyses / f"fairness-{name}.json").write_text(
+        '{"errors": {"hardest_errors": [{"id": "d01", "text": "kaj"}]}}', encoding="utf-8"
+    )
+    problems = _violations(tmp_path)
+    assert any(p.startswith("analyses/notes.json:") for p in problems), problems
+    assert any("/id" in p for p in problems), problems
+
+
+def test_a_speaker_named_in_a_slice_value_is_refused(tmp_path: Path) -> None:
+    analyses = tmp_path / "analyses"
+    analyses.mkdir()
+    name = _suite_config_names()[0]
+    payload = {
+        "errors": {"slices": [{"dimension": "speaker_id", "value": "inf-02", "n": 1}]},
+        "fairness": {
+            "dimensions": [
+                {"dimension": "speaker_id", "best_group": "inf-01", "worst_group": None},
+                {"dimension": "region", "best_group": "south", "worst_group": "north"},
+            ]
+        },
+    }
+    (analyses / f"fairness-{name}.json").write_text(json.dumps(payload), encoding="utf-8")
+    problems = _violations(tmp_path)
+    assert any("slices[0]/value" in p for p in problems), problems
+    assert any("dimensions[0]/best_group" in p for p in problems), problems
+    assert not any("worst_group" in p or "dimensions[1]" in p for p in problems), problems
+
+
+#: What a committed real tracked board (neural, multi-modality) may hold.
+_TRACKED_BOARD_FILE = re.compile(
+    r"README\.md|leaderboard-tracks\.md"
+    r"|[a-z_]+/(leaderboard\.md|provenance\.json|significance-[a-z0-9-]+\.(md|json))"
+)
+
+
+def _tracked_board_violations(directory: Path) -> list[str]:
+    problems = []
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        relative = path.relative_to(directory).as_posix()
+        if not _TRACKED_BOARD_FILE.fullmatch(relative):
+            problems.append(f"{relative}: not a track aggregate the policy allows")
+        elif path.suffix == ".json":
+            keys = _per_sample_keys(json.loads(path.read_text(encoding="utf-8")))
+            problems += [f"{relative}: holds per-sample data at {key}" for key in keys]
+    return problems
+
+
+def test_every_other_real_board_holds_only_track_aggregates() -> None:
+    results = _ROOT / "benchmarks" / "results"
+    for board in sorted(results.glob("real-*")):
+        if board.name != "real-text-leaderboard":
+            assert _tracked_board_violations(board) == [], board.name
+
+
+def test_a_tracked_board_refuses_models_and_raw_dumps(tmp_path: Path) -> None:
+    track = tmp_path / "text_neural"
+    track.mkdir()
+    (track / "provenance.json").write_text("{}", encoding="utf-8")
+    (track / "leaderboard.json").write_text("{}", encoding="utf-8")
+    (track / "significance-real-text-neural.json").write_text(
+        '{"records": [{"id": "x"}]}', encoding="utf-8"
+    )
+    problems = _tracked_board_violations(tmp_path)
+    assert any(p.startswith("text_neural/leaderboard.json:") for p in problems), problems
+    assert any("/records" in p for p in problems), problems
+    assert not any(p.startswith("text_neural/provenance.json") for p in problems), problems

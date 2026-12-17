@@ -9,6 +9,16 @@ import typer
 
 from tulip.cli._context import _console, _tulip_errors, app
 
+#: Fields holding one entry per sample, left out of ``--aggregates-only`` output.
+_PER_SAMPLE_SELECTIVE = {"curve"}
+_PER_SAMPLE_ERRORS = {"hardest_errors", "least_confident"}
+
+#: Slice dimensions whose group names identify a person, not a population.
+_IDENTIFYING_DIMENSIONS = frozenset({"speaker_id"})
+
+#: Rounding for committed analysis aggregates, matching the boards.
+_AGGREGATE_DIGITS = 6
+
 
 @app.command()
 @_tulip_errors
@@ -30,6 +40,12 @@ def analyze(
     out: Path | None = typer.Option(
         None, "--out", help="Write the reports to this file instead of the console."
     ),
+    aggregates_only: bool = typer.Option(
+        False,
+        "--aggregates-only",
+        help="With --json: drop every per-sample field (examples, the risk curve, speaker "
+        "names) and round the rest, so the output can be committed.",
+    ),
 ) -> None:
     """Analyse a saved per-sample predictions dump: selective prediction + errors.
 
@@ -39,6 +55,12 @@ def analyze(
     fairness metrics). ``--hierarchical`` adds partial credit for a family-correct
     dialect miss; ``--power`` reports the smallest detectable accuracy gap;
     ``--fairness`` reports the worst-versus-best subgroup gap per slice.
+
+    ``--aggregates-only`` (with ``--json``) keeps only corpus-level numbers: the
+    hardest and least confident examples and the per-sample risk-coverage curve
+    are dropped, per-speaker slices are dropped and the speaker disparity keeps
+    its gap but not the speakers' names, and floats are rounded, so the file can
+    sit beside a committed board without carrying any sample or speaker.
     """
     from tulip.evaluation.error_analysis import error_report
     from tulip.evaluation.fairness import fairness_report
@@ -58,17 +80,30 @@ def analyze(
     mde = minimum_detectable_effect(len(predictions)) if power else None
     fair = fairness_report(predictions) if fairness else None
 
+    if aggregates_only and not json_output:
+        from tulip.core.exceptions import ConfigurationError
+
+        raise ConfigurationError("--aggregates-only shapes the JSON output; add --json")
+
     if json_output:
         payload: dict[str, Any] = {
-            "selective": selective.model_dump(),
-            "errors": errors.model_dump(),
+            "selective": selective.model_dump(
+                mode="json", exclude=_PER_SAMPLE_SELECTIVE if aggregates_only else None
+            ),
+            "errors": errors.model_dump(
+                mode="json", exclude=_PER_SAMPLE_ERRORS if aggregates_only else None
+            ),
         }
         if hier is not None:
-            payload["hierarchical"] = hier.model_dump()
+            payload["hierarchical"] = hier.model_dump(mode="json")
         if mde is not None:
-            payload["power"] = mde.model_dump()
+            payload["power"] = mde.model_dump(mode="json")
         if fair is not None:
-            payload["fairness"] = fair.model_dump()
+            payload["fairness"] = fair.model_dump(mode="json")
+        if aggregates_only:
+            from tulip._serialize import round_floats
+
+            payload = round_floats(_without_identities(payload), _AGGREGATE_DIGITS)
         if out is not None:
             from tulip._serialize import write_sorted_json
 
@@ -92,3 +127,22 @@ def analyze(
         if index:
             _console.print()
         _console.print(section)
+
+
+def _without_identities(payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop slices named after a speaker, and the speaker names in a disparity.
+
+    A slice per speaker gives that speaker's accuracy, and with one sample it gives
+    that sample's outcome. The disparity across speakers is still a population
+    number, so it keeps its gap and ratio and loses only who was best and worst.
+    """
+    errors = payload["errors"]
+    errors["slices"] = [
+        row for row in errors["slices"] if row["dimension"] not in _IDENTIFYING_DIMENSIONS
+    ]
+    fairness = payload.get("fairness")
+    if fairness is not None:
+        for row in fairness["dimensions"]:
+            if row["dimension"] in _IDENTIFYING_DIMENSIONS:
+                row["best_group"] = row["worst_group"] = None
+    return payload
