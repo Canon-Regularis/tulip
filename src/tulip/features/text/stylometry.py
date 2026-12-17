@@ -153,6 +153,10 @@ class StylometryExtractor(TransformerMixin, BaseEstimator):
         """No-op fit (the extractor is stateless); returns ``self``."""
         return self
 
+    def __sklearn_is_fitted__(self) -> bool:
+        """Signal that this stateless transformer is ready to transform."""
+        return True
+
     def transform(self, X: Sequence[str]) -> np.ndarray:
         """Compute stylometric vectors for each document.
 

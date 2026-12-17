@@ -10,6 +10,7 @@ import pytest
 from conftest import make_samples
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Prediction, Sample, TaskType
+from tulip.features import TEXT_FEATURES
 from tulip.labels.taxonomy import LabelLevel
 from tulip.pipeline import DialectClassifier
 
@@ -181,6 +182,18 @@ class TestExplain:
 
         with pytest.raises(UnknownComponentError):
             fitted.explain(PODHALE_QUERY, method="topp_tfidf")
+
+
+@pytest.mark.parametrize("feature", TEXT_FEATURES.names())
+def test_top_tfidf_explains_each_registered_text_feature(feature: str) -> None:
+    features = list(dict.fromkeys(("char_tfidf", feature)))
+    classifier = DialectClassifier(model="logistic_regression", features=features).fit(
+        make_samples(repeats=3)
+    )
+
+    explanation = classifier.explain(PODHALE_QUERY, method="top_tfidf")
+
+    assert explanation.attributions
 
 
 class TestPersistence:
