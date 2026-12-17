@@ -11,7 +11,10 @@
 # The listen port honours the PORT environment variable (Hugging Face Spaces
 # sets one), defaulting to 8000. Guards (auth, rate limits, CORS, security
 # headers) are configured with TULIP_SERVE_* environment variables.
-FROM python:3.12-slim
+# The official python image, pulled from AWS's public mirror of Docker Hub's
+# library: CI runners share IPs, and Docker Hub rate-limits them (429) often
+# enough to fail builds. Same image, no account needed.
+FROM public.ecr.aws/docker/library/python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

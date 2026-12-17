@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import ValidationError
@@ -97,8 +97,10 @@ def test_summary_line_without_metadata_has_no_prefix() -> None:
 
 
 def test_report_is_frozen(report: EvaluationReport) -> None:
+    # Typed loosely on purpose: assigning to a frozen field is what is under test.
+    frozen: Any = report
     with pytest.raises(ValidationError):
-        report.accuracy = 0.0  # type: ignore[misc]
+        frozen.accuracy = 0.0
 
 
 def test_misaligned_confusion_rejected() -> None:

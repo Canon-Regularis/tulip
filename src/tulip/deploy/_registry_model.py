@@ -112,6 +112,18 @@ def _find(entries: Sequence[RegistryEntry], name: str, version: str) -> Registry
     )
 
 
+def _require(entries: Sequence[RegistryEntry], name: str, version: str) -> RegistryEntry:
+    """The entry for ``(name, version)``.
+
+    Raises:
+        DataError: if ``(name, version)`` is not registered.
+    """
+    entry = _find(entries, name, version)
+    if entry is None:
+        raise DataError(f"{name}@{version} is not registered")
+    return entry
+
+
 def _meta(sidecar: dict[str, Any], key: str) -> str | None:
     """A value from the sidecar's user ``metadata`` block, coerced to ``str``."""
     metadata = sidecar.get("metadata")

@@ -16,7 +16,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 import typer
 from rich.console import Console
@@ -59,7 +59,7 @@ app.add_typer(explainers_app, name="explainers")
 _console = Console()
 _errors = Console(stderr=True, style="bold red")
 
-_CommandT = TypeVar("_CommandT", bound=Callable[..., None])
+_P = ParamSpec("_P")
 
 
 @dataclass
@@ -72,11 +72,11 @@ class _State:
 _state = _State()
 
 
-def _tulip_errors(command: _CommandT) -> _CommandT:
+def _tulip_errors(command: Callable[_P, None]) -> Callable[_P, None]:
     """Decorate a command with the uniform TulipError boundary."""
 
     @functools.wraps(command)
-    def wrapper(*args: Any, **kwargs: Any) -> None:
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> None:
         try:
             command(*args, **kwargs)
         except TulipError as exc:
@@ -89,7 +89,7 @@ def _tulip_errors(command: _CommandT) -> _CommandT:
             _errors.print(f"error: {escape(str(exc))}")
             raise typer.Exit(code=1) from exc
 
-    return wrapper  # type: ignore[return-value]  # functools.wraps preserves the signature
+    return wrapper
 
 
 def _print_version(value: bool) -> None:

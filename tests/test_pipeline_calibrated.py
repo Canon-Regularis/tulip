@@ -9,6 +9,7 @@ tulip helper.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import pytest
@@ -26,7 +27,10 @@ from tulip.models.calibration import (
 )
 from tulip.pipeline import DialectClassifier, evaluate_samples
 from tulip.pipeline.calibrated import CalibratedClassifier
-from tulip.pipeline.protocols import SamplePredictor
+from tulip.pipeline.protocols import CalibratableClassifier, SamplePredictor
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 #: The three calibrator implementations, exercised against the shared contract.
 CALIBRATOR_FACTORIES = [IdentityCalibrator, TemperatureScaling, IsotonicCalibrator]
@@ -82,8 +86,13 @@ class _ConstProbaBase:
         self._row = np.asarray(row, dtype=float)
         self.target = target
 
-    def predict_proba(self, raws: object) -> np.ndarray:
-        return np.tile(self._row, (len(list(raws)), 1))  # type: ignore[arg-type]
+    def predict_proba(self, raws: Sequence[object]) -> np.ndarray:
+        return np.tile(self._row, (len(list(raws)), 1))
+
+
+def _base(classes: tuple[str, ...], row: object) -> CalibratableClassifier:
+    """The stand-in, typed as the classifier CalibratedClassifier wraps."""
+    return cast("CalibratableClassifier", _ConstProbaBase(classes=classes, row=row))
 
 
 @pytest.fixture
@@ -202,8 +211,8 @@ def test_calibrated_abstention_softens_top_below_threshold() -> None:
     assert calibrated_top < raw_top  # softening lowered the peak
     threshold = (calibrated_top + raw_top) / 2.0
 
-    base = _ConstProbaBase(classes=("podhale", "silesia", "kurpie"), row=raw_row)
-    wrapped = CalibratedClassifier(base, temperature, abstain_threshold=threshold)  # type: ignore[arg-type]
+    base = _base(classes=("podhale", "silesia", "kurpie"), row=raw_row)
+    wrapped = CalibratedClassifier(base, temperature, abstain_threshold=threshold)
     prediction = wrapped.predict_batch(["dowolny tekst"])[0]
     assert prediction.abstained
     assert prediction.label is None
@@ -211,21 +220,21 @@ def test_calibrated_abstention_softens_top_below_threshold() -> None:
     # Control: the identical base without softening keeps the top above the
     # threshold, so the abstention above is caused by calibration, not the base.
     identity = IdentityCalibrator().fit(raw_row[None, :], np.array([0]))
-    control = CalibratedClassifier(base, identity, abstain_threshold=threshold)  # type: ignore[arg-type]
+    control = CalibratedClassifier(base, identity, abstain_threshold=threshold)
     kept = control.predict_batch(["dowolny tekst"])[0]
     assert not kept.abstained
     assert kept.label == "podhale"
 
 
 def test_none_calibrator_installs_identity_null_object() -> None:
-    base = _ConstProbaBase(classes=("a", "b"), row=[0.7, 0.3])
-    assert isinstance(CalibratedClassifier(base).calibrator, IdentityCalibrator)  # type: ignore[arg-type]
+    base = _base(classes=("a", "b"), row=[0.7, 0.3])
+    assert isinstance(CalibratedClassifier(base).calibrator, IdentityCalibrator)
 
 
 def test_out_of_range_threshold_raises_configuration_error() -> None:
-    base = _ConstProbaBase(classes=("a", "b"), row=[0.7, 0.3])
+    base = _base(classes=("a", "b"), row=[0.7, 0.3])
     with pytest.raises(ConfigurationError):
-        CalibratedClassifier(base, abstain_threshold=1.5)  # type: ignore[arg-type]
+        CalibratedClassifier(base, abstain_threshold=1.5)
 
 
 def test_wrapped_is_sample_predictor_but_not_a_classifier(
@@ -285,8 +294,8 @@ def test_fit_calibration_rejects_empty_and_labelless_sets() -> None:
 
 
 def test_predict_samples_missing_modality_raises_data_error() -> None:
-    base = _ConstProbaBase(classes=("a", "b"), row=[0.7, 0.3])  # text task
-    wrapped = CalibratedClassifier(base, IdentityCalibrator())  # type: ignore[arg-type]
+    base = _base(classes=("a", "b"), row=[0.7, 0.3])  # text task
+    wrapped = CalibratedClassifier(base, IdentityCalibrator())
     audio_only = Sample(id="a1", audio_path=Path("nagranie.wav"))
     with pytest.raises(DataError):
         wrapped.predict_samples([audio_only])

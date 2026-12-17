@@ -7,7 +7,10 @@
 # the image on the platform that produced the committed board for an exact match.
 # On any platform the run still proves the whole pipeline builds the dataset,
 # trains, and renders the board end to end from source alone.
-FROM python:3.12-slim
+# The official python image, pulled from AWS's public mirror of Docker Hub's
+# library: CI runners share IPs, and Docker Hub rate-limits them (429) often
+# enough to fail builds. Same image, no account needed.
+FROM public.ecr.aws/docker/library/python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

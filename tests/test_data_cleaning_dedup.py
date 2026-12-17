@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from tulip.core.types import DialectLabels, Sample
 from tulip.data.cleaning import TextCleaner
 from tulip.data.dedup import deduplicate_samples, shingle_jaccard
@@ -11,7 +13,7 @@ def _sample(sample_id: str, text: str | None, speaker: str = "spk-1") -> Sample:
     return Sample(
         id=sample_id,
         text=text,
-        audio_path=None if text is not None else "clip.wav",  # type: ignore[arg-type]
+        audio_path=None if text is not None else Path("clip.wav"),
         speaker_id=speaker,
         labels=DialectLabels(dialect="podhale"),
         source="test",
