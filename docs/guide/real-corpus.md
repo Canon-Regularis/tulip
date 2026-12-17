@@ -89,10 +89,12 @@ tulip repro verify-lock benchmarks/configs/real_text_lexical.yaml \
 
 # (g) What more annotation would buy: train each config on nested fractions of
 #     its training split and score every point on the same test split.
+A=benchmarks/results/real-text-leaderboard/analyses
+mkdir -p $A
 tulip learning-curve benchmarks/configs/real_text_char.yaml \
-    --out artifacts/real-text/learning-curve-real-text-char.json
+    --out $A/learning-curve-real-text-char.json
 tulip learning-curve benchmarks/configs/real_text_lexical.yaml \
-    --out artifacts/real-text/learning-curve-real-text-lexical.json
+    --out $A/learning-curve-real-text-lexical.json
 
 # (h) Does the model learn dialect or corpus? Train on one corpus, test on the
 #     other. dialektarium republishes recordings from dgp, so the two share
@@ -100,21 +102,40 @@ tulip learning-curve benchmarks/configs/real_text_lexical.yaml \
 #     informant's other recordings stay in both, so before reading this matrix
 #     remove from one manifest every entry whose informant and village also
 #     appear in the other. Otherwise the off-diagonal cells partly measure shared
-#     speakers, not transfer. The command prints a markdown table, so keep it as
-#     a file.
+#     speakers, not transfer.
 tulip transfer benchmarks/configs/real_text_char.yaml --matrix \
-    > artifacts/real-text/transfer-matrix-real-text-char.md
+    --out $A/transfer-real-text-char.json
+
+# (i) How does accuracy hold up as dialect rewrite rules reach more of each text?
+tulip robustness benchmarks/configs/real_text_char.yaml --out artifacts/real-text
+cp artifacts/real-text/robustness-real-text-char.json $A/
+
+# (j) Which features separate two dialects most (one file per pair you report)?
+tulip contrast artifacts/benchmarks/real-text-char/splits/train.jsonl podhale silesia \
+    --out $A/contrast-podhale-silesia.json
+
+# (k) Subgroup fairness, hierarchical credit and power, as aggregates only: the
+#     predictions file from (c) holds per-sample data and stays local.
+tulip analyze artifacts/benchmarks/real-text-char/predictions_test.json \
+    --fairness --hierarchical --power --json --aggregates-only \
+    --out $A/fairness-real-text-char.json
 ```
 
-Steps (g) and (h) stay local, like the bias analysis: their outputs are summaries
-you can quote in the report, not files for `benchmarks/results/`.
+Steps (g) to (k) write only aggregate JSON into
+`benchmarks/results/real-text-leaderboard/analyses/`: numbers per curve point,
+matrix cell, perturbation level, feature, or subgroup, never per sample. Those
+files are what the technical report quotes (see `reports/technical-report.md`).
 
 ## 3. What to commit
 
 Commit only the digests and aggregates under
 `benchmarks/results/real-text-leaderboard/`: one split lock per config
 (`split_lock-real-text-char.json`, `split_lock-real-text-lexical.json`),
-`provenance.json`, `leaderboard.md`, and `significance-*`. Also commit the
+`provenance.json`, `leaderboard.md`, `significance-*`, and the aggregate JSON that
+steps (g) to (k) write under `analyses/`. Once the neural rows exist, also commit
+the track aggregates that section 5 step (f) copies into
+`benchmarks/results/real-text-neural/` and
+`benchmarks/results/real-tracked-leaderboard/`. Also commit the
 assembled `docs/benchmark.md` and the filled-in datasheets. Never commit the corpus
 text, audio, the per-sample predictions, or `leaderboard.json` (it carries
 timings). `benchmarks/results/real-text-leaderboard/README.md` is where the policy
@@ -160,11 +181,26 @@ tulip train benchmarks/configs/real_text_neural.yaml
 tulip efficiency artifacts/benchmarks/real-text-neural/model \
     artifacts/benchmarks/real-text-neural/splits/test.jsonl \
     --model herbert --out artifacts/real-text/efficiency-herbert.json
+
+# (f) Copy only each track's aggregates beside the classical board, where the
+#     technical report reads them.
+for board in real-text/real-text-neural real-tracked/real-tracked-leaderboard; do
+    dest=benchmarks/results/$(basename "$board")
+    mkdir -p "$dest"
+    cp "artifacts/$board/leaderboard-tracks.md" "$dest/"
+    for track in artifacts/"$board"/*/; do
+        mkdir -p "$dest/$(basename "$track")"
+        cp "$track"leaderboard.md "$track"provenance.json "$track"significance-* \
+            "$dest/$(basename "$track")/"
+    done
+done
 ```
 
 Each neural board's `provenance.json` records the pinned competitors with their
 params and, under `environment.neural_dependencies`, the installed `torch`,
 `transformers` (and, for speech, `torchaudio`) versions, so the exact CUDA build is
 on record. The commit policy is unchanged: only the aggregates of each track
-(`leaderboard.md`, `provenance.json`, `significance-*`) go under
-`benchmarks/results/`, never models, predictions, or `leaderboard.json`.
+(`leaderboard.md`, `provenance.json`, `significance-*`) and the board's
+`leaderboard-tracks.md` go under `benchmarks/results/real-text-neural/` and
+`benchmarks/results/real-tracked-leaderboard/`, never models, predictions, or
+`leaderboard.json`.

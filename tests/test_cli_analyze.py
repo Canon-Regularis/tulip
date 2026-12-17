@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from typer.testing import CliRunner
 
+from test_real_text_commit_policy import _per_sample_keys
 from tulip.cli.app import app
 from tulip.evaluation.predictions import PredictionRecord, SplitPredictions
 
@@ -18,7 +19,13 @@ runner = CliRunner()
 _LABELS = ("kashubia", "podhale", "spisz")
 
 
-def _record(sample_id: str, y_true: str, y_pred: str, confidence: float = 0.8) -> PredictionRecord:
+def _record(
+    sample_id: str,
+    y_true: str,
+    y_pred: str,
+    confidence: float = 0.8,
+    speaker: str = "spk0",
+) -> PredictionRecord:
     rest = (1.0 - confidence) / (len(_LABELS) - 1)
     proba = tuple(confidence if label == y_pred else rest for label in _LABELS)
     return PredictionRecord(
@@ -27,18 +34,18 @@ def _record(sample_id: str, y_true: str, y_pred: str, confidence: float = 0.8) -
         y_pred=y_pred,
         proba=proba,
         source="syn",
-        speaker_id="spk0",
+        speaker_id=speaker,
         n_chars=40,
     )
 
 
 def _save_predictions(path: Path) -> None:
     records = (
-        _record("s0", "podhale", "podhale"),
-        _record("s1", "podhale", "spisz"),  # family match, wrong dialect
-        _record("s2", "spisz", "podhale"),
-        _record("s3", "kashubia", "kashubia"),
-        _record("s4", "podhale", "kashubia"),  # family mismatch
+        _record("s0", "podhale", "podhale", speaker="informant_anna"),
+        _record("s1", "podhale", "spisz", speaker="informant_anna"),  # family match, wrong dialect
+        _record("s2", "spisz", "podhale", speaker="informant_jan"),
+        _record("s3", "kashubia", "kashubia", speaker="informant_ola"),
+        _record("s4", "podhale", "kashubia", speaker="informant_ola"),  # family mismatch
     )
     SplitPredictions(model="m", split="test", labels=_LABELS, records=records).save(path)
 
@@ -97,3 +104,51 @@ def test_analyze_writes_json_to_out_file(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert "power" in payload and "selective" in payload
+
+
+def test_aggregates_only_keeps_no_sample_and_rounds(tmp_path: Path) -> None:
+    path = tmp_path / "predictions_test.json"
+    _save_predictions(path)
+    out = tmp_path / "fairness.json"
+    result = runner.invoke(
+        app,
+        [
+            "analyze",
+            str(path),
+            "--fairness",
+            "--hierarchical",
+            "--power",
+            "--json",
+            "--aggregates-only",
+            "--out",
+            str(out),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert {"fairness", "hierarchical", "power", "errors", "selective"} <= set(payload)
+    assert "hardest_errors" not in payload["errors"]
+    assert "least_confident" not in payload["errors"]
+    assert "curve" not in payload["selective"]
+    assert _per_sample_keys(payload) == []
+    text = out.read_text(encoding="utf-8")
+    assert "informant_" not in text  # no speaker is named, in a key or a value
+    speakers = next(d for d in payload["fairness"]["dimensions"] if d["dimension"] == "speaker_id")
+    assert speakers["n_groups"] == 3 and speakers["gap"] > 0  # the disparity itself stays
+    assert speakers["best_group"] is None and speakers["worst_group"] is None
+    assert all(row["dimension"] != "speaker_id" for row in payload["errors"]["slices"])
+    assert all(len(number.split(".")[1]) <= 6 for number in _decimals(text))
+
+
+def test_aggregates_only_needs_json(tmp_path: Path) -> None:
+    path = tmp_path / "predictions_test.json"
+    _save_predictions(path)
+    result = runner.invoke(app, ["analyze", str(path), "--aggregates-only"])
+    assert result.exit_code != 0
+    assert "--json" in result.output
+
+
+def _decimals(text: str) -> list[str]:
+    import re
+
+    return re.findall(r"\d+\.\d+", text)

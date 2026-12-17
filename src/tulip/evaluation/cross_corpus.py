@@ -23,10 +23,12 @@ report is reproducible.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from tulip._serialize import round_floats, write_sorted_json
 from tulip.core.exceptions import DataError
 from tulip.evaluation._format import format_metric, markdown_table
 from tulip.utils.logging import get_logger
@@ -94,6 +96,10 @@ class CrossCorpusReport(BaseModel):
         table = markdown_table(("Held-out corpus", "Train", "Test", "Accuracy", "F1 (macro)"), rows)
         return f"{title}\n\n{summary}\n\n{table}"
 
+    def save(self, path: Path | str) -> None:
+        """Write the results and their mean as rounded, sorted JSON (aggregates only)."""
+        _save_with_summary(self.model_dump(mode="json"), {"mean_f1_macro": self.macro_f1}, path)
+
 
 class TransferMatrix(BaseModel):
     """A train-corpus by test-corpus grid of macro-F1 scores."""
@@ -128,6 +134,22 @@ class TransferMatrix(BaseModel):
         title = f"# Cross-corpus transfer matrix - {self.model} ({self.target})"
         note = f"Mean off-diagonal (transfer) macro-F1: {format_metric(self.mean_off_diagonal)}"
         return f"{title}\n\n{note}\n\n{markdown_table(headers, rows)}"
+
+    def save(self, path: Path | str) -> None:
+        """Write the matrix and its mean transfer score as rounded, sorted JSON."""
+        payload = self.model_dump(mode="json")
+        _save_with_summary(payload, {"mean_off_diagonal_f1_macro": self.mean_off_diagonal}, path)
+
+
+#: Rounding for the saved transfer reports, matching the other committed aggregates.
+CROSS_CORPUS_FLOAT_DIGITS = 6
+
+
+def _save_with_summary(
+    payload: dict[str, Any], summary: dict[str, float], path: Path | str
+) -> None:
+    """Write a report with its headline numbers, which are properties, alongside."""
+    write_sorted_json(Path(path), round_floats({**payload, **summary}, CROSS_CORPUS_FLOAT_DIGITS))
 
 
 def partition_by_source(samples: Sequence[Sample], target: str) -> dict[str, list[Sample]]:

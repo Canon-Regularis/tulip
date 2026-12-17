@@ -193,12 +193,16 @@ def transfer(
     matrix: bool = typer.Option(
         False, "--matrix", help="Full train-by-test transfer matrix instead of leave-one-out."
     ),
+    out: Path | None = typer.Option(
+        None, "--out", help="Also write the report as rounded JSON (aggregates only)."
+    ),
 ) -> None:
     """Cross-corpus transfer: does the model learn dialect or corpus artifacts?
 
     Partitions the data by source corpus. By default runs leave-one-corpus-out
     (train on the rest, test on the held-out corpus). With ``--matrix`` fills the
-    full train-corpus by test-corpus grid.
+    full train-corpus by test-corpus grid. ``--out`` also saves the scores as JSON,
+    the committed aggregate a report quotes.
     """
     from tulip.config import load_experiment_config
     from tulip.evaluation import run_loco, transfer_matrix
@@ -206,6 +210,9 @@ def transfer(
     config = load_experiment_config(config_path)
     report = transfer_matrix(config) if matrix else run_loco(config)
     _console.print(report.to_markdown())
+    if out is not None:
+        report.save(out)
+        _console.print(f"[green]transfer report written to {out}[/green]")
 
 
 @app.command()

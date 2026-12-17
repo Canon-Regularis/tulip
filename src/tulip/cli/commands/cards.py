@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,13 +18,35 @@ if TYPE_CHECKING:
 def _emit(markdown: str, destination: Path | None) -> None:
     """Print a rendered card, or write it to ``destination``."""
     if destination is None:
-        _console.print(markdown)
+        _print_markdown(markdown)
         return
     from tulip._serialize import write_markdown
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     write_markdown(destination, markdown)
     _console.print(f"[green]card written to {destination}[/green]")
+
+
+def _print_markdown(markdown: str) -> None:
+    """Print Markdown unchanged, so ``> FILE`` captures exactly what ``--out`` writes.
+
+    A terminal gets it through the console without markup or wrapping (a "[0.5,
+    0.9]" interval stays, a long table row is not broken). A redirect gets the
+    UTF-8 bytes themselves, since the platform's console encoding may not hold
+    Polish letters or a "Δ" column header.
+    """
+    stream = sys.stdout
+    if stream is None:  # pythonw and similar hosts have no console at all
+        return
+    buffer = getattr(stream, "buffer", None)
+    if stream.isatty() or buffer is None:
+        # A terminal, or a text-only stream (a notebook, redirect_stdout).
+        _console.print(markdown, markup=False, highlight=False, soft_wrap=True)
+        return
+    text = markdown if markdown.endswith("\n") else markdown + "\n"
+    stream.flush()
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
 
 
 def _resolve_dataset_info(name: str | None, sources: list[str], *, hint: str = "") -> DatasetInfo:
@@ -311,3 +334,66 @@ def card_model(
                 "expected a file written by `tulip train`"
             ) from exc
     _emit(model_card(sidecar, reports), out)
+
+
+@cards_app.command("report")
+@_tulip_errors
+def card_report(
+    template: Path = typer.Argument(
+        ..., help="A report template whose numbers are {{ num ... }} markers."
+    ),
+    source: list[str] = typer.Option(
+        [],
+        "--source",
+        help="Point a declared alias at another directory, as ALIAS=DIR (repeatable), "
+        "for a rehearsal against other boards.",
+    ),
+    check: bool = typer.Option(
+        False,
+        "--check",
+        help="Only check that every marker resolves; write nothing. With --out, also "
+        "check that the file there is the current render.",
+    ),
+    out: Path | None = typer.Option(None, "--out", help="Write the report here instead of stdout."),
+) -> None:
+    """Render a report in which every number is read from a committed aggregate.
+
+    The template declares its sources (directories under ``benchmarks/``) in front
+    matter and quotes numbers only through markers, so rendering again after a
+    board is regenerated quotes the new figures. A number typed into the prose,
+    or a marker that does not resolve, fails the command with every problem
+    listed. The rendered report opens with a comment naming each file it read and
+    that file's digest, and ``--check --out FILE`` fails when FILE is not the
+    current render, so a stale copy cannot go unnoticed.
+    """
+    from tulip.core.exceptions import ConfigurationError, DataError
+    from tulip.evaluation.report_refs import render_report
+
+    overrides: dict[str, Path] = {}
+    for entry in source:
+        alias, sep, directory = entry.partition("=")
+        if not sep or not alias.strip() or not directory.strip():
+            raise ConfigurationError(f"--source takes ALIAS=DIR, got {entry!r}")
+        overrides[alias.strip()] = Path(directory.strip())
+    text = _read_optional_text(template, what="report template")
+    rendered = render_report(text or "", root=Path.cwd(), overrides=overrides)
+    markdown = rendered.markdown.rstrip("\n")
+    if check:
+        if out is not None and _read_current(out) != markdown + "\n":
+            raise DataError(
+                f"{out} is not the current render of {template}; "
+                f"run `tulip card report {template} --out {out}`"
+            )
+        _console.print(
+            f"[green]every marker resolves ({len(rendered.sources)} source file(s))[/green]"
+        )
+        return
+    _emit(markdown, out)
+
+
+def _read_current(path: Path) -> str | None:
+    """A rendered report's text with newlines normalised, or ``None`` if unreadable."""
+    try:
+        return path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except (OSError, UnicodeDecodeError):
+        return None

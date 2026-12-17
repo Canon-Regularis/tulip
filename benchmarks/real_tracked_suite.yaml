@@ -8,7 +8,10 @@
 # (dialektarium and dgp, issue #38), the audio track needs the `audio` extra, and
 # the transcribed-speech track needs the manifest from
 # `tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr`.
-# Its board is yours to reproduce locally and is not committed.
+# CI never regenerates its board. Once someone holding the corpora has run it,
+# only each track's aggregates (leaderboard.md, provenance.json, significance-*)
+# are committed, under benchmarks/results/real-tracked-leaderboard/<track>/, and
+# the technical report (reports/technical-report.md) quotes them.
 #
 #   tulip leaderboard benchmarks/real_tracked_suite.yaml --tracks --out artifacts/real-tracked
 name: real-tracked-leaderboard

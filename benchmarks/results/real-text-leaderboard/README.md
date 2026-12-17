@@ -38,6 +38,26 @@ here.
 - `significance-*.md` / `significance-*.json`: the paired bootstrap confidence
   intervals and exact McNemar tests against the floor.
 
+## The analyses (`analyses/`)
+
+The technical report quotes more than the board: learning curves, cross-corpus
+transfer, robustness, dialect contrasts, and subgroup fairness. Their aggregate
+JSON lives in `analyses/`, written by steps (g) to (k) of the runbook in
+`docs/guide/real-corpus.md`:
+
+- `learning-curve-<config name>.json`: accuracy and macro F1 per training fraction.
+- `transfer-<config name>.json`: the train-corpus by test-corpus macro F1 matrix.
+- `robustness-<config name>.json`: accuracy and macro F1 per perturbation and level.
+- `contrast-<dialect>-<dialect>.json`: per-feature rates and log-odds for a dialect
+  pair.
+- `fairness-<config name>.json`: written with `tulip analyze --aggregates-only`, so it
+  holds the subgroup gaps, hierarchical credit, power, and per-slice metrics, and
+  none of the per-sample examples, the risk-coverage curve, or a per-speaker slice.
+  The disparity across speakers keeps its gap but not who was best or worst.
+
+Every value is rounded to six decimals, and none of these files names a sample or
+a speaker.
+
 ## What never lives here
 
 The corpus text, audio, per-sample predictions, or anything from which the raw

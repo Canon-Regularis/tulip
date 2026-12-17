@@ -114,3 +114,28 @@ class TestTransferMatrix:
     def test_markdown_renders(self, config: ExperimentConfig) -> None:
         matrix = transfer_matrix(config, samples=_multi_source_samples())
         assert "transfer matrix" in matrix.to_markdown()
+
+
+def test_a_saved_transfer_report_keeps_its_headline_number(tmp_path: Path) -> None:
+    import json
+
+    from tulip.evaluation.cross_corpus import CrossCorpusReport, LocoResult, TransferMatrix
+
+    matrix = TransferMatrix(
+        model="m",
+        target="dialect",
+        sources=("a", "b"),
+        f1={"a": {"a": 0.9, "b": 0.123456789}, "b": {"a": 0.5, "b": 0.8}},
+    )
+    matrix.save(tmp_path / "transfer.json")
+    saved = json.loads((tmp_path / "transfer.json").read_text(encoding="utf-8"))
+    assert saved["f1"]["a"]["b"] == 0.123457
+    assert saved["mean_off_diagonal_f1_macro"] == round((0.123456789 + 0.5) / 2, 6)
+
+    loco = CrossCorpusReport(
+        model="m",
+        target="dialect",
+        results=(LocoResult(held_out="a", n_train=4, n_test=2, accuracy=0.5, f1_macro=0.4),),
+    )
+    loco.save(tmp_path / "loco.json")
+    assert json.loads((tmp_path / "loco.json").read_text(encoding="utf-8"))["mean_f1_macro"] == 0.4

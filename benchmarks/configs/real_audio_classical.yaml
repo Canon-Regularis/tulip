@@ -1,7 +1,8 @@
 # Classical-audio track of the real tracked leaderboard.
 #
 # Trains on the REAL dialektarium recordings, so it does not run on a clean
-# checkout and its board is not committed. It needs dialektarium under
+# checkout and CI never regenerates its board; only its aggregates are
+# committed (see benchmarks/real_tracked_suite.yaml). It needs dialektarium under
 # data/raw/dialektarium/ with an audio_path column (issue #38 tracks acquiring it),
 # and the `audio` extra (librosa, soundfile, parselmouth). Rows without a clip are
 # skipped, so a manifest that mixes text-only and recorded samples still works.
@@ -9,8 +10,8 @@
 # The features match the synthetic audio track, so the two boards are read the
 # same way.
 #
-# output_dir points into the gitignored artifacts/ tree: this track's numbers
-# are yours to reproduce locally, not a shared reference point.
+# output_dir points into the gitignored artifacts/ tree, which holds the build
+# (models and splits) and never leaves your machine.
 name: real-audio-classical
 seed: 42
 task: audio

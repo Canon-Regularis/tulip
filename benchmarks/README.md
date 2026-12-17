@@ -189,8 +189,10 @@ and the text an ASR system heard in those recordings
 (`configs/real_transcribed_char.yaml`). It needs the real corpora, and the
 transcribed track needs the manifest from
 `tulip data transcribe --dataset dialektarium --out data/raw/dialektarium-asr`
-(the `speech` extra). Like the real-text suite, its board is local and not
-committed.
+(the `speech` extra). Like the real-text suite, CI never regenerates its board;
+once someone holding the corpora has run it, only each track's aggregates
+(`leaderboard.md`, `provenance.json`, `significance-*`) are committed, under
+`benchmarks/results/real-tracked-leaderboard/<track>/`.
 
 ## The real-text track (real corpora, not reproducible)
 
