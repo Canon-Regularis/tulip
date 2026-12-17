@@ -343,3 +343,15 @@ class TestDemoUnit:
         northern = project(GeoPoint(53.0, 19.0), POLAND_BOUNDS, width=100, height=100)
         southern = project(GeoPoint(50.0, 19.0), POLAND_BOUNDS, width=100, height=100)
         assert northern[1] < southern[1]
+
+
+def test_oversized_text_rejected_at_schema_level() -> None:
+    from pydantic import ValidationError
+    from tulip.serve.app import BatchTextRequest, TextRequest
+    from tulip.serve.settings import MAX_TEXT_CHARS_CEILING
+
+    too_long = "a" * (MAX_TEXT_CHARS_CEILING + 1)
+    with pytest.raises(ValidationError):
+        TextRequest(text=too_long)
+    with pytest.raises(ValidationError):
+        BatchTextRequest(texts=["ok", too_long])

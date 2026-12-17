@@ -53,3 +53,13 @@ class TestFromEnv:
 
     def test_auth_exempt_paths_cover_liveness_and_metrics(self) -> None:
         assert set(ServeSettings().auth_exempt_paths) == {"/health", "/metrics"}
+
+    def test_max_text_chars_from_env_and_ceiling(self) -> None:
+        import pytest
+        from tulip.core.exceptions import ConfigurationError
+        from tulip.serve.settings import MAX_TEXT_CHARS_CEILING
+
+        assert ServeSettings().max_text_chars == MAX_TEXT_CHARS_CEILING
+        assert ServeSettings.from_env({"TULIP_SERVE_MAX_TEXT_CHARS": "256"}).max_text_chars == 256
+        with pytest.raises(ConfigurationError):
+            ServeSettings.from_env({"TULIP_SERVE_MAX_TEXT_CHARS": str(MAX_TEXT_CHARS_CEILING + 1)})

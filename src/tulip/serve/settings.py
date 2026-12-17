@@ -44,6 +44,13 @@ MAX_BATCH_CEILING = 512
 #: Default per-call batch cap (matches the historical hard-coded value).
 _DEFAULT_MAX_BATCH = MAX_BATCH_CEILING
 
+#: Hard ceiling on per-text character length, enforced at the request-schema
+#: level so oversized inputs are rejected before feature extraction runs.
+MAX_TEXT_CHARS_CEILING = 10_000
+
+#: Default per-text character cap.
+_DEFAULT_MAX_TEXT_CHARS = MAX_TEXT_CHARS_CEILING
+
 #: Paths exempt from authentication so liveness and scraping never need a token.
 _AUTH_EXEMPT_PATHS = ("/health", "/metrics")
 
@@ -63,6 +70,8 @@ class ServeSettings(BaseModel):
             ``None`` disables it.
         max_batch: Maximum texts per batch prediction call; at most
             :data:`MAX_BATCH_CEILING`, the schema-level hard cap.
+        max_text_chars: Maximum characters per text in single and batch calls;
+            at most :data:`MAX_TEXT_CHARS_CEILING`, the schema-level hard cap.
         cors_allow_origins: Allowed CORS origins; empty disables CORS.
         security_headers: Whether to add ``X-Content-Type-Options`` etc.
         hsts: Whether to add ``Strict-Transport-Security`` (HTTPS deployments).
@@ -75,6 +84,7 @@ class ServeSettings(BaseModel):
     max_concurrency: int | None = Field(default=None, gt=0)
     max_body_bytes: int | None = Field(default=_DEFAULT_MAX_BODY_BYTES, gt=0)
     max_batch: int = Field(default=_DEFAULT_MAX_BATCH, gt=0, le=MAX_BATCH_CEILING)
+    max_text_chars: int = Field(default=_DEFAULT_MAX_TEXT_CHARS, gt=0, le=MAX_TEXT_CHARS_CEILING)
     cors_allow_origins: tuple[str, ...] = ()
     security_headers: bool = True
     hsts: bool = False
@@ -124,6 +134,11 @@ class ServeSettings(BaseModel):
                 ),
                 max_batch=_positive_or_default(
                     env.get(f"{ENV_PREFIX}MAX_BATCH"), f"{ENV_PREFIX}MAX_BATCH", _DEFAULT_MAX_BATCH
+                ),
+                max_text_chars=_positive_or_default(
+                    env.get(f"{ENV_PREFIX}MAX_TEXT_CHARS"),
+                    f"{ENV_PREFIX}MAX_TEXT_CHARS",
+                    _DEFAULT_MAX_TEXT_CHARS,
                 ),
                 cors_allow_origins=_csv(env.get(f"{ENV_PREFIX}CORS_ORIGINS")),
                 security_headers=_flag(env.get(f"{ENV_PREFIX}SECURITY_HEADERS"), default=True),

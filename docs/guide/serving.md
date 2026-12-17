@@ -81,6 +81,7 @@ observability layer, so a rejected request is still timed, counted, and logged.
 | `TULIP_SERVE_MAX_CONCURRENCY` | Maximum in-flight requests (`503` when full). | off |
 | `TULIP_SERVE_MAX_BODY_BYTES` | Request-body ceiling, enforced before buffering (`413`). | 32 MiB |
 | `TULIP_SERVE_MAX_BATCH` | Maximum texts per batch call. | 512 |
+| `TULIP_SERVE_MAX_TEXT_CHARS` | Maximum characters per text in single and batch calls. | 10000 |
 | `TULIP_SERVE_CORS_ORIGINS` | Comma-separated allowed CORS origins. | off |
 | `TULIP_SERVE_SECURITY_HEADERS` | Add `X-Content-Type-Options`, CSP, and more. | on |
 | `TULIP_SERVE_HSTS` | Add `Strict-Transport-Security` (HTTPS only). | off |

@@ -26,7 +26,7 @@ from __future__ import annotations
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -38,7 +38,7 @@ from tulip.core.types import Prediction, TaskType
 from tulip.serve._demo import demo_page
 from tulip.serve._guards import install_guards
 from tulip.serve._metrics import CONTENT_TYPE, MetricsRegistry
-from tulip.serve.settings import MAX_BATCH_CEILING, ServeSettings
+from tulip.serve.settings import MAX_BATCH_CEILING, MAX_TEXT_CHARS_CEILING, ServeSettings
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
 
@@ -69,7 +69,10 @@ class TextRequest(BaseModel):
     )
 
     text: str = Field(
-        min_length=1, description="The text to classify.", examples=[_PODHALE_EXAMPLE]
+        min_length=1,
+        max_length=MAX_TEXT_CHARS_CEILING,
+        description="The text to classify.",
+        examples=[_PODHALE_EXAMPLE],
     )
     top_k: int | None = Field(
         default=None,
@@ -84,8 +87,10 @@ class BatchTextRequest(BaseModel):
 
     ``texts`` is capped at :data:`~tulip.serve.settings.MAX_BATCH_CEILING` at the
     schema level (an oversized list is a 422); the configurable ``max_batch`` can
-    only be lower, and the handler enforces it. Emptiness and per-item blankness
-    are enforced in the handler
+    only be lower, and the handler enforces it. Each item is capped at
+    :data:`~tulip.serve.settings.MAX_TEXT_CHARS_CEILING` at the schema level;
+    the configurable ``max_text_chars`` can only be lower. Emptiness and per-item
+    blankness are enforced in the handler
     so they surface as a 400, the same "your content is unusable" semantics as
     the single-text endpoint, rather than a schema-shaped 422.
     """
@@ -96,7 +101,7 @@ class BatchTextRequest(BaseModel):
         }
     )
 
-    texts: list[str] = Field(
+    texts: list[Annotated[str, Field(max_length=MAX_TEXT_CHARS_CEILING)]] = Field(
         max_length=MAX_BATCH_CEILING,
         description=f"One to {MAX_BATCH_CEILING} texts to classify in a single call.",
         examples=[[_PODHALE_EXAMPLE, _SILESIA_EXAMPLE]],
@@ -360,6 +365,11 @@ def create_app(
         _require_text_task()
         if not request.text.strip():
             raise fastapi.HTTPException(status_code=400, detail="text must not be blank")
+        if len(request.text) > settings.max_text_chars:
+            raise fastapi.HTTPException(
+                status_code=400,
+                detail=f"text must be at most {settings.max_text_chars} characters (configured limit)",
+            )
         result = _truncated(classifier.predict(request.text), request.top_k)
         _set_identity_headers(response)
         return result
@@ -383,6 +393,11 @@ def create_app(
             )
         if any(not text.strip() for text in request.texts):
             raise fastapi.HTTPException(status_code=400, detail="every text must be non-blank")
+        if any(len(text) > settings.max_text_chars for text in request.texts):
+            raise fastapi.HTTPException(
+                status_code=400,
+                detail=f"every text must be at most {settings.max_text_chars} characters (configured limit)",
+            )
         predictions = classifier.predict_batch(list(request.texts))
         _set_identity_headers(response)
         return [_truncated(prediction, request.top_k) for prediction in predictions]
