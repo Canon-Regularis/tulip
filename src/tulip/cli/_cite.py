@@ -12,6 +12,13 @@ three from committed files (not the installed metadata), so it is hermetic and
 gives the same answer in CI as on a laptop. A drift is an error, because a
 release that changes the package but forgets the citation files ships a wrong
 citation.
+
+Two more checks only make sense when a version is tagged, so they run only when
+the release workflow asks for them. One refuses a ``CHANGELOG.md`` with entries
+above the version's own section, normally under ``[Unreleased]``: the wheel
+would ship those changes while the release notes, taken from the version's own
+section, left them out. The other refuses a release dated on any day but the
+tag's, so the citation and the notes name the day the version actually came out.
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -33,6 +41,8 @@ if TYPE_CHECKING:
 __all__ = [
     "check_changelog_parity",
     "check_license_parity",
+    "check_release_date",
+    "check_unreleased_empty",
     "check_version_parity",
     "format_apa",
     "format_bibtex",
@@ -45,6 +55,14 @@ __all__ = [
 _CHANGELOG_FILE = "CHANGELOG.md"
 _CITATION_FILE = "CITATION.cff"
 _ZENODO_FILE = ".zenodo.json"
+
+# CHANGELOG structure. A "## " heading opens a section, deeper headings such as
+# "### Added" group its entries, and "[name]: url" lines define links.
+_SECTION = re.compile(r"^##(?!#)\s*(.*?)\s*$")
+_SUBHEADING = re.compile(r"^#{3,6}\s+(.*?)\s*#*\s*$")
+_LINK_REFERENCE = re.compile(r"^\[[^\]]*\]: ")
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def find_repo_root(start: Path | None = None) -> Path:
@@ -199,6 +217,92 @@ def check_changelog_parity(root: Path | None = None) -> list[str]:
             f"{_CITATION_FILE} date-released is {released}"
         ]
     return []
+
+
+def check_unreleased_empty(root: Path | None = None) -> list[str]:
+    """Check that nothing in the CHANGELOG sits above this version's section.
+
+    A release ships everything merged so far, but its notes come only from the
+    version's own section. Any entry above that section, usually under
+    ``## [Unreleased]``, would ship without being announced. The check reads
+    every section above the version's, whatever its heading says, so a
+    misspelt or unbracketed ``## Unreleased`` cannot hide entries. Blank lines,
+    headings, link definitions and HTML comments are not entries. A repository
+    with no CHANGELOG, or with no section for this version, has nothing to check
+    here; :func:`check_changelog_parity` reports the missing section.
+
+    Returns:
+        A list with one message naming where unreleased entries sit, or an
+        empty list.
+    """
+    root = root or find_repo_root()
+    path = root / _CHANGELOG_FILE
+    if not path.is_file():
+        return []
+    version = project_version(root)
+    own_section = re.compile(rf"^## \[{re.escape(version)}\]")
+    # Comments go first, so a commented-out template heading cannot end a section.
+    lines = _HTML_COMMENT.sub("", path.read_text(encoding="utf-8-sig")).splitlines()
+    if not any(own_section.match(line) for line in lines):
+        return []
+    holding: list[str] = []
+    place: str | None = None  # None until the first section heading
+    for line in lines:
+        if own_section.match(line):
+            break
+        heading = _SECTION.match(line) or _SUBHEADING.match(line)
+        if heading is not None:
+            place = _heading_name(heading.group(1))
+            continue
+        if place is None or not line.strip() or _LINK_REFERENCE.match(line):
+            continue
+        if place not in holding:
+            holding.append(place)
+    if not holding:
+        return []
+    return [
+        f"{_CHANGELOG_FILE} has unreleased entries ({', '.join(holding)}); "
+        f"move them into the {version} section before releasing"
+    ]
+
+
+def check_release_date(released_on: str, root: Path | None = None) -> list[str]:
+    """Check that the citation dates the release on the given day.
+
+    The release workflow passes the day the version was tagged. Only
+    ``CITATION.cff`` is compared, because :func:`check_changelog_parity`
+    already requires the CHANGELOG to date the version the same way.
+
+    Args:
+        released_on: The release day as ``YYYY-MM-DD``.
+        root: Repository root; found from the working directory when omitted.
+
+    Returns:
+        A list with one message when the dates differ, or an empty list.
+
+    Raises:
+        ConfigurationError: if ``released_on`` is not a ``YYYY-MM-DD`` date.
+    """
+    if _ISO_DAY.fullmatch(released_on) is None:
+        raise ConfigurationError(f"release date {released_on!r} is not a YYYY-MM-DD date")
+    try:
+        day = date.fromisoformat(released_on).isoformat()
+    except ValueError as exc:
+        raise ConfigurationError(f"release date {released_on!r} is not a real date") from exc
+    root = root or find_repo_root()
+    stated = load_citation(root).get("date-released")
+    if str(stated) == day:
+        return []
+    return [
+        f"{_CITATION_FILE} date-released is {stated} but the release is tagged {day}; "
+        f"re-date {_CHANGELOG_FILE} and {_CITATION_FILE}"
+    ]
+
+
+def _heading_name(text: str) -> str:
+    """Name a heading for a message: ``[Unreleased] - x`` becomes ``Unreleased``."""
+    bracketed = re.match(r"\[([^\]]*)\]", text)
+    return bracketed.group(1) if bracketed is not None else text
 
 
 def _load_zenodo(root: Path) -> dict[str, Any] | None:

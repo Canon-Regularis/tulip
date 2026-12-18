@@ -382,7 +382,11 @@ Each component declares its optional extra once, in its registration `metadata`
 (for example `metadata={"extra": "transformers"}`). `_doctor.py` reads it back
 with `Registry.metadata`, so the availability report holds no per-component
 knowledge. `_cite.py` reads `CITATION.cff` and `.zenodo.json` and checks both
-against the `pyproject.toml` version, which is the single source of truth.
+against the `pyproject.toml` version, which is the single source of truth. It
+also holds the release-time checks behind `cite --check --release-date`, which
+the release workflow runs: they refuse a `CHANGELOG.md` with entries above the
+version's own section (normally under `[Unreleased]`), and a release dated on
+any day but the tag's.
 
 ### tulip.evaluation (benchmark surface)
 

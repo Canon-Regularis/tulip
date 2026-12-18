@@ -109,3 +109,34 @@ def test_this_version_has_release_notes() -> None:
     # The notes stop before the next version heading and the link definitions.
     assert "## [" not in notes
     assert "]: https://" not in notes
+
+
+def _step_index(steps: list[dict[str, Any]], needle: str) -> int:
+    """The index of the only build step whose shell holds ``needle``."""
+    found = [i for i, step in enumerate(steps) if needle in str(step.get("run", ""))]
+    assert len(found) == 1, f"expected one step running {needle!r}, found {len(found)}"
+    return found[0]
+
+
+def test_build_reads_the_tag_date_from_the_tag_itself(release_jobs: dict[str, Any]) -> None:
+    steps: list[dict[str, Any]] = release_jobs["build"]["steps"]
+    run = str(steps[_step_index(steps, "creatordate")]["run"])
+    # The tag object is fetched explicitly, then dated by its creator.
+    assert 'refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"' in run
+    assert "%(creatordate:short)" in run
+    # A lightweight tag carries no date of its own, so it is refused.
+    assert 'git cat-file -t "refs/tags/${GITHUB_REF_NAME}")" != tag' in run
+    assert run.index("cat-file") < run.index("creatordate")
+    assert 'echo "TAG_DATE=$TAG_DATE" >> "$GITHUB_ENV"' in run
+
+
+def test_build_refuses_unreleased_entries_and_another_day(
+    release_jobs: dict[str, Any],
+) -> None:
+    steps: list[dict[str, Any]] = release_jobs["build"]["steps"]
+    dated = _step_index(steps, "creatordate")
+    guard = _step_index(steps, 'tulip cite --check --release-date "$TAG_DATE"')
+    upload = next(i for i, step in enumerate(steps) if "upload-artifact" in str(step.get("uses")))
+    # The date is read first, and the guard runs before the distribution leaves
+    # the build job, so a refused tag publishes nothing.
+    assert dated < guard < upload
