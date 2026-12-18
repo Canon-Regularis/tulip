@@ -3,11 +3,19 @@
 # Four stages, each waiting for the one before:
 #   1. ci: the full CI suite (ci.yml) on the tagged commit, so an untested
 #      commit cannot be published.
-#   2. build: build and verify the distribution, and refuse a release whose
+#   2. build: build and verify the distribution, refuse a release whose
 #      CHANGELOG still has unreleased entries or which is dated on any day but
-#      the tag's (`tulip cite --check --release-date`).
+#      the tag's (`tulip cite --check --release-date`), and cut this version's
+#      notes out of CHANGELOG.md, all before anything is published.
 #   3. pypi: publish to PyPI.
-#   4. github-release: create the GitHub Release with notes from CHANGELOG.md.
+#   4. github-release: create the GitHub Release with those notes.
+#
+# Running the workflow by hand (Run workflow, or `gh workflow run release.yml`)
+# rehearses the same pipeline against TestPyPI instead. It runs the same CI and
+# the same build checks, minus the tag-day ones, then stamps a development
+# version (0.1.0.dev<run number>) so every new run is a new version, publishes
+# it with the `testpypi` environment, and installs it back from TestPyPI on a
+# fresh runner. It never touches PyPI and never creates a GitHub Release.
 # The GitHub Release comes last on purpose. PyPI never accepts the same version
 # twice, so a failed upload must stop everything; with Zenodo linked, a Release
 # also mints a DOI, which must not point at a version nobody can install. A
@@ -23,6 +31,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,6 +45,8 @@ jobs:
   build:
     needs: ci
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.built.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -44,6 +55,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Guard that the tag matches the package version
+        if: github.event_name == 'push'
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           PKG_VERSION="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
@@ -52,6 +64,7 @@ jobs:
             exit 1
           fi
       - name: Read the day the tag was made
+        if: github.event_name == 'push'
         # The checkout may not keep an annotated tag's own object, so fetch it.
         # Only an annotated (or signed) tag records when it was made: its
         # creatordate is the tagger's date in the tagger's own timezone, the
@@ -76,47 +89,104 @@ jobs:
         run: |
           pip install --quiet dist/*.whl
           python -c "import tomllib, tulip; want = tomllib.load(open('pyproject.toml', 'rb'))['project']['version']; got = tulip.__version__; assert got == want, f'installed tulip reports {got}, pyproject.toml says {want}'"
-          tulip cite --check --release-date "$TAG_DATE"
+          # The unreleased-entries and tag-day checks belong to a tag. A
+          # rehearsal has no tag, so it runs the parity checks only.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            tulip cite --check --release-date "$TAG_DATE"
+          else
+            tulip cite --check
+          fi
+      - name: Extract this version's notes from CHANGELOG.md
+        # Done here, before anything is published, so a release with no notes
+        # stops before the upload instead of after it.
+        run: |
+          PKG_VERSION="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          # Stops at the next version heading and at the trailing block of
+          # link-reference definitions, so neither leaks into the notes.
+          awk -v ver="$PKG_VERSION" \
+            '$0 ~ "^## \\[" ver "\\]" {flag=1; next} /^## \[/ {flag=0} /^\[[^]]*\]: / {flag=0} flag' \
+            CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "no CHANGELOG.md section found for $PKG_VERSION" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            { echo "## Release notes a tag of $PKG_VERSION would publish"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Stamp a development version for TestPyPI
+        if: github.event_name == 'workflow_dispatch'
+        # TestPyPI, like PyPI, never accepts a version twice, so each rehearsal
+        # publishes <version>.dev<run number>. Only this runner's copy of
+        # pyproject.toml changes; the checks above ran on the real version.
+        run: |
+          python - <<'EOF'
+          import os, pathlib, re, tomllib
+          path = pathlib.Path("pyproject.toml")
+          text = path.read_text(encoding="utf-8")
+          version = tomllib.loads(text)["project"]["version"]
+          dev = f"{version}.dev{os.environ['GITHUB_RUN_NUMBER']}"
+          line = re.compile(rf'^version = "{re.escape(version)}"$', re.MULTILINE)
+          stamped, count = line.subn(f'version = "{dev}"', text)
+          if count != 1 or tomllib.loads(stamped)["project"]["version"] != dev:
+              raise SystemExit(f"could not stamp {dev} into pyproject.toml")
+          path.write_text(stamped, encoding="utf-8")
+          print(f"stamped {dev}")
+          EOF
+      - name: Rebuild and check the development version
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          DEV_VERSION="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          rm -rf dist
+          python -m build
+          twine check dist/*
+          pip install --quiet --force-reinstall --no-deps dist/*.whl
+          REPORTED="$(tulip --version)"
+          if [ "$REPORTED" != "tulip $DEV_VERSION" ]; then
+            echo "the stamped wheel reports '$REPORTED', expected 'tulip $DEV_VERSION'" >&2
+            exit 1
+          fi
+      - name: Record the version built
+        id: built
+        run: |
+          echo "version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
 
   github-release:
     # Only after the upload succeeded; see the note at the top of this file.
     needs: [build, pypi]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
-      - name: Extract this version's notes from CHANGELOG.md
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          # Stops at the next version heading and at the trailing block of
-          # link-reference definitions, so neither leaks into the notes.
-          awk -v ver="$TAG_VERSION" \
-            '$0 ~ "^## \\[" ver "\\]" {flag=1; next} /^## \[/ {flag=0} /^\[[^]]*\]: / {flag=0} flag' \
-            CHANGELOG.md > release-notes.md
-          if [ ! -s release-notes.md ]; then
-            echo "no CHANGELOG.md section found for $TAG_VERSION" >&2
-            exit 1
-          fi
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
             --title "tulip $GITHUB_REF_NAME" \
             --notes-file release-notes.md
 
   pypi:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -127,3 +197,68 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  testpypi:
+    # The rehearsal's upload. TestPyPI must list this repository, release.yml
+    # and the `testpypi` environment as a trusted publisher.
+    needs: build
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/tulip-dialect
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  verify-testpypi:
+    # Install the rehearsal back from TestPyPI on a fresh runner, the way a user
+    # would. Only tulip's own wheel comes from TestPyPI (--no-deps): anyone can
+    # register a name there, so its dependencies come from PyPI.
+    needs: [build, testpypi]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the published wheel and check its version
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # A new upload can take a few minutes to reach TestPyPI's index.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if pip download --quiet --no-deps --only-binary :all: \
+                --index-url https://test.pypi.org/simple/ --dest wheelhouse \
+                "tulip-dialect==${VERSION}"; then
+              break
+            fi
+            if [ "$attempt" = 10 ]; then
+              echo "tulip-dialect ${VERSION} never appeared on TestPyPI" >&2
+              exit 1
+            fi
+            sleep 30
+          done
+          python - <<'EOF'
+          import json, os, urllib.request
+          version = os.environ["VERSION"]
+          url = f"https://test.pypi.org/pypi/tulip-dialect/{version}/json"
+          with urllib.request.urlopen(url) as response:
+              kinds = {f["packagetype"] for f in json.load(response)["urls"]}
+          assert kinds == {"bdist_wheel", "sdist"}, f"TestPyPI holds {sorted(kinds)} for {version}"
+          EOF
+          python -m venv fresh
+          fresh/bin/pip install --quiet wheelhouse/*.whl
+          REPORTED="$(fresh/bin/tulip --version)"
+          if [ "$REPORTED" != "tulip ${VERSION}" ]; then
+            echo "TestPyPI's wheel reports '$REPORTED', expected 'tulip ${VERSION}'" >&2
+            exit 1
+          fi
+          echo "$REPORTED installs from TestPyPI" >> "$GITHUB_STEP_SUMMARY"

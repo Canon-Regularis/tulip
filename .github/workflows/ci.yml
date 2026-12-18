@@ -10,11 +10,15 @@ on:
   workflow_call:
 
 # A superseded push has nothing useful left to say; cancel it. When the Release
-# workflow calls this file, github.workflow is the caller's name, so the group
-# becomes Release-refs/tags/vX: unique to that tag, and Release itself declares
-# no group, so the two cannot wait on each other.
+# workflow calls this file, github.workflow and github.event_name are the
+# caller's, so a tag's group becomes Release-push-refs/tags/vX: unique to that
+# tag, and Release itself declares no group, so the two cannot wait on each
+# other. A rehearsal (Release run by hand) gets a workflow_dispatch group of its
+# own, so even one started on a tag's ref can never cancel the real release. A
+# newer rehearsal on the same ref still cancels an older one's tests, which then
+# stops that older one before it publishes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -166,8 +170,10 @@ jobs:
     # build the docs twice per push. PRs never trigger docs.yml, so this is their
     # strict-docs gate; direct pushes to main are gated by docs.yml's own build.
     # A release runs it too: called from the Release workflow, the event is the
-    # tag push, so the tag ref is what lets this job gate a release.
-    if: github.event_name == 'pull_request' || github.ref_type == 'tag'
+    # tag push, so the tag ref is what lets this job gate a release. A release
+    # rehearsal (Release run by hand) arrives as workflow_dispatch, and runs it
+    # for the same reason.
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
