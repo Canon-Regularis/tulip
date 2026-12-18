@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ from typer.testing import CliRunner
 from tulip.cli._cite import (
     check_changelog_parity,
     check_license_parity,
+    check_release_date,
+    check_unreleased_empty,
     check_version_parity,
     find_repo_root,
     project_license,
@@ -23,6 +26,15 @@ runner = CliRunner()
 
 # tests/ sits directly under the repository root.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Typer colours its usage errors when it detects CI (GITHUB_ACTIONS is set on a
+# runner), styling "--check" as "-" and "-check" separately, so compare text only.
+_ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(output: str) -> str:
+    """The CLI output without terminal colour codes."""
+    return _ANSI_STYLE.sub("", output)
 
 
 def test_committed_metadata_versions_agree() -> None:
@@ -276,3 +288,198 @@ def test_cite_check_reports_a_release_date_drift(
     result = runner.invoke(app, ["cite", "--check"])
     assert result.exit_code == 1
     assert "CHANGELOG.md dates 1.0.0 2026-12-04" in result.output
+
+
+# ------------------------------------------------------------ release-time checks
+
+
+def _changelog(unreleased: str) -> str:
+    """A CHANGELOG at 1.0.0 dated 2026-12-04, with the given [Unreleased] body."""
+    return (
+        "# Changelog\n\n## [Unreleased]\n"
+        f"{unreleased}\n"
+        "## [1.0.0] - 2026-12-04\n\n### Added\n\n- First.\n\n"
+        "[Unreleased]: https://example.org/compare/v1.0.0...HEAD\n"
+        "[1.0.0]: https://example.org/releases/tag/v1.0.0\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "unreleased",
+    [
+        "",
+        "\n### Added\n\n### Changed\n\n",
+        "\n<!-- Add entries here. -->\n",
+        "\n### Fixed\n\n<!--\n- A draft that is\n  commented out.\n-->\n",
+        "\n<!--\n## [x.y.z] - YYYY-MM-DD\n### Added\n- Template.\n-->\n",
+        "\n[Unreleased]: https://example.org/compare/v1.0.0...HEAD\n",
+    ],
+    ids=[
+        "empty",
+        "bare-subheadings",
+        "comment",
+        "multiline-comment",
+        "commented-template-heading",
+        "link-definition",
+    ],
+)
+def test_an_empty_unreleased_section_passes(tmp_path: Path, unreleased: str) -> None:
+    _write_release(tmp_path, changelog=_changelog(unreleased))
+    assert check_unreleased_empty(tmp_path) == []
+
+
+def test_unreleased_entries_are_named_by_subsection(tmp_path: Path) -> None:
+    body = "\n### Added\n\n- A feature.\n\n### Changed\n\n### Fixed\n\n- A fix.\n  More.\n\n"
+    _write_release(tmp_path, changelog=_changelog(body))
+    assert check_unreleased_empty(tmp_path) == [
+        "CHANGELOG.md has unreleased entries (Added, Fixed); "
+        "move them into the 1.0.0 section before releasing"
+    ]
+
+
+def test_an_entry_before_any_subheading_is_named_by_its_section(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=_changelog("\n- A loose entry.\n"))
+    assert check_unreleased_empty(tmp_path) == [
+        "CHANGELOG.md has unreleased entries (Unreleased); "
+        "move them into the 1.0.0 section before releasing"
+    ]
+
+
+@pytest.mark.parametrize(
+    "heading", ["## [unreleased]", "## Unreleased", "## Upcoming", "## [Unreleased] - TBD"]
+)
+def test_any_section_above_the_version_is_read(tmp_path: Path, heading: str) -> None:
+    changelog = _changelog("\n### Added\n\n- An entry.\n").replace("## [Unreleased]", heading)
+    _write_release(tmp_path, changelog=changelog)
+    assert check_unreleased_empty(tmp_path) == [
+        "CHANGELOG.md has unreleased entries (Added); "
+        "move them into the 1.0.0 section before releasing"
+    ]
+
+
+def test_a_link_definition_does_not_hide_the_entries_after_it(tmp_path: Path) -> None:
+    body = "\n[Unreleased]: https://example.org/compare/v1.0.0...HEAD\n\n### Added\n\n- New.\n"
+    _write_release(tmp_path, changelog=_changelog(body))
+    assert len(check_unreleased_empty(tmp_path)) == 1
+
+
+def test_the_introduction_and_later_releases_are_not_entries(tmp_path: Path) -> None:
+    # The intro sits above the first section, and "- First." belongs to 1.0.0.
+    changelog = _changelog("\n### Added\n\n").replace(
+        "# Changelog\n", "# Changelog\n\nAll notable changes are recorded here.\n"
+    )
+    _write_release(tmp_path, changelog=changelog)
+    assert check_unreleased_empty(tmp_path) == []
+
+
+def test_a_byte_order_mark_does_not_hide_entries(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=None)
+    text = "\ufeff## [Unreleased]\n\n- New.\n\n## [1.0.0] - 2026-12-04\n\n- First.\n"
+    (tmp_path / "CHANGELOG.md").write_text(text, encoding="utf-8")
+    assert len(check_unreleased_empty(tmp_path)) == 1
+
+
+@pytest.mark.parametrize(
+    "changelog",
+    [None, "# Changelog\n\n## [Unreleased]\n\n- New.\n\n## [0.9.0] - 2026-01-01\n"],
+    ids=["no-changelog", "no-section-for-this-version"],
+)
+def test_nothing_to_check_without_this_versions_section(
+    tmp_path: Path, changelog: str | None
+) -> None:
+    # check_changelog_parity reports the missing section; this check stays quiet.
+    _write_release(tmp_path, changelog=changelog)
+    assert check_unreleased_empty(tmp_path) == []
+
+
+def test_the_release_date_passes_on_the_citation_day(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=_DATED)
+    assert check_release_date("2026-12-04", tmp_path) == []
+
+
+def test_the_release_date_flags_another_day(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=_DATED)
+    assert check_release_date("2026-12-20", tmp_path) == [
+        "CITATION.cff date-released is 2026-12-04 but the release is tagged 2026-12-20; "
+        "re-date CHANGELOG.md and CITATION.cff"
+    ]
+
+
+def test_a_quoted_citation_date_is_compared_as_text(tmp_path: Path) -> None:
+    _write_release(tmp_path, changelog=_DATED, released='"2026-12-04"')
+    assert check_release_date("2026-12-04", tmp_path) == []
+
+
+@pytest.mark.parametrize("value", ["20261204", "2026-12-4", "2026-13-01", "2026-02-30", ""])
+def test_a_malformed_release_date_is_refused(tmp_path: Path, value: str) -> None:
+    _write_release(tmp_path, changelog=_DATED)
+    with pytest.raises(ConfigurationError, match="release date"):
+        check_release_date(value, tmp_path)
+
+
+def test_cite_release_check_passes_on_a_ready_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_release(tmp_path, changelog=_changelog("\n### Added\n\n"))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check", "--release-date", "2026-12-04"])
+    assert result.exit_code == 0, result.output
+
+
+def test_cite_release_check_refuses_unreleased_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_release(tmp_path, changelog=_changelog("\n### Added\n\n- A feature.\n"))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check", "--release-date", "2026-12-04"])
+    assert result.exit_code == 1
+    assert "CHANGELOG.md has unreleased entries (Added)" in result.output
+
+
+def test_cite_release_check_refuses_another_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_release(tmp_path, changelog=_changelog(""))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check", "--release-date", "2026-12-20"])
+    assert result.exit_code == 1
+    assert "the release is tagged 2026-12-20" in result.output
+
+
+def test_cite_release_check_reports_a_malformed_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_release(tmp_path, changelog=_changelog(""))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check", "--release-date", "tomorrow"])
+    assert result.exit_code == 1
+    assert "is not a YYYY-MM-DD date" in result.output
+
+
+def test_release_date_needs_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_release(tmp_path, changelog=_changelog(""))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--release-date", "2026-12-04"])
+    assert result.exit_code == 2
+    assert "use it together with --check" in _plain(result.output)
+
+
+def test_plain_check_still_allows_unreleased_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Pull requests run plain `cite --check` while [Unreleased] fills up.
+    _write_release(tmp_path, changelog=_changelog("\n### Added\n\n- A feature.\n"))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check"])
+    assert result.exit_code == 0, result.output
+
+
+def test_cite_release_check_prints_bracketed_headings_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # rich would read "[beta]" as markup and drop it without the escape.
+    _write_release(tmp_path, changelog=_changelog("\n### Added [beta]\n\n- A feature.\n"))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["cite", "--check", "--release-date", "2026-12-04"])
+    assert result.exit_code == 1
+    assert "(Added [beta])" in result.output

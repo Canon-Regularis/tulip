@@ -116,21 +116,38 @@ def cite(
             "files; exit 1 on drift."
         ),
     ),
+    release_date: str | None = typer.Option(
+        None,
+        "--release-date",
+        help=(
+            "With --check, also refuse unreleased CHANGELOG entries and a release "
+            "dated on any other day (YYYY-MM-DD). The release workflow passes the tag's day."
+        ),
+    ),
 ) -> None:
     """Print how to cite tulip, or check the citation metadata for drift."""
     from tulip.cli._cite import (
         check_changelog_parity,
         check_license_parity,
+        check_release_date,
+        check_unreleased_empty,
         check_version_parity,
         render_citation,
     )
 
+    if release_date is not None and not check:
+        raise typer.BadParameter("use it together with --check", param_hint="--release-date")
     if check:
         drift = check_version_parity() + check_license_parity() + check_changelog_parity()
+        if release_date is not None:
+            drift += check_unreleased_empty() + check_release_date(release_date)
         if drift:
             _errors.print("citation metadata is out of sync:")
             for message in drift:
-                _errors.print(f"  - {message}")
+                # The messages name CHANGELOG sections such as "[Unreleased]",
+                # which rich would otherwise read as markup and drop. Soft wrap
+                # keeps each message on one line in a CI log.
+                _errors.print(f"  - {escape(message)}", soft_wrap=True)
             raise typer.Exit(code=1)
         _console.print("[green]citation metadata agrees with pyproject.toml[/green]")
         return

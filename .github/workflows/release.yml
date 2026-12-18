@@ -3,7 +3,9 @@
 # Four stages, each waiting for the one before:
 #   1. ci: the full CI suite (ci.yml) on the tagged commit, so an untested
 #      commit cannot be published.
-#   2. build: build and verify the distribution.
+#   2. build: build and verify the distribution, and refuse a release whose
+#      CHANGELOG still has unreleased entries or which is dated on any day but
+#      the tag's (`tulip cite --check --release-date`).
 #   3. pypi: publish to PyPI.
 #   4. github-release: create the GitHub Release with notes from CHANGELOG.md.
 # The GitHub Release comes last on purpose. PyPI never accepts the same version
@@ -49,6 +51,24 @@ jobs:
             echo "tag v$TAG_VERSION does not match pyproject version $PKG_VERSION" >&2
             exit 1
           fi
+      - name: Read the day the tag was made
+        # The checkout may not keep an annotated tag's own object, so fetch it.
+        # Only an annotated (or signed) tag records when it was made: its
+        # creatordate is the tagger's date in the tagger's own timezone, the
+        # calendar day the release was tagged on. A lightweight tag would give
+        # the commit's date instead, so it is refused.
+        run: |
+          git fetch --force --no-tags origin "+refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          if [ "$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}")" != tag ]; then
+            echo "$GITHUB_REF_NAME is a lightweight tag; release with an annotated one (git tag -a or git tag -s)" >&2
+            exit 1
+          fi
+          TAG_DATE="$(git for-each-ref --format='%(creatordate:short)' "refs/tags/${GITHUB_REF_NAME}")"
+          if [ -z "$TAG_DATE" ]; then
+            echo "could not read the date of tag $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "TAG_DATE=$TAG_DATE" >> "$GITHUB_ENV"
       - run: pip install build twine
       - run: python -m build
       - run: twine check dist/*
@@ -56,7 +76,7 @@ jobs:
         run: |
           pip install --quiet dist/*.whl
           python -c "import tomllib, tulip; want = tomllib.load(open('pyproject.toml', 'rb'))['project']['version']; got = tulip.__version__; assert got == want, f'installed tulip reports {got}, pyproject.toml says {want}'"
-          tulip cite --check
+          tulip cite --check --release-date "$TAG_DATE"
       - uses: actions/upload-artifact@v7
         with:
           name: dist

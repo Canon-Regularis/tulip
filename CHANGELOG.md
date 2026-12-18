@@ -38,6 +38,10 @@ Changelog, and the project follows Semantic Versioning.
 - `tulip efficiency` counts the parameters of a fine-tuned neural model.
 - The real tracked suite and its audio and transcribed-speech configs now say what
   the policy does: only each track's aggregates are committed.
+- The release workflow refuses a tag while `CHANGELOG.md` still has unreleased
+  entries, or while the release is dated on a day other than the tag's
+  (`tulip cite --check --release-date`). Releases now need an annotated tag,
+  since only an annotated tag records the day it was made.
 
 ## [0.1.0] - 2026-12-04
 

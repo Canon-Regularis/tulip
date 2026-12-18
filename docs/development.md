@@ -148,8 +148,20 @@ releasing the next one. Documentation deploys to GitHub Pages on every push to
    version, dated the day you tag, and set the same date as `date-released` in
    `CITATION.cff`. `tulip cite --check` fails if the section is missing or the
    two dates differ, and the workflow refuses a tag with no matching section.
+   The workflow also runs `tulip cite --check --release-date <tag day>`, which
+   refuses the tag while any entry sits above the new section (normally under
+   `[Unreleased]`), or when the section and `date-released` name a day other
+   than the one you tagged on. Run the same check on the day you tag:
+   `tulip cite --check --release-date "$(date +%F)"`.
 4. Update the README and docs for any new components or CLI surface.
-5. Commit, push, then tag: `git tag v<version> && git push origin v<version>`.
+5. Commit, push, then make an annotated tag and push it:
+   `git tag -a v<version> -m "tulip <version>" && git push origin v<version>`
+   (`git tag -s` signs it and works too). The workflow refuses a lightweight
+   tag, because only an annotated tag records the day it was made.
+
+If the release check fails, nothing has been published yet. Delete the tag
+(`git push --delete origin v<version>` and `git tag -d v<version>`), fix the
+CHANGELOG and the citation date on `main`, then tag again.
 
 One-time setup for a new repository: add this repository and the
 `release.yml` workflow as a trusted publisher on the `tulip-dialect` PyPI
