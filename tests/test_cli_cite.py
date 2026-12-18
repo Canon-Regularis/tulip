@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,15 @@ runner = CliRunner()
 
 # tests/ sits directly under the repository root.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# Typer colours its usage errors when it detects CI (GITHUB_ACTIONS is set on a
+# runner), styling "--check" as "-" and "-check" separately, so compare text only.
+_ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _plain(output: str) -> str:
+    """The CLI output without terminal colour codes."""
+    return _ANSI_STYLE.sub("", output)
 
 
 def test_committed_metadata_versions_agree() -> None:
@@ -451,7 +461,7 @@ def test_release_date_needs_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["cite", "--release-date", "2026-12-04"])
     assert result.exit_code == 2
-    assert "--check" in result.output
+    assert "use it together with --check" in _plain(result.output)
 
 
 def test_plain_check_still_allows_unreleased_entries(
