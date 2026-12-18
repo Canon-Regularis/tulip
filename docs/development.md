@@ -154,7 +154,9 @@ releasing the next one. Documentation deploys to GitHub Pages on every push to
    than the one you tagged on. Run the same check on the day you tag:
    `tulip cite --check --release-date "$(date +%F)"`.
 4. Update the README and docs for any new components or CLI surface.
-5. Commit, push, then make an annotated tag and push it:
+5. Commit and push, then rehearse the release on TestPyPI from that commit
+   (see "Rehearse on TestPyPI first" below) and check that it installs.
+6. Make an annotated tag on the same commit and push it:
    `git tag -a v<version> -m "tulip <version>" && git push origin v<version>`
    (`git tag -s` signs it and works too). The workflow refuses a lightweight
    tag, because only an annotated tag records the day it was made.
@@ -169,3 +171,54 @@ project (PyPI already has an unrelated `tulip`, so the distribution publishes
 under that name while the import package and CLI stay `tulip`), create the
 `pypi` environment in the repository settings, and enable GitHub Pages with
 GitHub Actions as the source.
+
+### Rehearse on TestPyPI first
+
+PyPI never accepts the same version twice, so the first tag of a version is
+the only chance to publish it. Rehearse first. Running the `Release` workflow
+by hand runs the same pipeline against TestPyPI:
+
+- the full CI suite, as for a tag;
+- the same build checks, except the two that need a tag: the tag-version guard
+  and the tag-day `--release-date` check (run that one yourself on the day you
+  tag, as step 3 says);
+- this version's notes cut out of `CHANGELOG.md`, shown in the run summary;
+- a development version, `<version>.dev<run number>`, built and published to
+  TestPyPI with the `testpypi` environment;
+- a fresh runner that installs that wheel back from TestPyPI and checks
+  `tulip --version`.
+
+It never uploads to PyPI and never creates a GitHub Release. Every run
+publishes a new development version, so to try again, run it again rather than
+re-running the old run.
+
+One-time setup: on [TestPyPI](https://test.pypi.org/), which needs its own
+account, add a pending trusted publisher for the project `tulip-dialect`, with
+owner `Canon-Regularis`, repository `tulip`, workflow `release.yml` and
+environment `testpypi`. The `testpypi` environment already exists in the
+repository settings.
+
+To rehearse, run it from the branch you will tag:
+
+```bash
+gh workflow run release.yml --ref main
+```
+
+It prints the new run's link. Watch it with `gh run watch <run id>`, where the
+run id is the number at the end of that link, or run `gh run watch` and pick the
+run from its list. The run summary shows the version it published.
+
+To check the result by hand, install it in a clean environment. Take only
+tulip's own wheel from TestPyPI (`--no-deps`), since anyone can register a
+name there; its dependencies then come from PyPI:
+
+```bash
+python -m venv /tmp/tulip-rehearsal
+/tmp/tulip-rehearsal/bin/pip download --no-deps --only-binary :all: \
+  --index-url https://test.pypi.org/simple/ --dest /tmp/tulip-wheel \
+  "tulip-dialect==<version>.dev<run number>"
+/tmp/tulip-rehearsal/bin/pip install /tmp/tulip-wheel/*.whl
+/tmp/tulip-rehearsal/bin/tulip --version
+```
+
+On Windows the venv's programs are in `Scripts\` instead of `bin/`.

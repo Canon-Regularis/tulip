@@ -28,6 +28,10 @@ Changelog, and the project follows Semantic Versioning.
   real-text board's
   `analyses/` folder may hold learning-curve, transfer, robustness, contrast, and
   fairness JSON.
+- Running the Release workflow by hand rehearses a release on TestPyPI. It runs
+  the same CI and build checks, publishes `<version>.dev<run number>` through
+  the `testpypi` environment, and installs it back from TestPyPI to check
+  `tulip --version`. It never touches PyPI or creates a GitHub Release.
 
 ### Changed
 
@@ -42,6 +46,8 @@ Changelog, and the project follows Semantic Versioning.
   entries, or while the release is dated on a day other than the tag's
   (`tulip cite --check --release-date`). Releases now need an annotated tag,
   since only an annotated tag records the day it was made.
+- The release workflow cuts the version's notes out of `CHANGELOG.md` while it
+  builds, so a release with no notes stops before anything reaches PyPI.
 
 ## [0.1.0] - 2026-12-04
 
