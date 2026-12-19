@@ -32,6 +32,11 @@ Changelog, and the project follows Semantic Versioning.
   the same CI and build checks, publishes `<version>.dev<run number>` through
   the `testpypi` environment, and installs it back from TestPyPI to check
   `tulip --version`. It never touches PyPI or creates a GitHub Release.
+- Releases attest their wheel and sdist with SLSA build provenance and a
+  CycloneDX SBOM of the runtime dependencies locked in `uv.lock`, signed in a
+  job of their own. The SBOM is attached to the GitHub Release, and
+  `gh attestation verify` checks a downloaded file. The TestPyPI rehearsal
+  attests too and verifies the wheel it installs back.
 
 ### Changed
 

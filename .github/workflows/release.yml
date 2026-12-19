@@ -1,30 +1,37 @@
 # Release pipeline, triggered by pushing a version tag (v0.1.0, v0.2.0, ...).
 #
-# Four stages, each waiting for the one before:
+# Five stages, each waiting for the one before:
 #   1. ci: the full CI suite (ci.yml) on the tagged commit, so an untested
 #      commit cannot be published.
 #   2. build: build and verify the distribution, refuse a release whose
 #      CHANGELOG still has unreleased entries or which is dated on any day but
-#      the tag's (`tulip cite --check --release-date`), and cut this version's
-#      notes out of CHANGELOG.md, all before anything is published.
-#   3. pypi: publish to PyPI.
-#   4. github-release: create the GitHub Release with those notes.
-#
-# Running the workflow by hand (Run workflow, or `gh workflow run release.yml`)
-# rehearses the same pipeline against TestPyPI instead. It runs the same CI and
-# the same build checks, minus the tag-day ones, then stamps a development
-# version (0.1.0.dev<run number>) so every new run is a new version, publishes
-# it with the `testpypi` environment, and installs it back from TestPyPI on a
-# fresh runner. It never touches PyPI and never creates a GitHub Release.
+#      the tag's (`tulip cite --check --release-date`), cut this version's notes
+#      out of CHANGELOG.md, and write a CycloneDX SBOM of the runtime
+#      dependencies from uv.lock, all before anything is published.
+#   3. attest: sign SLSA build provenance and the SBOM for the wheel and sdist,
+#      so anyone can check with `gh attestation verify` that a file came from
+#      this workflow and commit. Only this job can store attestations, it runs
+#      nothing but GitHub's own actions, and build never holds a signing token.
+#   4. pypi: publish to PyPI.
+#   5. github-release: verify the attestations, then create the GitHub Release
+#      with those notes, the distribution, and the SBOM.
 # The GitHub Release comes last on purpose. PyPI never accepts the same version
 # twice, so a failed upload must stop everything; with Zenodo linked, a Release
 # also mints a DOI, which must not point at a version nobody can install. A
 # failed Release job, by contrast, can simply be re-run.
 #
+# Running the workflow by hand (Run workflow, or `gh workflow run release.yml`)
+# rehearses the same pipeline against TestPyPI instead. It runs the same CI and
+# the same build checks, minus the tag-day ones, then stamps a development
+# version (0.1.0.dev<run number>) so every new run is a new version, attests it,
+# publishes it with the `testpypi` environment, and installs it back from
+# TestPyPI on a fresh runner, where it also verifies the attestation. It never
+# touches PyPI and never creates a GitHub Release.
+#
 # Publishing uses trusted publishing (OIDC), so no API token is stored in the
-# repository; the PyPI project must list this repository and workflow as a
-# trusted publisher, and the `pypi` environment must exist in the repository
-# settings.
+# repository; the PyPI project must list this repository, this workflow, and
+# the `pypi` environment as a trusted publisher, and the `pypi` environment
+# must exist in the repository settings.
 name: Release
 
 on:
@@ -149,10 +156,45 @@ jobs:
         id: built
         run: |
           echo "version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
+      - name: Write the SBOM from uv.lock
+        # The locked runtime dependency set: the core plus every extra but the
+        # dev and docs tooling, at the versions uv.lock pins (the reproducible
+        # `uv sync` environment; CI installs with pip from the pyproject ranges,
+        # so its versions can differ). uv's CycloneDX export is a preview
+        # feature, so uv is pinned.
+        env:
+          VERSION: ${{ steps.built.outputs.version }}
+        run: |
+          pip install --quiet "uv==0.12.0"
+          mkdir -p sbom
+          SBOM="sbom/tulip_dialect-${VERSION}.cdx.json"
+          uv export --frozen --preview-features sbom-export --format cyclonedx1.5 \
+            --all-extras --no-extra dev --no-extra docs --output-file "$SBOM"
+          python - "$SBOM" <<'EOF'
+          import json, os, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          sbom = json.loads(path.read_text(encoding="utf-8"))
+          root = sbom["metadata"]["component"]
+          built = os.environ["VERSION"]
+          if root.get("name") != "tulip-dialect" or not sbom.get("components"):
+              raise SystemExit(f"{path} does not describe tulip-dialect and its dependencies")
+          if os.environ["GITHUB_EVENT_NAME"] == "push" and root.get("version") != built:
+              raise SystemExit(f"uv.lock names version {root.get('version')}, the build made {built}")
+          # A rehearsal builds a stamped dev version; name it, so the SBOM
+          # describes the files it is attested with.
+          root["version"] = built
+          path.write_text(json.dumps(sbom, indent=2) + "\n", encoding="utf-8")
+          print(f"{path}: {len(sbom['components'])} components")
+          EOF
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom/
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
@@ -160,13 +202,16 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
 
-  github-release:
-    # Only after the upload succeeded; see the note at the top of this file.
-    needs: [build, pypi]
-    if: github.event_name == 'push'
+  attest:
+    # Signs what build made. Kept apart from build so the token that can sign
+    # (id-token) never exists in a job that installs or runs project code.
+    needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -174,18 +219,64 @@ jobs:
           path: dist/
       - uses: actions/download-artifact@v8
         with:
+          name: sbom
+          path: sbom/
+      - name: Attest the build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+      - name: Attest the SBOM
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+          sbom-path: sbom/tulip_dialect-${{ needs.build.outputs.version }}.cdx.json
+
+  github-release:
+    # Only after the upload succeeded; see the note at the top of this file.
+    needs: [build, attest, pypi]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/download-artifact@v8
+        with:
+          name: sbom
+          path: sbom/
+      - uses: actions/download-artifact@v8
+        with:
           name: release-notes
+      - name: Verify the attestations
+        # What a user checks after downloading from the Release, run before the
+        # Release exists.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Who must have signed: this workflow, from this ref, on GitHub's own
+          # runners. A file signed anywhere else in the repository fails.
+          identity=(--repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            --deny-self-hosted-runners)
+          for file in dist/*; do
+            gh attestation verify "$file" "${identity[@]}"
+            gh attestation verify "$file" "${identity[@]}" --predicate-type https://cyclonedx.org/bom
+          done
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" dist/* sbom/*.cdx.json \
             --repo "$GITHUB_REPOSITORY" \
             --title "tulip $GITHUB_REF_NAME" \
             --notes-file release-notes.md
 
   pypi:
-    needs: build
+    needs: [build, attest]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: pypi
@@ -201,7 +292,7 @@ jobs:
   testpypi:
     # The rehearsal's upload. TestPyPI must list this repository, release.yml
     # and the `testpypi` environment as a trusted publisher.
-    needs: build
+    needs: [build, attest]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment:
@@ -225,6 +316,9 @@ jobs:
     needs: [build, testpypi]
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - uses: actions/setup-python@v7
         with:
@@ -262,3 +356,16 @@ jobs:
             exit 1
           fi
           echo "$REPORTED installs from TestPyPI" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the attestations on the wheel TestPyPI serves
+        # The bytes a user downloads must be the bytes the attest job signed.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Who must have signed: this workflow, from this ref, on GitHub's own
+          # runners. A file signed anywhere else in the repository fails.
+          identity=(--repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            --deny-self-hosted-runners)
+          gh attestation verify wheelhouse/*.whl "${identity[@]}"
+          gh attestation verify wheelhouse/*.whl "${identity[@]}" --predicate-type https://cyclonedx.org/bom
+          echo "its build provenance and SBOM attestations verify" >> "$GITHUB_STEP_SUMMARY"

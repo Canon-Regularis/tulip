@@ -7,7 +7,8 @@ parallel again, or publishes without testing the tag, fails here first.
 
 The same file also rehearses a release on TestPyPI when run by hand. These
 tests keep the two paths apart: a tag publishes only to PyPI, and a rehearsal
-publishes only to TestPyPI and never creates a GitHub Release.
+publishes only to TestPyPI and never creates a GitHub Release. Both paths sign
+build provenance and an SBOM for what they publish, in a job of their own.
 """
 
 from __future__ import annotations
@@ -63,11 +64,12 @@ def test_release_runs_the_full_ci_suite_first(release_jobs: dict[str, Any]) -> N
 def test_pypi_publishes_only_a_built_and_tested_distribution(
     release_jobs: dict[str, Any],
 ) -> None:
-    assert _needs(release_jobs["pypi"]) == {"build"}
+    # Attested too: no file reaches an index without its attestations.
+    assert _needs(release_jobs["pypi"]) == {"build", "attest"}
 
 
 def test_github_release_waits_for_the_pypi_upload(release_jobs: dict[str, Any]) -> None:
-    assert _needs(release_jobs["github-release"]) == {"build", "pypi"}
+    assert _needs(release_jobs["github-release"]) == {"build", "attest", "pypi"}
 
 
 def test_every_release_job_is_gated(release_jobs: dict[str, Any]) -> None:
@@ -224,7 +226,7 @@ def test_pypi_publishes_to_the_real_index(release_jobs: dict[str, Any]) -> None:
 def test_a_rehearsal_publishes_only_to_testpypi(release_jobs: dict[str, Any]) -> None:
     testpypi = release_jobs["testpypi"]
     assert testpypi["if"] == _ON_REHEARSAL
-    assert _needs(testpypi) == {"build"}
+    assert _needs(testpypi) == {"build", "attest"}
     assert testpypi["environment"]["name"] == "testpypi"
     assert testpypi["permissions"] == {"id-token": "write"}
     assert _publish_step(testpypi)["with"]["repository-url"] == "https://test.pypi.org/legacy/"
@@ -366,3 +368,192 @@ def test_the_workflow_awk_cuts_the_same_notes_as_the_port(tmp_path: Path) -> Non
     changelog = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert result.stdout.strip()
     assert result.stdout.rstrip("\n") == _release_notes(changelog, version).rstrip("\n")
+
+
+# The predicate type of a CycloneDX SBOM attestation.
+_CYCLONEDX = "https://cyclonedx.org/bom"
+
+
+def _verify_commands(run: str) -> list[str]:
+    """Each ``gh attestation verify`` command in ``run``, continuation lines joined."""
+    joined = re.sub(r"\\\n\s*", "", run)
+    return [line.strip() for line in joined.splitlines() if "gh attestation verify" in line]
+
+
+def _assert_verifies_both(run: str, subject: str) -> None:
+    # One plain check (SLSA provenance, the default predicate) and one for the
+    # SBOM, as separate commands, so dropping either one is caught.
+    assert _verify_commands(run) == [
+        f'gh attestation verify {subject} "${{identity[@]}}"',
+        f'gh attestation verify {subject} "${{identity[@]}}" --predicate-type {_CYCLONEDX}',
+    ]
+    # Both must require who signed, not just which repository: --repo alone
+    # accepts a file any workflow in the repository signed, from any branch.
+    identity = re.search(r"identity=\((.*?)\)", run, re.DOTALL)
+    assert identity, "the verify step should name the signer identity once"
+    flags = " ".join(identity.group(1).split())
+    assert flags == (
+        '--repo "$GITHUB_REPOSITORY" --source-ref "$GITHUB_REF" '
+        '--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" '
+        "--deny-self-hosted-runners"
+    )
+
+
+def test_only_the_attest_job_can_sign(release_jobs: dict[str, Any]) -> None:
+    # build installs and runs project code, so it must never hold a token that
+    # can sign or publish, neither its own nor one inherited from the workflow.
+    assert _load("release.yml")["permissions"] == {"contents": "read"}
+    assert "id-token" not in (release_jobs["build"].get("permissions") or {})
+    attest = release_jobs["attest"]
+    assert attest["permissions"] == {
+        "contents": "read",
+        "id-token": "write",
+        "attestations": "write",
+        "artifact-metadata": "write",
+    }
+    # It runs nothing but GitHub's own actions: no shell, no third-party code.
+    assert all("run" not in step for step in attest["steps"])
+    assert all(str(step["uses"]).startswith("actions/") for step in attest["steps"])
+
+
+def test_both_paths_attest_what_build_made(release_jobs: dict[str, Any]) -> None:
+    attest = release_jobs["attest"]
+    assert _needs(attest) == {"build"}
+    assert "if" not in attest
+    steps: list[dict[str, Any]] = attest["steps"]
+    _uses_index(steps, "download-artifact", "dist")
+    _uses_index(steps, "download-artifact", "sbom")
+    signing = [step for step in steps if str(step["uses"]).startswith("actions/attest@")]
+    assert [step["uses"] for step in signing] == ["actions/attest@v4", "actions/attest@v4"]
+    assert all(step["with"]["subject-path"] == "dist/*" for step in signing)
+    provenance, sbom = signing
+    assert "sbom-path" not in provenance["with"]
+    assert sbom["with"]["sbom-path"] == (
+        "sbom/tulip_dialect-${{ needs.build.outputs.version }}.cdx.json"
+    )
+
+
+def test_the_github_release_verifies_then_attaches_the_sbom(
+    release_jobs: dict[str, Any],
+) -> None:
+    job = release_jobs["github-release"]
+    assert job["permissions"] == {"contents": "write", "attestations": "read"}
+    steps: list[dict[str, Any]] = job["steps"]
+    _uses_index(steps, "download-artifact", "sbom")
+    verify = _named_step(steps, "Verify the attestations")
+    create = _named_step(steps, "Create the GitHub Release")
+    assert verify < create
+    run = str(steps[verify]["run"])
+    _assert_verifies_both(run, '"$file"')
+    assert "for file in dist/*; do" in run
+    assert 'gh release create "$GITHUB_REF_NAME" dist/* sbom/*.cdx.json' in str(
+        steps[create]["run"]
+    )
+
+
+def test_a_rehearsal_verifies_the_wheel_testpypi_serves(release_jobs: dict[str, Any]) -> None:
+    job = release_jobs["verify-testpypi"]
+    assert job["permissions"] == {"contents": "read", "attestations": "read"}
+    steps: list[dict[str, Any]] = job["steps"]
+    installed = _named_step(steps, "Install the published wheel and check its version")
+    verified = _named_step(steps, "Verify the attestations on the wheel TestPyPI serves")
+    assert installed < verified
+    _assert_verifies_both(str(steps[verified]["run"]), "wheelhouse/*.whl")
+
+
+def _sbom_step(release_jobs: dict[str, Any]) -> dict[str, Any]:
+    steps: list[dict[str, Any]] = release_jobs["build"]["steps"]
+    step: dict[str, Any] = steps[_named_step(steps, "Write the SBOM from uv.lock")]
+    return step
+
+
+def test_the_sbom_covers_every_runtime_extra(release_jobs: dict[str, Any]) -> None:
+    run = " ".join(str(_sbom_step(release_jobs)["run"]).split())
+    # The export format is a uv preview feature, so its version is pinned, and
+    # the lockfile is used as committed.
+    assert re.search(r'pip install --quiet "uv==\d+\.\d+\.\d+"', run)
+    assert "uv export --frozen --preview-features sbom-export --format cyclonedx1.5" in run
+    excluded = set(re.findall(r"--no-extra (\S+)", run))
+    assert "--all-extras" in run
+    # Only the tooling extras are left out; anything a user installs is listed.
+    assert excluded == {"dev", "docs"}
+    with (_ROOT / "pyproject.toml").open("rb") as handle:
+        extras = set(tomllib.load(handle)["project"]["optional-dependencies"])
+    assert excluded <= extras
+
+
+def test_the_sbom_is_written_after_the_final_build_and_uploaded(
+    release_jobs: dict[str, Any],
+) -> None:
+    steps: list[dict[str, Any]] = release_jobs["build"]["steps"]
+    sbom = _named_step(steps, "Write the SBOM from uv.lock")
+    recorded = next(i for i, step in enumerate(steps) if step.get("id") == "built")
+    assert recorded < sbom < _uses_index(steps, "upload-artifact", "sbom")
+    assert _sbom_step(release_jobs)["env"]["VERSION"] == "${{ steps.built.outputs.version }}"
+    # The name build writes is the name attest signs.
+    assert 'SBOM="sbom/tulip_dialect-${VERSION}.cdx.json"' in str(_sbom_step(release_jobs)["run"])
+
+
+def _sbom_check(release_jobs: dict[str, Any]) -> str:
+    run = str(_sbom_step(release_jobs)["run"])
+    match = re.search(r"python - \"\$SBOM\" <<'EOF'\n(.*?)\nEOF\n", run, re.DOTALL)
+    assert match, "the SBOM step should check the export with one Python heredoc"
+    return match.group(1)
+
+
+def _run_sbom_check(
+    release_jobs: dict[str, Any], sbom: Path, *, event: str, version: str
+) -> subprocess.CompletedProcess[str]:
+    # The script is this repository's own workflow text.
+    return subprocess.run(  # noqa: S603  (trusted, committed input)
+        [sys.executable, "-c", _sbom_check(release_jobs), str(sbom)],
+        env={**os.environ, "GITHUB_EVENT_NAME": event, "VERSION": version},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _write_sbom(path: Path, *, version: str, components: int = 2) -> Path:
+    import json
+
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "metadata": {"component": {"name": "tulip-dialect", "version": version}},
+        "components": [{"name": f"dep{i}", "version": "1.0"} for i in range(components)],
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+def test_the_sbom_check_names_the_stamped_version_in_a_rehearsal(
+    release_jobs: dict[str, Any], tmp_path: Path
+) -> None:
+    import json
+
+    sbom = _write_sbom(tmp_path / "sbom.cdx.json", version="0.1.0")
+    result = _run_sbom_check(release_jobs, sbom, event="workflow_dispatch", version="0.1.0.dev7")
+    assert result.returncode == 0, result.stderr
+    written = json.loads(sbom.read_text(encoding="utf-8"))
+    assert written["metadata"]["component"]["version"] == "0.1.0.dev7"
+    assert len(written["components"]) == 2
+
+
+def test_the_sbom_check_refuses_a_tag_the_lock_does_not_match(
+    release_jobs: dict[str, Any], tmp_path: Path
+) -> None:
+    sbom = _write_sbom(tmp_path / "sbom.cdx.json", version="0.1.0")
+    result = _run_sbom_check(release_jobs, sbom, event="push", version="0.2.0")
+    assert result.returncode != 0
+    assert "uv.lock names version 0.1.0, the build made 0.2.0" in result.stderr
+    assert _run_sbom_check(release_jobs, sbom, event="push", version="0.1.0").returncode == 0
+
+
+def test_the_sbom_check_refuses_an_empty_export(
+    release_jobs: dict[str, Any], tmp_path: Path
+) -> None:
+    sbom = _write_sbom(tmp_path / "sbom.cdx.json", version="0.1.0", components=0)
+    result = _run_sbom_check(release_jobs, sbom, event="push", version="0.1.0")
+    assert result.returncode != 0
+    assert "does not describe tulip-dialect and its dependencies" in result.stderr
