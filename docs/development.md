@@ -165,12 +165,51 @@ If the release check fails, nothing has been published yet. Delete the tag
 (`git push --delete origin v<version>` and `git tag -d v<version>`), fix the
 CHANGELOG and the citation date on `main`, then tag again.
 
-One-time setup for a new repository: add this repository and the
-`release.yml` workflow as a trusted publisher on the `tulip-dialect` PyPI
-project (PyPI already has an unrelated `tulip`, so the distribution publishes
-under that name while the import package and CLI stay `tulip`), create the
-`pypi` environment in the repository settings, and enable GitHub Pages with
-GitHub Actions as the source.
+One-time setup for a new repository: add this repository, the `release.yml`
+workflow and the environment `pypi` as a trusted publisher on the
+`tulip-dialect` PyPI project (PyPI already has an unrelated `tulip`, so the
+distribution publishes under that name while the import package and CLI stay
+`tulip`), create the `pypi` environment in the repository settings, and enable
+GitHub Pages with GitHub Actions as the source. Naming the environment on the
+publisher means only the publish job can upload; the jobs that build and attest
+cannot.
+
+### Verifying a release
+
+Every release attests its wheel and sdist twice, with GitHub artifact
+attestations signed through Sigstore:
+
+- SLSA build provenance, which ties each file to this repository, the
+  `release.yml` workflow and the tagged commit;
+- a CycloneDX SBOM of the runtime dependencies: the core and every extra except
+  `dev` and `docs`, at the versions pinned in `uv.lock`. That is the
+  reproducible `uv sync` environment. CI installs with pip from the
+  `pyproject.toml` ranges, so the versions CI ran can differ. The SBOM is also
+  attached to the GitHub Release as `tulip_dialect-<version>.cdx.json`.
+
+A separate `attest` job signs them. It is the only job that can store
+attestations, and it runs nothing but GitHub's own actions; the build job,
+which installs and runs project code, never holds a signing token. PyPI and
+TestPyPI uploads wait for it, and the release job verifies both attestations
+before it creates the GitHub Release. To check a wheel or sdist you downloaded
+from the GitHub Release or PyPI:
+
+```bash
+gh attestation verify tulip_dialect-<version>-py3-none-any.whl \
+  --repo Canon-Regularis/tulip --source-ref refs/tags/v<version> \
+  --signer-workflow Canon-Regularis/tulip/.github/workflows/release.yml
+gh attestation verify tulip_dialect-<version>-py3-none-any.whl \
+  --repo Canon-Regularis/tulip --source-ref refs/tags/v<version> \
+  --signer-workflow Canon-Regularis/tulip/.github/workflows/release.yml \
+  --predicate-type https://cyclonedx.org/bom
+```
+
+The first checks the build provenance, the second the SBOM. `--repo` alone
+would accept a file signed by any workflow in the repository, including a
+rehearsal run from a branch; `--signer-workflow` and `--source-ref` require the
+release workflow and the release tag. The Zenodo record archives the tagged
+source tree, not these files, so it has no attestation of its own; the signed
+tag and commit vouch for it.
 
 ### Rehearse on TestPyPI first
 
@@ -185,8 +224,10 @@ by hand runs the same pipeline against TestPyPI:
 - this version's notes cut out of `CHANGELOG.md`, shown in the run summary;
 - a development version, `<version>.dev<run number>`, built and published to
   TestPyPI with the `testpypi` environment;
-- a fresh runner that installs that wheel back from TestPyPI and checks
-  `tulip --version`.
+- the same build provenance and SBOM attestations as a release;
+- a fresh runner that installs that wheel back from TestPyPI, checks
+  `tulip --version`, and runs `gh attestation verify` on it, so the bytes
+  TestPyPI serves are shown to be the ones that were signed.
 
 It never uploads to PyPI and never creates a GitHub Release. Every run
 publishes a new development version, so to try again, run it again rather than
