@@ -17,6 +17,19 @@ one-command rollback.
 
 ::: tulip.deploy.artifact_digest
 
+## Hugging Face Hub
+
+Publish a registered version to a Hub model repository as one commit and one
+tag, and record where it went on the registry entry.
+
+::: tulip.deploy.push_to_hub
+
+::: tulip.deploy.hub_tag
+
+::: tulip.deploy.hub_readme
+
+::: tulip.deploy.HubPublication
+
 ## Serving settings
 
 Environment-driven configuration for the serving guards: auth, rate limit,

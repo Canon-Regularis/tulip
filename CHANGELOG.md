@@ -48,6 +48,13 @@ Changelog, and the project follows Semantic Versioning.
   since only an annotated tag records the day it was made.
 - The release workflow cuts the version's notes out of `CHANGELOG.md` while it
   builds, so a release with no notes stops before anything reaches PyPI.
+- `tulip registry push` publishes a version as one commit tagged
+  `<name>-<version>`, and the README's usage snippet downloads that tag. The
+  commit removes files the version does not hold. A version that already has a
+  tag is refused unless `--force` is given, a tag that holds a different version
+  is never moved, and each push is recorded on the registry entry
+  (`tulip registry resolve` lists it). `push_to_hub` now returns
+  that `HubPublication` instead of the repository URL.
 
 ## [0.1.0] - 2026-12-04
 

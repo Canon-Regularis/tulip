@@ -109,16 +109,39 @@ prediction. A client or an audit can then tell which artifact answered.
 
 ## Publishing a model to the Hugging Face Hub
 
-`tulip registry push` uploads a registered version to a Hub model repository,
-together with a README rendered from the model card. The artifact directory is
-uploaded unchanged, so `DialectClassifier.load` works on a `snapshot_download`
-of the repository. Credentials come from the `huggingface_hub` login or the
-`HF_TOKEN` environment variable; tulip never stores a token. Needs the `hf`
+`tulip registry push` publishes a registered version to a Hub model repository
+as a single commit: the artifact directory, unchanged, and a README rendered
+from the model card. The commit also removes every other file in the
+repository except the Hub's own `.gitattributes`, so the repository holds
+exactly that version, and `DialectClassifier.load` works on a
+`snapshot_download` of it. Credentials come from the `huggingface_hub` login or
+the `HF_TOKEN` environment variable; tulip never stores a token. Needs the `hf`
 extra.
 
 ```bash
 tulip registry push dialect@production --repo-id someone/tulip-dialect
 ```
+
+Each push is tagged `<name>-<version>` (for example `dialect-3`), and the
+README's usage snippet downloads that tag, so a copied snippet keeps loading
+the same version after newer ones are pushed:
+
+```python
+from huggingface_hub import snapshot_download
+
+path = snapshot_download("someone/tulip-dialect", revision="dialect-3")
+```
+
+Pushing a version that already has a tag is refused before anything changes.
+Pass `--force` to commit it again and move the tag. Every push is recorded on
+the registry entry, and `tulip registry resolve dialect@3` lists where that
+version was published, with the tag and the Hub commit.
+
+A name and version must form a valid tag. Use letters, digits, `.`, `_` and
+`-`, start the name with a letter or digit, and do not use `..` or end the
+version with `.` or `.lock`. Two versions can map to the same tag (`dia-x@1`
+and `dia@x-1` are both `dia-x-1`). A tag that already holds a different
+version is never moved, even with `--force`.
 
 ## Docker image
 

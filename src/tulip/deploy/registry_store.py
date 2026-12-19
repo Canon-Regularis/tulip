@@ -36,6 +36,7 @@ from tulip._serialize import write_sorted_json
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.deploy._registry_model import (
     _ARTIFACT_FILES,
+    HubPublication,
     RegistryEntry,
     Stage,
     _by_stage,
@@ -44,6 +45,7 @@ from tulip.deploy._registry_model import (
     _meta,
     _require,
     _restage,
+    _with_publication,
     artifact_digest,
 )
 from tulip.models.persistence import METADATA_FILENAME
@@ -51,6 +53,7 @@ from tulip.utils.logging import get_logger
 
 __all__ = [
     "REGISTRY_INDEX_NAME",
+    "HubPublication",
     "ModelRegistry",
     "RegistryEntry",
     "Stage",
@@ -176,6 +179,28 @@ class ModelRegistry:
         self._save_index(index)
         logger.info("rolled %s back to %s", name, previous)
         return _require(index.entries, name, previous)
+
+    def record_publication(
+        self, name: str, version: str, publication: HubPublication
+    ) -> RegistryEntry:
+        """Record that ``(name, version)`` was published to the Hub.
+
+        A record for the same repository and tag replaces the earlier one.
+
+        Raises:
+            DataError: if ``(name, version)`` is not registered.
+        """
+        index = self._load_index()
+        index.entries = _with_publication(index.entries, name, version, publication)
+        self._save_index(index)
+        logger.info(
+            "recorded %s@%s on the Hub at %s (%s)",
+            name,
+            version,
+            publication.repo_id,
+            publication.tag,
+        )
+        return _require(index.entries, name, version)
 
     def resolve(self, reference: str) -> RegistryEntry:
         """Resolve a reference to a registered entry.
