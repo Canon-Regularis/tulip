@@ -8,7 +8,7 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 from tulip.core.exceptions import ConfigurationError, DataError
-from tulip.deploy import ModelRegistry, Stage, artifact_digest
+from tulip.deploy import HubPublication, ModelRegistry, Stage, artifact_digest
 from tulip.models.persistence import save_model
 
 if TYPE_CHECKING:
@@ -203,3 +203,43 @@ class TestRegistryErrorBranches:
         (root / "registry.json").write_text('{"entries": [{"bad": "entry"}]}', encoding="utf-8")
         with pytest.raises(DataError, match="not a valid"):
             ModelRegistry(root).entries()
+
+
+class TestPublications:
+    def test_an_index_from_before_publications_still_loads(
+        self, model_a: Path, tmp_path: Path
+    ) -> None:
+        import json
+
+        registry = ModelRegistry(tmp_path / "reg")
+        registry.add(model_a, name="dialect", version="1")
+        index_path = tmp_path / "reg" / "registry.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        for entry in index["entries"]:
+            del entry["publications"]
+        index_path.write_text(json.dumps(index), encoding="utf-8")
+
+        assert registry.resolve("dialect@1").publications == ()
+
+    def test_recording_on_an_unregistered_version_raises(self, tmp_path: Path) -> None:
+        publication = HubPublication(
+            repo_id="someone/x", tag="dialect-1", commit="0" * 40, url="https://hf.co/someone/x"
+        )
+        with pytest.raises(DataError, match="is not registered"):
+            ModelRegistry(tmp_path / "reg").record_publication("dialect", "1", publication)
+
+    def test_each_repository_and_tag_is_recorded_once(self, model_a: Path, tmp_path: Path) -> None:
+        registry = ModelRegistry(tmp_path / "reg")
+        registry.add(model_a, name="dialect", version="1")
+
+        def published(repo_id: str, commit: str) -> HubPublication:
+            return HubPublication(
+                repo_id=repo_id, tag="dialect-1", commit=commit, url=f"https://hf.co/{repo_id}"
+            )
+
+        registry.record_publication("dialect", "1", published("a/x", "1" * 40))
+        registry.record_publication("dialect", "1", published("b/y", "2" * 40))
+        registry.record_publication("dialect", "1", published("a/x", "3" * 40))
+
+        recorded = registry.resolve("dialect@1").publications
+        assert [(p.repo_id, p.commit[0]) for p in recorded] == [("b/y", "2"), ("a/x", "3")]

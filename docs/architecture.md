@@ -571,11 +571,15 @@ the shared deterministic JSON writer, so the same operation sequence reproduces
 byte-identical bytes.
 
 `hub.py`: `push_to_hub(registry, reference, repo_id=...)` publishes a resolved
-entry to the Hugging Face Hub: the artifact directory uploads unchanged (so a
-`snapshot_download` loads with `DialectClassifier.load`) plus a README rendered
-from the model card with the registry provenance (version, stage, digest).
-Credentials are resolved by `huggingface_hub` itself; tulip never reads or
-stores a token. Reachable as `tulip registry push`; needs the `hf` extra.
+entry to the Hugging Face Hub as one commit: the artifact directory unchanged
+(so a `snapshot_download` loads with `DialectClassifier.load`), a README
+rendered from the model card with the registry provenance (version, stage,
+digest, tag), and deletions of every other file but `.gitattributes`. It tags
+that commit `<name>-<version>` (`hub_tag`), pins the README's usage snippet to
+the tag, refuses to move an existing tag unless forced, and records the push as
+a `HubPublication` on the registry entry. Credentials are resolved by
+`huggingface_hub` itself; tulip never reads or stores a token. Reachable as
+`tulip registry push`; needs the `hf` extra.
 
 ### tulip.robustness
 

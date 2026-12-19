@@ -29,6 +29,7 @@ _EXTRA_FOR_MODULE: dict[str, str | None] = {
     "fastapi": "serve",
     "fasttext": "fasttext",
     "folium": "viz",
+    "huggingface_hub": "hf",
     "librosa": "audio",
     "lightgbm": "boosting",
     "lime": "explain",

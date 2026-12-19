@@ -7,8 +7,9 @@ only the standard library and pydantic on top.
 
 from __future__ import annotations
 
-from tulip.deploy.hub import hub_readme, push_to_hub
+from tulip.deploy.hub import hub_readme, hub_tag, push_to_hub
 from tulip.deploy.registry_store import (
+    HubPublication,
     ModelRegistry,
     RegistryEntry,
     Stage,
@@ -16,10 +17,12 @@ from tulip.deploy.registry_store import (
 )
 
 __all__ = [
+    "HubPublication",
     "ModelRegistry",
     "RegistryEntry",
     "Stage",
     "artifact_digest",
     "hub_readme",
+    "hub_tag",
     "push_to_hub",
 ]

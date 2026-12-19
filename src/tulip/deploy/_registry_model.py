@@ -25,7 +25,7 @@ from tulip.models.persistence import METADATA_FILENAME, MODEL_FILENAME
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["RegistryEntry", "Stage", "artifact_digest"]
+__all__ = ["HubPublication", "RegistryEntry", "Stage", "artifact_digest"]
 
 #: Schema version of the on-disk index; bump on a breaking change.
 _INDEX_SCHEMA_VERSION = 1
@@ -41,12 +41,29 @@ class Stage(str, enum.Enum):
     ARCHIVED = "archived"
 
 
+class HubPublication(BaseModel):
+    """Where one registry version was published on the Hugging Face Hub.
+
+    ``tag`` names the Hub revision that holds exactly this version, and
+    ``commit`` is the Hub commit that tag points at, so the record stays exact
+    even if the tag is later moved by a forced push.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    repo_id: str
+    tag: str
+    commit: str
+    url: str
+
+
 class RegistryEntry(BaseModel):
     """One immutable registered ``(name, version)`` model version.
 
     ``digest`` is the content address; ``model_class``/``classes``/``target``/
     ``task`` are read from the persisted sidecar so the entry is self-describing
-    without loading the model.
+    without loading the model. ``publications`` lists where the version was
+    pushed on the Hub, oldest first.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -61,6 +78,7 @@ class RegistryEntry(BaseModel):
     task: str | None = None
     classes: tuple[str, ...] = ()
     metrics: dict[str, float] | None = None
+    publications: tuple[HubPublication, ...] = ()
 
 
 def artifact_digest(model_dir: Path | str) -> str:
@@ -103,6 +121,32 @@ def _restage(
     if entry.version == previous:
         return entry.model_copy(update={"stage": Stage.PRODUCTION})
     return entry
+
+
+def _with_publication(
+    entries: Sequence[RegistryEntry], name: str, version: str, publication: HubPublication
+) -> list[RegistryEntry]:
+    """``entries`` with ``publication`` recorded on ``(name, version)``.
+
+    A publication to the same repository and tag replaces the earlier record
+    (a forced re-push moves the tag), so each Hub revision is listed once.
+
+    Raises:
+        DataError: if ``(name, version)`` is not registered.
+    """
+    _require(entries, name, version)
+
+    def _record(entry: RegistryEntry) -> RegistryEntry:
+        if entry.name != name or entry.version != version:
+            return entry
+        kept = tuple(
+            earlier
+            for earlier in entry.publications
+            if (earlier.repo_id, earlier.tag) != (publication.repo_id, publication.tag)
+        )
+        return entry.model_copy(update={"publications": (*kept, publication)})
+
+    return [_record(entry) for entry in entries]
 
 
 def _find(entries: Sequence[RegistryEntry], name: str, version: str) -> RegistryEntry | None:

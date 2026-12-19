@@ -130,6 +130,11 @@ def registry_resolve(
     _console.print(f"{entry.name}@{entry.version} ({entry.stage.value})")
     _console.print(f"digest: {entry.digest}")
     _console.print(f"path:   {store.path_for(entry)}")
+    for publication in entry.publications:
+        _console.print(
+            f"hub:    {publication.repo_id}@{publication.tag} ({publication.commit[:12]})",
+            soft_wrap=True,
+        )
 
 
 @registry_app.command("push")
@@ -142,19 +147,32 @@ def registry_push(
     private: bool = typer.Option(
         True, "--private/--public", help="Visibility when the repository is first created."
     ),
+    force: bool = typer.Option(
+        False, "--force", help="Move the version's tag if this version was pushed before."
+    ),
     registry: Path = _registry_option(),
 ) -> None:
     """Publish a registered model version to the Hugging Face Hub.
 
-    Uploads the content-addressed artifact directory unchanged, plus a README
-    rendered from the model card. Credentials come from the huggingface_hub
+    Commits the content-addressed artifact directory unchanged, plus a README
+    rendered from the model card, as one commit that leaves only this version in
+    the repository. The commit is tagged <name>-<version>, and the README's
+    usage snippet downloads that tag. Credentials come from the huggingface_hub
     login or the HF_TOKEN environment variable; tulip never stores a token.
     Needs the ``hf`` extra.
     """
+    from rich.markup import escape
+
     from tulip.deploy import ModelRegistry, push_to_hub
 
-    url = push_to_hub(ModelRegistry(registry), reference, repo_id=repo_id, private=private)
-    _console.print(f"[green]pushed {reference} to {url}[/green]")
+    publication = push_to_hub(
+        ModelRegistry(registry), reference, repo_id=repo_id, private=private, force=force
+    )
+    _console.print(
+        f"[green]pushed {escape(reference)} to {escape(publication.url)} as tag "
+        f"{escape(publication.tag)} ({publication.commit[:12]})[/green]",
+        soft_wrap=True,
+    )
 
 
 def _report_metrics(report_path: Path) -> dict[str, float]:
