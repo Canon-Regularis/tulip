@@ -40,7 +40,7 @@ def test_drift_in_a_track_is_named_by_its_path_in_the_board(tmp_path: Path) -> N
     committed = _board(tmp_path / "committed", _TRACKED)
     fresh = _board(tmp_path / "fresh", {**_TRACKED, "audio/provenance.json": '{"x": 1}'})
     assert _compare_trees(committed, fresh) == [
-        "audio/provenance.json: regenerated output differs from the committed artifact"
+        "audio/provenance.json: regenerated output differs from the committed artifact (in x)"
     ]
 
 
@@ -52,6 +52,62 @@ def test_a_track_file_missing_from_the_fresh_run_is_drift(tmp_path: Path) -> Non
     assert _compare_trees(committed, fresh) == [
         "text/leaderboard.md: committed artifact was not regenerated"
     ]
+
+
+_DIFFERS = "regenerated output differs from the committed artifact"
+
+
+def test_json_drift_names_every_differing_top_level_field_in_order(tmp_path: Path) -> None:
+    committed = _board(
+        tmp_path / "committed", {"provenance.json": '{"results": [1], "split": "test", "a": 1}'}
+    )
+    fresh = _board(
+        tmp_path / "fresh", {"provenance.json": '{"results": [2], "split": "dev", "z": null}'}
+    )
+    # "a" is only committed and "z" only fresh: both count, even as null.
+    assert _compare_trees(committed, fresh) == [
+        f"provenance.json: {_DIFFERS} (in a, results, split, z)"
+    ]
+
+
+def test_drift_confined_to_results_says_so(tmp_path: Path) -> None:
+    committed = _board(tmp_path / "committed", {"provenance.json": '{"env": 1, "results": [1]}'})
+    fresh = _board(tmp_path / "fresh", {"provenance.json": '{"env": 1, "results": [2]}'})
+    assert _compare_trees(committed, fresh) == [f"provenance.json: {_DIFFERS} (in results)"]
+
+
+@pytest.mark.parametrize(
+    ("committed_text", "fresh_text"),
+    [
+        ("| a |", "| b |"),  # not JSON at all
+        ("[1]", "[2]"),  # JSON, but not an object
+        ('{"a": 1}', "not json"),  # only one side parses
+        ('{"a": 1}', '{\n  "a": 1\n}'),  # equal as data, different bytes
+    ],
+)
+def test_drift_without_object_fields_keeps_the_plain_message(
+    tmp_path: Path, committed_text: str, fresh_text: str
+) -> None:
+    committed = _board(tmp_path / "committed", {"provenance.json": committed_text})
+    fresh = _board(tmp_path / "fresh", {"provenance.json": fresh_text})
+    assert _compare_trees(committed, fresh) == [f"provenance.json: {_DIFFERS}"]
+
+
+def test_the_drift_report_keeps_each_drift_on_one_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import typer
+
+    from tulip.cli.commands.leaderboard import _report_repro_drift
+
+    # Longer than a default 80-column console, with brackets Rich would read as markup.
+    line = (
+        "audio/provenance.json: regenerated output differs from the committed artifact"
+        " (in [results])"
+    )
+    with pytest.raises(typer.Exit):
+        _report_repro_drift([line])
+    assert f"  - {line}\n" in capsys.readouterr().err
 
 
 def test_leaderboard_json_is_skipped_at_every_depth(tmp_path: Path) -> None:
@@ -155,9 +211,11 @@ def test_drift_inside_a_track_fails_the_gate(
     tampered = committed_root / "repro-tracked" / "two" / "significance-second.json"
     tampered.write_text('{"tampered": true}', encoding="utf-8")
     drift = verify_reproduction(suite_path, committed_root, tmp_path / "work", tracked=True)
-    assert drift == [
-        "two/significance-second.json: regenerated output differs from the committed artifact"
-    ]
+    assert len(drift) == 1
+    assert drift[0].startswith(
+        "two/significance-second.json: regenerated output differs from the committed artifact (in "
+    )
+    assert "tampered" in drift[0]
 
 
 def test_cli_repro_verify_reads_a_tracked_suite(

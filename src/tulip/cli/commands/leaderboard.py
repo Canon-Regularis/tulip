@@ -210,7 +210,9 @@ def _report_repro_drift(drift: list[str]) -> None:
     if drift:
         _errors.print(f"reproduction FAILED: {len(drift)} artifact(s) drifted:")
         for line in drift:
-            _errors.print(f"  - {line}")
+            # One line per drift, never wrapped or read as markup, so a path
+            # and its field list stay together for anyone parsing the report.
+            _errors.print(f"  - {line}", markup=False, soft_wrap=True)
         raise typer.Exit(code=1)
     _console.print("[green]reproduced the committed leaderboard byte-for-byte[/green]")
 
