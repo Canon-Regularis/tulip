@@ -1,15 +1,26 @@
 # Clean-room environment for reproducing the tulip leaderboard from source.
 #
-# The image installs tulip and, by default, reproduces the committed synthetic
-# leaderboard from scratch and diffs it against the committed board. Byte-exact
-# matching is platform sensitive (BLAS builds differ across operating systems),
-# so a mismatch here is informative rather than a failure of the pipeline: run
-# the image on the platform that produced the committed board for an exact match.
-# On any platform the run still proves the whole pipeline builds the dataset,
-# trains, and renders the board end to end from source alone.
-# The official python image, pulled from AWS's public mirror of Docker Hub's
-# library: CI runners share IPs, and Docker Hub rate-limits them (429) often
-# enough to fail builds. Same image, no account needed.
+# The image installs tulip with the exact dependency versions in uv.lock and, by
+# default, reproduces the committed synthetic leaderboard from scratch and diffs
+# it against the committed board. provenance.json should match in every field
+# except its metrics (`results`): it records the locked versions read from
+# uv.lock, so a missing lock shows up there as drift. The metrics, there and in
+# leaderboard.md and significance-*, can differ in late digits across platforms,
+# because BLAS builds differ, so drift in them alone is informative rather than
+# a failure. Run the image on the platform that produced the committed board for
+# an exact match of every file.
+
+# Turn uv.lock into a pinned requirements file. uv stays in this stage only.
+# The pin matches the SBOM step in release.yml, so both read the lock the same way.
+# Both stages use the official python image, pulled from AWS's public mirror of
+# Docker Hub's library: CI runners share IPs, and Docker Hub rate-limits them
+# (429) often enough to fail builds. Same image, no account needed.
+FROM public.ecr.aws/docker/library/python:3.12-slim AS lock
+RUN pip install --no-cache-dir --disable-pip-version-check "uv==0.12.0"
+WORKDIR /src
+COPY pyproject.toml uv.lock ./
+RUN uv export --frozen --no-dev --no-hashes --no-emit-project -o /requirements.txt
+
 FROM public.ecr.aws/docker/library/python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -19,12 +30,18 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Install from the packaging metadata and source. The synthetic leaderboard uses
-# only classical models, so the base install (no torch or fasttext extras) is
-# enough to regenerate it.
-COPY pyproject.toml README.md LICENSE ./
+# Install the locked dependencies first, so a source change does not reinstall
+# them. The export is the full closure, so --no-deps installs exactly those
+# versions and nothing newer. The synthetic leaderboard uses only classical
+# models, so the base install (no torch or fasttext extras) is enough.
+COPY --from=lock /requirements.txt /tmp/requirements.txt
+RUN pip install --no-deps -r /tmp/requirements.txt
+
+# Then tulip itself. uv.lock stays in /app because provenance reads the locked
+# versions from it. pip check fails the build if the closure missed anything.
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
-RUN pip install .
+RUN pip install --no-deps . && pip check
 
 # The configs, the suite, and the committed board to reproduce and compare with.
 COPY benchmarks ./benchmarks

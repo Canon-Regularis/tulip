@@ -80,13 +80,31 @@ docker build -t tulip-repro .
 docker run --rm tulip-repro            # reproduce from scratch and diff
 ```
 
-CI runs the same suite twice and diffs the outputs, and separately builds the
-container and regenerates the board inside it. A hidden nondeterminism (an
+The image installs the exact dependency versions in `uv.lock`, and keeps the
+lock beside the code, because `provenance.json` records the locked versions.
+
+CI runs the same suite twice and diffs the outputs. A hidden nondeterminism (an
 unseeded RNG, a dict-ordering leak, a moved generator default) fails the build.
-CI checks same-run determinism, not a match against the committed board. BLAS
-differences across operating systems can perturb the last ULP of a
-probability-derived metric, so `tulip repro from-scratch` performs the stricter
-match on the platform that produced the board.
+CI also builds the container and runs its default command against the committed
+board:
+
+- The installed versions must equal the lock, so a floating dependency fails
+  the build.
+- `provenance.json` must match in every field except `results`. A missing lock
+  empties its `key_dependencies`, and a changed config or split shows up too.
+- The `significance-*.json` files must match outside their metric fields
+  (`models`, `pairwise`, `best_model`), so a changed seed, `alpha` or resample
+  count fails the build.
+- The metrics (`leaderboard.md`, the `significance-*` files, and provenance's
+  `results`) only warn when they differ. BLAS builds differ across operating
+  systems and can move a metric in its last digits. A model that stops at its
+  iteration limit before converging can carry that further, so on Linux one
+  logistic regression row currently differs in the fourth decimal.
+
+When a JSON artifact drifts, the report names the fields that differ, for example
+`provenance.json: regenerated output differs from the committed artifact (in
+results)`. Run the gate on the platform that produced the board for an exact
+match of every file.
 
 The guarantee holds by construction:
 

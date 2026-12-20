@@ -60,6 +60,18 @@ Changelog, and the project follows Semantic Versioning.
   is never moved, and each push is recorded on the registry entry
   (`tulip registry resolve` lists it). `push_to_hub` now returns
   that `HubPublication` instead of the repository URL.
+- `tulip repro verify` and `tulip repro from-scratch` name the top-level fields
+  that differ when a drifted file is JSON, for example
+  `provenance.json: ... (in results)`, and print each drift on one line.
+
+### Fixed
+
+- Both Docker images install the exact dependency versions in `uv.lock` and keep
+  the lock in the image. Before, they installed whatever was newest on build day,
+  and the reproduce image's provenance recorded no versions, so it could never
+  match the committed board. CI now runs the reproduce image's default command
+  and fails if `provenance.json` or a significance file drifts in anything but
+  its metrics, or if either image runs a version the lock does not pin.
 
 ## [0.1.0] - 2026-12-04
 

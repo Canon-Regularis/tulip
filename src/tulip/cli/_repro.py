@@ -16,11 +16,18 @@ committed directory recursively.
 Only the *guaranteed* artifacts are compared. ``leaderboard.json`` is
 deliberately excluded at every depth: it retains wall-clock timings and is
 documented as not part of the byte-identical guarantee.
+
+When a drifted file is a JSON object (``provenance.json``, a significance
+report), the report also names the top-level fields that differ. That tells an
+environment change (``environment``, ``configs``, ``split``) apart from a metric
+that moved in a late digit (``results``), which a reader or a CI job can then
+treat differently.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+import json
+from typing import TYPE_CHECKING, Any, Protocol
 
 from tulip.evaluation.leaderboard import (
     LEADERBOARD_JSON,
@@ -194,6 +201,41 @@ def _compare_trees(committed_dir: Path, fresh_dir: Path) -> list[str]:
         fresh = fresh_dir / name
         if not fresh.is_file():
             drift.append(f"{name}: committed artifact was not regenerated")
-        elif (committed_dir / name).read_bytes() != fresh.read_bytes():
-            drift.append(f"{name}: regenerated output differs from the committed artifact")
+            continue
+        committed_bytes = (committed_dir / name).read_bytes()
+        fresh_bytes = fresh.read_bytes()
+        if committed_bytes != fresh_bytes:
+            message = f"{name}: regenerated output differs from the committed artifact"
+            fields = _differing_fields(committed_bytes, fresh_bytes)
+            drift.append(f"{message} (in {', '.join(fields)})" if fields else message)
     return drift
+
+
+def _differing_fields(committed: bytes, fresh: bytes) -> list[str]:
+    """Top-level keys whose values differ, when both sides are JSON objects.
+
+    Returns an empty list for anything else (not JSON, not an object, or equal
+    as data and different only in formatting), so the caller keeps the plain
+    message and no reader mistakes it for a narrower drift.
+    """
+    committed_data = _json_object(committed)
+    fresh_data = _json_object(fresh)
+    if committed_data is None or fresh_data is None:
+        return []
+    keys = committed_data.keys() | fresh_data.keys()
+    return sorted(
+        key
+        for key in keys
+        if key not in committed_data
+        or key not in fresh_data
+        or committed_data[key] != fresh_data[key]
+    )
+
+
+def _json_object(data: bytes) -> dict[str, Any] | None:
+    """``data`` parsed as a JSON object, or ``None`` if it is not one."""
+    try:
+        parsed = json.loads(data)
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None

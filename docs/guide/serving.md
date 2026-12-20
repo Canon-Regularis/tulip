@@ -145,9 +145,11 @@ version is never moved, even with `--force`.
 
 ## Docker image
 
-`Dockerfile.serve` builds a production serving image. The build trains the
-small synthetic baseline in-process, so the container serves a working model
-and the demo page at `/` with no setup:
+`Dockerfile.serve` builds a production serving image. It installs the exact
+dependency versions in `uv.lock`, so every rebuild serves with the same numpy,
+scikit-learn and FastAPI. The build trains the small synthetic
+baseline in-process, so the container serves a working model and the demo page
+at `/` with no setup:
 
 ```bash
 docker build -f Dockerfile.serve -t tulip-serve .

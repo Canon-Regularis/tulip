@@ -227,33 +227,122 @@ jobs:
           /tmp/wheelcheck/bin/python -c "import tomllib; from importlib.metadata import metadata; want = tomllib.load(open('pyproject.toml', 'rb'))['project']['license']; got = metadata('tulip-dialect')['License-Expression']; assert got == want, f'wheel licence is {got}, pyproject.toml says {want}'"
 
   docker:
-    # The Dockerised reproduce-from-scratch container must build and run. Byte-
-    # exact matching against the committed board is platform sensitive (the board
-    # is generated on the maintainer's platform, and BLAS differences across OSes
-    # perturb the last ULP of a probability-derived metric), so this proves the
-    # image builds and the whole pipeline builds the dataset, trains, and renders
-    # the board end to end in a clean room, not a match against the committed
-    # numbers. `tulip repro from-scratch` performs the stricter match-the-committed
-    # check on the platform that produced the board.
+    # The reproduce image installs the exact uv.lock versions, and its default
+    # command must reproduce the committed board. The first check compares the
+    # installed versions with the lock, so a floating dependency fails there.
+    # Then provenance.json must match in every field except `results`: a missing
+    # lock empties its key_dependencies, and a changed config or split shows up
+    # too. Significance files must match outside their metric fields (seed,
+    # alpha, resamples, split). Only the metrics, in leaderboard.md, provenance's
+    # `results` and the significance results, may move in late digits on Linux,
+    # because BLAS builds differ and a model that stops at its iteration limit
+    # carries that further. Drift confined to them is a warning, not a failure.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Build the reproduce image
         run: docker build -t tulip-repro .
-      - name: Smoke the CLI and regenerate the board in the container
+      - name: Check the image runs the locked dependencies
         run: |
-          docker run --rm tulip-repro tulip --version
-          docker run --rm tulip-repro tulip leaderboard benchmarks/suite.yaml --out /tmp/board
+          docker run --rm -i tulip-repro python - <<'PY'
+          import sys
+          from importlib.metadata import version
+
+          from tulip.evaluation._provenance_env import KEY_DEPENDENCIES, environment_provenance
+
+          locked = environment_provenance([])["key_dependencies"]
+          expected = sorted(KEY_DEPENDENCIES)
+          if sorted(locked) != expected:
+              print(f"::error::uv.lock gave versions for {sorted(locked)}, not {expected}")
+              sys.exit(1)
+          wrong = sorted(name for name, pinned in locked.items() if version(name) != pinned)
+          for name in wrong:
+              print(f"::error::{name} {version(name)} is installed but uv.lock pins {locked[name]}")
+          if wrong:
+              sys.exit(1)
+          print("locked versions installed:", ", ".join(f"{n}=={v}" for n, v in locked.items()))
+          PY
+      - name: Reproduce the committed board with the default command
+        run: |
+          set +e
+          docker run --rm tulip-repro 2>&1 | tee "$RUNNER_TEMP/repro.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          python3 - "$status" "$RUNNER_TEMP/repro.log" <<'PY'
+          import re
+          import sys
+
+          status, log_path = int(sys.argv[1]), sys.argv[2]
+          if status == 0:
+              print("reproduced the committed board byte-for-byte")
+              sys.exit(0)
+          with open(log_path, encoding="utf-8") as handle:
+              log = handle.read()
+          header = "reproduction FAILED"
+          if header not in log:
+              print(f"::error::the reproduce command failed (exit {status}) before the comparison")
+              sys.exit(1)
+          lines = re.findall(r"^  - (.+)$", log[log.index(header):], re.MULTILINE)
+          if not lines:
+              print("::error::the reproduce command reported drift but named no artifact")
+              sys.exit(1)
+          # The fields of each JSON artifact that hold only metrics. Drift in any
+          # other field, or in a JSON file not listed, fails.
+          metric_fields = {"provenance.json": {"results"}}
+          significance_fields = {"best_model", "models", "pairwise"}
+          failed = False
+          for line in lines:
+              path, _, message = line.partition(": ")
+              name = path.rsplit("/", 1)[-1]
+              if not message.startswith("regenerated output differs"):
+                  metric_only = False
+              elif name.endswith(".json"):
+                  if name.startswith("significance-"):
+                      allowed = significance_fields
+                  else:
+                      allowed = metric_fields.get(name, set())
+                  fields = re.search(r" \(in ([^)]+)\)$", message)
+                  metric_only = bool(fields) and set(fields.group(1).split(", ")) <= allowed
+              else:
+                  metric_only = True
+              if metric_only:
+                  print(f"::warning::{path} drifted in its metrics only: {message}")
+              else:
+                  print(f"::error::{line}")
+                  failed = True
+          sys.exit(1 if failed else 0)
+          PY
 
   docker-serve:
-    # The serving image must build (which trains the baked synthetic model) and
-    # come up healthy: the container starts, /health answers 200, and /predict
-    # returns a prediction for a Polish sentence.
+    # The serving image must build (which trains the baked synthetic model), run
+    # the exact uv.lock versions, and come up healthy: the container starts,
+    # /health answers 200, and /predict returns a prediction for a Polish
+    # sentence.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Build the serving image
         run: docker build -f Dockerfile.serve -t tulip-serve .
+      - name: Check the image runs the locked dependencies
+        run: |
+          docker run --rm -i tulip-serve python - <<'PY'
+          import sys
+          from importlib.metadata import version
+
+          from tulip.evaluation._provenance_env import KEY_DEPENDENCIES, environment_provenance
+
+          locked = environment_provenance([])["key_dependencies"]
+          expected = sorted(KEY_DEPENDENCIES)
+          if sorted(locked) != expected:
+              print(f"::error::uv.lock gave versions for {sorted(locked)}, not {expected}")
+              sys.exit(1)
+          wrong = sorted(name for name, pinned in locked.items() if version(name) != pinned)
+          for name in wrong:
+              print(f"::error::{name} {version(name)} is installed but uv.lock pins {locked[name]}")
+          if wrong:
+              sys.exit(1)
+          print("locked versions installed:", ", ".join(f"{n}=={v}" for n, v in locked.items()))
+          PY
       - name: Start the container and probe the API
         run: |
           docker run -d --name tulip-serve -p 8000:8000 tulip-serve
