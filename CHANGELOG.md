@@ -7,6 +7,11 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Added
 
+- A vulnerability audit: the Audit workflow runs `uv audit` over every package
+  in `uv.lock`, both locked versions of numpy, scipy, shap and xgboost included,
+  on lock changes and weekly. It fails on an advisory that
+  `.github/vulnerability-allowlist.toml` does not accept with a reason, and on an
+  accepted one that has since been fixed. `just audit` runs it locally.
 - Checkpoint revisions: the transformer text, fine-tuned speech, and wav2vec2
   embedding models take `revision`, and `tulip data transcribe` takes `--revision`,
   so every Hugging Face load can be pinned to one Hub commit. A pinned

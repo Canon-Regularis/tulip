@@ -1,0 +1,64 @@
+name: Audit
+
+# Audits every package in uv.lock for known advisories with `uv audit`, which
+# reads the lock directly and so checks both Python ranges of a package the lock
+# splits. Dependabot ignores numpy, scipy, shap and xgboost for that reason (see
+# .github/dependabot.yml). Dependabot still raises alerts for them but opens no
+# security update PR, so this audit is what fails CI on an advisory in them.
+#
+# .github/scripts/audit_lock.py compares the report with the reviewed allowlist
+# in .github/vulnerability-allowlist.toml. It fails on an advisory the allowlist
+# does not accept, on an accepted one that now has a fixed release, and on an
+# entry that no longer matches anything. docs/development.md ("Vulnerability
+# audit") says what to do for each. Run the same check locally with
+# `just audit`.
+#
+# It runs when the lock, the dependencies, or the audit itself change, and once
+# a week, since new advisories appear without any change here.
+
+on:
+  pull_request:
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - .github/vulnerability-allowlist.toml
+      - .github/scripts/audit_lock.py
+      - .github/workflows/audit.yml
+  push:
+    branches: [main]
+    # The same paths as pull_request; kept in step by tests/test_lock_audit.py.
+    paths:
+      - uv.lock
+      - pyproject.toml
+      - .github/vulnerability-allowlist.toml
+      - .github/scripts/audit_lock.py
+      - .github/workflows/audit.yml
+  schedule:
+    # Mondays, ahead of the CodeQL scan and the Extras run.
+    - cron: "11 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        # Pinned like the SBOM step in release.yml: `uv audit` and its JSON
+        # output are still marked experimental, so the version must not float.
+        run: pip install "uv==0.12.0"
+      - name: Audit uv.lock against the allowlist
+        run: python .github/scripts/audit_lock.py

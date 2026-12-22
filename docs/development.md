@@ -106,7 +106,10 @@ without the lock.
   releases dropped Python 3.11. Dependabot would pin one version across both
   ranges, so it ignores them. Bump one with `uv lock --upgrade-package <name>`,
   which upgrades every range. A test keeps that ignore list equal to the packages
-  the lock actually splits.
+  the lock actually splits. Dependabot still raises alerts for them but opens no
+  security update PR, so the [vulnerability audit](#vulnerability-audit) is what
+  fails CI on an advisory in either locked version, and its output names the
+  version to bump to.
 - **numpy, pandas, scikit-learn and scipy** record their locked versions in the
   committed boards' `provenance.json`. pandas and scikit-learn arrive together as
   one `reproducibility` PR, and numpy and scipy come from a hand bump. Either way,
@@ -121,13 +124,52 @@ without the lock.
   ```
 
 - **Security.** Dependabot alerts and security updates are enabled on the
-  repository. The ignore list applies to security updates too, so an alert for
-  numpy, scipy, shap or xgboost is fixed with a hand bump. A security update for
-  any of the four provenance packages needs the same regeneration.
+  repository. The ignore list applies to security updates too: an advisory for
+  numpy, scipy, shap or xgboost still raises an alert, but no PR. The
+  [vulnerability audit](#vulnerability-audit) fails CI on it, and it is fixed
+  with a hand bump. A
+  security update for any of the four provenance packages needs the same
+  regeneration.
 - **Cooldown.** Dependabot's version updates propose a release only after it
   has been out for a week. A compromised release is usually pulled within days,
   so a routine bump cannot bring one in before then. Security updates skip the
   cooldown and arrive at once.
+
+### Vulnerability audit
+
+The Audit workflow (`.github/workflows/audit.yml`) runs `uv audit` over every
+package in `uv.lock`, using the OSV advisory database. It reads the lock
+directly, so a package the lock holds at two versions is checked at both. It
+runs on pull requests and pushes that change the lock, `pyproject.toml`, or the
+audit itself, and every Monday, since new advisories appear without any change
+here. Run the same check locally:
+
+```bash
+just audit
+# or: python .github/scripts/audit_lock.py
+```
+
+Advisories that tulip accepts are listed in `.github/vulnerability-allowlist.toml`,
+each with the reason tulip is not exposed. Upgrading is always the first choice.
+An entry is only for an advisory with no usable fix that needs a code path
+tulip never takes. By default an entry holds only until a fixed release exists.
+
+The audit fails in five ways. Each has one next step:
+
+- **An advisory is not allowlisted.** Bump the package to a fixed version: `uv
+  lock --upgrade-package <name>`, which for numpy, scipy, shap and xgboost
+  upgrades both locked versions. If the package is numpy, pandas, scikit-learn or
+  scipy, regenerate the boards as above. Add an allowlist entry only when no fix
+  exists and tulip is not exposed.
+- **An accepted advisory now has a fixed release.** Bump the package as above
+  and delete its entry.
+- **An entry matches no reported advisory.** A bump already cleared it; delete
+  the entry.
+- **An entry names the wrong package.** Correct the entry.
+- **uv audited a different number of packages than `uv.lock` holds.** Part of
+  the lock went unchecked, usually because a different uv release reads the lock
+  differently. Run the audit with the uv release CI pins (`just audit` installs
+  it), and if that still differs, report it to uv.
 
 ## Workflow security
 

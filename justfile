@@ -26,15 +26,15 @@ install:
 
 # Format sources in place
 fmt:
-    {{ py }} -m ruff format src tests
+    {{ py }} -m ruff format src tests .github/scripts
 
 # Fail if anything is unformatted (what CI runs)
 fmt-check:
-    {{ py }} -m ruff format --check src tests
+    {{ py }} -m ruff format --check src tests .github/scripts
 
 # Lint
 lint:
-    {{ py }} -m ruff check src tests
+    {{ py }} -m ruff check src tests .github/scripts
 
 # Type-check (blocking in CI)
 typecheck:
@@ -59,6 +59,12 @@ lock:
 # Fail if uv.lock is stale relative to pyproject.toml (what CI checks)
 lock-check:
     {{ py }} -m uv lock --check
+
+# Audit every package in uv.lock against the allowlist (what the Audit workflow
+# runs). `uv audit` is experimental, so this installs the uv release CI pins.
+audit:
+    {{ py }} -m pip install --quiet "uv==0.12.0"
+    {{ py }} .github/scripts/audit_lock.py
 
 # Everything CI gates on, in CI's order
 check: fmt-check lint typecheck lock-check cov

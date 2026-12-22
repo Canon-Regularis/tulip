@@ -44,8 +44,8 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]"
-      - run: ruff format --check src tests
-      - run: ruff check src tests
+      - run: ruff format --check src tests .github/scripts
+      - run: ruff check src tests .github/scripts
       - run: lint-imports
       - name: Audit the workflows with zizmor
         env:
