@@ -62,7 +62,12 @@ experiment YAML, in `tulip benchmark -m my_model`, and in
 `tulip.utils.optional.optional_import` inside methods, never at module level.
 
 **A feature extractor.** Register an sklearn transformer in `TEXT_FEATURES` or
-`AUDIO_FEATURES` (`tulip/features/registries.py`).
+`AUDIO_FEATURES` (`tulip/features/registries.py`). sklearn must see it as fitted
+after `fit`, or explanations and uncertainty fail on a trained model. A stateful
+extractor sets a trailing-underscore attribute in `fit`, such as
+`vocabulary_`. One that learns nothing lists `StatelessTransformerMixin`
+(`tulip/features/_stateless.py`) first in its bases. `tests/test_features_fitted.py`
+checks every registered extractor.
 
 **A dataset.** Subclass `ManifestBackedLoader` (`tulip/data/loaders/_base.py`).
 Set `dataset_name`, `label_defaults`, and an `acquisition` string (shown by

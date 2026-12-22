@@ -87,6 +87,12 @@ Changelog, and the project follows Semantic Versioning.
   match the committed board. CI now runs the reproduce image's default command
   and fails if `provenance.json` or a significance file drifts in anything but
   its metrics, or if either image runs a version the lock does not pin.
+- `top_tfidf` and `nearest_examples` explanations, and the ensemble uncertainty
+  report, work on a model that uses the `stylometry` feature, as the README's
+  examples do. They raised `NotFittedError` because sklearn took the stateless
+  extractor for unfitted. The stateless audio extractors (pitch, and the pooled
+  frame features such as mfcc and formants) had the same gap in the uncertainty
+  report.
 
 ## [0.1.0] - 2026-12-04
 

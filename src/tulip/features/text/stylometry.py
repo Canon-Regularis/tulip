@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 
+from tulip.features._stateless import StatelessTransformerMixin
 from tulip.features.registries import TEXT_FEATURES
 from tulip.features.text._tokenize import word_tokens
 
@@ -134,7 +135,7 @@ def _stylometry_vector(text: str) -> np.ndarray:
 
 
 @TEXT_FEATURES.register("stylometry")
-class StylometryExtractor(TransformerMixin, BaseEstimator):
+class StylometryExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstimator):
     """Stateless dense stylometric features with named columns.
 
     Emits one row of 17 features per input document: sentence count,

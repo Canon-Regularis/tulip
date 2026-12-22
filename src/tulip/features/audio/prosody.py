@@ -22,6 +22,7 @@ from scipy.linalg import solve_toeplitz
 from sklearn.base import BaseEstimator, TransformerMixin
 
 from tulip.core.exceptions import ConfigurationError
+from tulip.features._stateless import StatelessTransformerMixin
 from tulip.features.audio._base import PooledFrameExtractor
 from tulip.features.audio.loading import DEFAULT_SAMPLE_RATE, load_audio
 from tulip.features.audio.pooling import DEFAULT_STATS
@@ -41,7 +42,7 @@ _PITCH_FEATURE_NAMES = ("f0_mean", "f0_std", "f0_min", "f0_max", "f0_range", "vo
 
 
 @AUDIO_FEATURES.register("pitch", metadata={"extra": "audio"})
-class PitchExtractor(TransformerMixin, BaseEstimator):
+class PitchExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstimator):
     """Voiced-frame F0 statistics from librosa's probabilistic YIN tracker.
 
     Each file maps to six values: mean, standard deviation, minimum, maximum,

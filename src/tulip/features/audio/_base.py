@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 
+from tulip.features._stateless import StatelessTransformerMixin
 from tulip.features.audio.loading import DEFAULT_SAMPLE_RATE, load_audio
 from tulip.features.audio.pooling import (
     DEFAULT_STATS,
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 __all__ = ["PooledFrameExtractor"]
 
 
-class PooledFrameExtractor(TransformerMixin, BaseEstimator, abc.ABC):
+class PooledFrameExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstimator, abc.ABC):
     """Base class turning frame-level audio features into fixed-size rows.
 
     Subclasses only compute the per-frame feature matrix; decoding (via
