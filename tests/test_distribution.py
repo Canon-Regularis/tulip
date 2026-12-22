@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING
 
 import tomllib
 
-import tulip
-from tulip import _distribution
+from tulip import __version__, _distribution
 from tulip._distribution import (
     DISTRIBUTION,
     UNINSTALLED_VERSION,
@@ -63,7 +62,7 @@ class TestMatchesPyproject:
         assert metadata_version(DISTRIBUTION) == _project()["version"]
 
     def test_package_version_is_the_project_version(self) -> None:
-        assert tulip.__version__ == _project()["version"]
+        assert __version__ == _project()["version"]
 
     def test_installed_metadata_carries_the_project_licence(self) -> None:
         assert metadata(DISTRIBUTION)["License-Expression"] == _project()["license"]
