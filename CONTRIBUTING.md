@@ -1,6 +1,7 @@
 # Contributing to tulip
 
-Thanks for considering a contribution!
+Thanks for considering a contribution! Everyone taking part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
 
 1. Read [docs/architecture.md](docs/architecture.md) (the module contract)
    and [docs/development.md](docs/development.md) for setup, commands, and
@@ -10,6 +11,15 @@ Thanks for considering a contribution!
    `TulipError` subclasses, seeded randomness, UTF-8 everywhere.
 3. Every change ships with tests; optional-dependency tests must skip cleanly
    when the extra is absent.
-4. Before opening a PR: `ruff format`, `ruff check`, `pytest`, and `mypy`
-   must pass (`pre-commit install` automates the first two).
+4. Before opening a PR: `ruff format`, `ruff check`, `mypy`, `lint-imports`,
+   and `pytest` must pass. `just check` runs most of them, and
+   `pre-commit install` runs ruff on every commit, and mypy when files under
+   `src/` change. The pull request template
+   lists the full checklist.
 5. Dataset contributions must respect source licences.
+
+Open an issue with one of the forms: a bug report (with the output of
+`tulip --version` and `tulip doctor`), a feature request, or a dataset request.
+
+Never report a security vulnerability in a public issue. Follow the
+[security policy](.github/SECURITY.md) instead.

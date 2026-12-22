@@ -37,6 +37,10 @@ Changelog, and the project follows Semantic Versioning.
   job of their own. The SBOM is attached to the GitHub Release, and
   `gh attestation verify` checks a downloaded file. The TestPyPI rehearsal
   attests too and verifies the wheel it installs back.
+- Community files: a security policy (`.github/SECURITY.md`) with private
+  vulnerability reporting, a code of conduct, issue forms for bugs (asking for
+  `tulip --version` and `tulip doctor`), features and datasets, and a pull
+  request checklist that matches CI.
 
 ### Changed
 
