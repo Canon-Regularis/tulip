@@ -40,6 +40,7 @@ def _create(registry: Any, name: str) -> Any:
         return registry.create(name)
     except MissingDependencyError as exc:
         pytest.skip(f"{name} needs an optional extra: {exc}")
+        return None
 
 
 # --- the contract ---------------------------------------------------------------
