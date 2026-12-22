@@ -57,7 +57,8 @@ def test_ci_can_be_called_by_another_workflow() -> None:
 
 
 def test_release_runs_the_full_ci_suite_first(release_jobs: dict[str, Any]) -> None:
-    assert release_jobs["ci"]["uses"] == "./.github/workflows/ci.yml"
+    # `$/` is GitHub's recommended same-repository form (see test_workflow_hardening.py).
+    assert release_jobs["ci"]["uses"] == "$/.github/workflows/ci.yml"
     assert _needs(release_jobs["build"]) == {"ci"}
 
 
@@ -424,7 +425,9 @@ def test_both_paths_attest_what_build_made(release_jobs: dict[str, Any]) -> None
     _uses_index(steps, "download-artifact", "dist")
     _uses_index(steps, "download-artifact", "sbom")
     signing = [step for step in steps if str(step["uses"]).startswith("actions/attest@")]
-    assert [step["uses"] for step in signing] == ["actions/attest@v4", "actions/attest@v4"]
+    # Both run the same pinned release; tests/test_workflow_hardening.py pins the SHA.
+    assert len(signing) == 2
+    assert len({step["uses"] for step in signing}) == 1
     assert all(step["with"]["subject-path"] == "dist/*" for step in signing)
     provenance, sbom = signing
     assert "sbom-path" not in provenance["with"]

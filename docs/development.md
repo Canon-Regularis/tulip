@@ -124,6 +124,49 @@ without the lock.
   repository. The ignore list applies to security updates too, so an alert for
   numpy, scipy, shap or xgboost is fixed with a hand bump. A security update for
   any of the four provenance packages needs the same regeneration.
+- **Cooldown.** Dependabot's version updates propose a release only after it
+  has been out for a week. A compromised release is usually pulled within days,
+  so a routine bump cannot bring one in before then. Security updates skip the
+  cooldown and arrive at once.
+
+## Workflow security
+
+The GitHub Actions workflows follow a few rules, and
+`tests/test_workflow_hardening.py` checks each one:
+
+- **Actions are pinned to a full commit SHA**, with the release in a comment:
+  `uses: actions/checkout@<sha> # v7.0.1`. A tag can be moved to new code; a
+  SHA cannot. Dependabot bumps the SHA and the comment together. A workflow in
+  this repository is called with `$/.github/workflows/<file>`, which always
+  loads it from the running commit. actionlint 1.7.12 does not know the `$/`
+  form yet and reports it as an error. Ignore that one report.
+- **No checkout keeps the job token** (`persist-credentials: false`), since no
+  job pushes with git.
+- **Every job has a timeout**, so a hung step cannot run for six hours.
+- **Jobs that publish restore no cache.** The release build and the docs deploy
+  never read a pip cache that another run on main could have written.
+- **Write permissions are granted job by job.** Each workflow's own
+  permissions are read-only.
+
+CI's `lint` job runs [zizmor](https://docs.zizmor.sh/) over `.github/` and fails
+on any finding. Run the same release before pushing a workflow change:
+
+```bash
+uvx zizmor@1.33.1 .github/
+```
+
+Set `GH_TOKEN` (for example `GH_TOKEN=$(gh auth token)`) to include its online
+audits, such as checking that every pinned SHA belongs to its action's
+repository.
+
+The repository's Actions settings also require every action to be pinned to a
+full-length SHA, so an unpinned action cannot run at all. A maintainer turns
+that on once, after the pins are on main:
+
+```bash
+gh api -X PUT repos/Canon-Regularis/tulip/actions/permissions \
+  -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+```
 
 ## Release checklist
 

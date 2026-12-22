@@ -26,10 +26,19 @@ permissions:
 
 jobs:
   lint:
+    # Besides the code, lint audits the workflows themselves with zizmor:
+    # unpinned actions, credentials left in checkouts, caches in publishing
+    # jobs, over-broad permissions, template injection, and more. Any finding
+    # fails the job. The job token lets it run its online audits too (impostor
+    # commits, known-vulnerable actions). Run it locally with
+    # `uvx zizmor@1.33.1 .github/`.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -38,9 +47,16 @@ jobs:
       - run: ruff format --check src tests
       - run: ruff check src tests
       - run: lint-imports
+      - name: Audit the workflows with zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install "zizmor==1.33.1"
+          zizmor --format=github .github/
 
   test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -61,8 +77,10 @@ jobs:
           - os: windows-latest
             python-version: "3.14"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -77,7 +95,7 @@ jobs:
       # The coverage floor lives in [tool.coverage.report] fail_under; pytest-cov
       # honours it, so a coverage regression fails this job on its own.
       - run: pytest -q -m "not slow" --cov=tulip --cov-report=term --cov-report=xml
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           # upload-artifact@v4 errors on duplicate names across matrix jobs, and
@@ -93,9 +111,12 @@ jobs:
     # Dependabot's uv ecosystem commits uv.lock with each bump, so its PRs pass
     # this check as they are.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -119,9 +140,12 @@ jobs:
     # The tracked (multi-modality) suite gets the same treatment, over every
     # track's board. Its audio track needs the `audio` extra.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -150,9 +174,12 @@ jobs:
     # Blocking. mypy reports zero issues across the package today, so gating
     # costs nothing now and stops a type regression from ever merging.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -175,9 +202,12 @@ jobs:
     # for the same reason.
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -190,9 +220,12 @@ jobs:
     # CITATION.cff or .zenodo.json drifts from the pyproject version, so a
     # release cannot ship a citation that names the wrong version.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -204,9 +237,12 @@ jobs:
     # Catches packaging regressions that an editable install hides -- a missing
     # py.typed marker, or the dialect-marker lexicon not shipped as package data.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -238,8 +274,11 @@ jobs:
     # because BLAS builds differ and a model that stops at its iteration limit
     # carries that further. Drift confined to them is a warning, not a failure.
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the reproduce image
         run: docker build -t tulip-repro .
       - name: Check the image runs the locked dependencies
@@ -319,8 +358,11 @@ jobs:
     # /health answers 200, and /predict returns a prediction for a Polish
     # sentence.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build the serving image
         run: docker build -f Dockerfile.serve -t tulip-serve .
       - name: Check the image runs the locked dependencies
