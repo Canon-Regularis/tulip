@@ -17,6 +17,7 @@ import tomllib
 import yaml
 from typer.testing import CliRunner
 
+from tulip import __version__
 from tulip.cli.app import app
 
 # tests/ sits directly under the repository root.
@@ -105,9 +106,15 @@ def test_the_bug_form_asks_for_the_version_and_doctor_output() -> None:
 
 
 def test_the_commands_the_bug_form_asks_for_exist() -> None:
-    help_text = CliRunner().invoke(app, ["--help"]).output
-    assert re.search(r"\bdoctor\b", help_text)
-    assert "--version" in help_text
+    # Run them rather than reading `--help`. In CI, Rich colours its output (it
+    # even splits "0.1.0" into highlighted parts), so compare it with the colour
+    # codes stripped.
+    runner = CliRunner()
+    version = runner.invoke(app, ["--version"])
+    assert version.exit_code == 0, version.output
+    assert __version__ in re.sub(r"\x1b\[[0-9;]*m", "", version.output)
+    doctor = runner.invoke(app, ["doctor", "--help"])
+    assert doctor.exit_code == 0, doctor.output
 
 
 def test_the_feature_form_follows_the_issue_layout() -> None:
@@ -169,7 +176,15 @@ def test_the_code_of_conduct_is_filled_in_with_the_maintainer_contact() -> None:
 
 def test_every_check_the_pr_template_lists_is_one_ci_runs() -> None:
     template = _PR_TEMPLATE.read_text(encoding="utf-8")
-    checklist = "\n".join(line for line in template.splitlines() if line.startswith("- [ ]"))
+    # Each checklist item with its indented continuation lines, so a command on
+    # a wrapped line is checked too.
+    items: list[str] = []
+    for line in template.splitlines():
+        if line.startswith("- [ ]"):
+            items.append(line)
+        elif items and line.startswith("  ") and line.strip():
+            items[-1] += " " + line.strip()
+    checklist = "\n".join(items)
     commands = re.findall(r"`([^`]+)`", checklist)
     assert commands, "the checklist names no commands"
     ci = (_GITHUB / "workflows" / "ci.yml").read_text(encoding="utf-8")

@@ -13,7 +13,8 @@ Closes #
 `just check` runs the formatting, lint, type, lock and test checks in CI's
 order. `lint-imports` and the docs build run separately.
 
-- [ ] `ruff format --check src tests` and `ruff check src tests` pass
+- [ ] `ruff format --check src tests .github/scripts` and
+      `ruff check src tests .github/scripts` pass
 - [ ] `mypy` passes
 - [ ] `lint-imports` passes
 - [ ] `pytest -q -m "not slow"` passes, and the change comes with tests
