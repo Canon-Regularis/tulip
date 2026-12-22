@@ -122,7 +122,11 @@ def test_overridden_params_take_effect() -> None:
     assert bayes.alpha == pytest.approx(1.5)
 
     logreg = MODELS.create("logistic_regression", C=0.5, seed=7)
-    assert pytest.approx(0.5) == logreg.C
+    # C reaches scikit-learn as alpha = 1 / C where the release has alpha (1.10+).
+    if "alpha" in logreg.get_params():
+        assert logreg.alpha == pytest.approx(2.0)
+    else:
+        assert pytest.approx(0.5) == logreg.C
     assert logreg.random_state == 7
     assert logreg.max_iter == 2000  # untouched defaults are retained
 
@@ -184,10 +188,10 @@ def test_label_encoded_classifier_roundtrips_labels(
 def test_label_encoded_classifier_nested_params() -> None:
     from sklearn.linear_model import LogisticRegression
 
-    wrapped = LabelEncodedClassifier(LogisticRegression(C=1.0))
-    assert wrapped.get_params()["estimator__C"] == pytest.approx(1.0)
-    wrapped.set_params(estimator__C=0.25)
-    assert pytest.approx(0.25) == wrapped.estimator.C
+    wrapped = LabelEncodedClassifier(LogisticRegression(tol=1e-3))
+    assert wrapped.get_params()["estimator__tol"] == pytest.approx(1e-3)
+    wrapped.set_params(estimator__tol=1e-5)
+    assert pytest.approx(1e-5) == wrapped.estimator.tol
     with pytest.raises(ConfigurationError):
         wrapped.set_params(bogus=1)
 
@@ -241,16 +245,16 @@ def test_label_encoded_classifier_params_and_repr() -> None:
     from tulip.core.exceptions import ConfigurationError
     from tulip.models.classical import LabelEncodedClassifier
 
-    inner = LogisticRegression(C=2.0)
+    inner = LogisticRegression(tol=2e-3)
     wrapped = LabelEncodedClassifier(inner)
     params = wrapped.get_params(deep=True)
     assert params["estimator"] is inner
-    assert params["estimator__C"] == 2.0
+    assert params["estimator__tol"] == 2e-3
 
-    replacement = LogisticRegression(C=5.0)
-    wrapped.set_params(estimator=replacement, estimator__C=9.0)
+    replacement = LogisticRegression(tol=5e-3)
+    wrapped.set_params(estimator=replacement, estimator__tol=9e-3)
     assert wrapped.estimator is replacement
-    assert wrapped.estimator.C == 9.0
+    assert wrapped.estimator.tol == 9e-3
     assert "LabelEncodedClassifier(estimator=" in repr(wrapped)
 
     with pytest.raises(ConfigurationError, match="unknown parameter"):
