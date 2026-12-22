@@ -1,0 +1,51 @@
+name: Dataset request
+description: Suggest a Polish dialect corpus for tulip to load.
+labels: ["data"]
+body:
+  - type: input
+    id: corpus
+    attributes:
+      label: Corpus
+      description: The corpus name and a link to it.
+    validations:
+      required: true
+  - type: textarea
+    id: coverage
+    attributes:
+      label: Dialect and region coverage
+      description: Which dialects or regions it covers, roughly how much data, and how it is labelled.
+    validations:
+      required: true
+  - type: dropdown
+    id: modality
+    attributes:
+      label: Modality
+      options:
+        - Text
+        - Audio
+        - Text and audio
+    validations:
+      required: true
+  - type: textarea
+    id: licence
+    attributes:
+      label: Licence and redistribution
+      description: The licence, and whether the data may be redistributed or only used locally. tulip respects source licences.
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: How it is obtained
+      options:
+        - Bulk download
+        - On request from the owners
+        - Only through a website or search interface
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it helps
+      description: What this corpus adds that tulip's current datasets lack.

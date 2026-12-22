@@ -89,6 +89,10 @@ The body-size guard is the important one. `POST /predict/audio` reads the whole
 upload into memory. The ceiling rejects an oversized upload with a `413` before
 any of it is buffered.
 
+If you find a way past a guard, report it privately, as the
+[security policy](https://github.com/Canon-Regularis/tulip/blob/main/.github/SECURITY.md)
+describes, not in a public issue.
+
 ## Model registry and versioning
 
 For anything beyond a single model directory, register artifacts in a

@@ -189,7 +189,11 @@ say nothing about real accuracy. The real corpora need local acquisition. Most
 sources have no bulk download and unclear redistribution rights. Model quality
 depends on the data you assemble. There are no published benchmark numbers on
 real dialect data yet. Contributions are welcome (see
-[Development](https://canon-regularis.github.io/tulip/development/)).
+[CONTRIBUTING.md](https://github.com/Canon-Regularis/tulip/blob/main/CONTRIBUTING.md)
+and [Development](https://canon-regularis.github.io/tulip/development/)). Report a
+security vulnerability privately, as the
+[security policy](https://github.com/Canon-Regularis/tulip/blob/main/.github/SECURITY.md)
+describes.
 
 ## License
 
