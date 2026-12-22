@@ -21,7 +21,9 @@ updates:
     # version for the whole resolution, which would downgrade or freeze the
     # newer one. Bump them by hand with `uv lock --upgrade-package <name>`, which
     # upgrades every range. tests/test_dependency_automation.py keeps this list
-    # equal to the direct dependencies that are locked twice.
+    # equal to the direct dependencies that are locked twice. The ignore list
+    # blocks their security updates too; the Audit workflow (audit.yml) checks
+    # both locked versions for advisories instead.
     ignore:
       - dependency-name: numpy
       - dependency-name: scipy
