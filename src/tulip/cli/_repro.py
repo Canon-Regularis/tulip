@@ -56,14 +56,12 @@ class _Board(Protocol):
     @property
     def name(self) -> str:
         """The board's directory name under the artifact root."""
-        ...
 
     def regenerate(self, fresh_dir: Path, *, build_dir: Path | None) -> None:
         """Run the suite and write every artifact into ``fresh_dir``.
 
         ``build_dir``, when set, isolates the build tree (splits, models) too.
         """
-        ...
 
 
 class _SingleBoard:

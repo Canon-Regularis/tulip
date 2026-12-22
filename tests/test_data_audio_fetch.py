@@ -880,7 +880,7 @@ class TestCommonVoiceFailureSafety:
 
         # Fail while the new TSV is being written, after the header: the point
         # where writing in place would already have truncated the good one.
-        import tulip.data.loaders._stream as stream_module
+        from tulip.data.loaders import _stream as stream_module
 
         real_writer = stream_module._writer
 
