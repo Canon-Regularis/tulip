@@ -7,6 +7,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Wait a week after a release before proposing it. Compromised releases are
+    # usually pulled within days, so this keeps one from landing automatically.
+    # The cooldown applies to version updates only; security updates come at once.
+    cooldown:
+      default-days: 7
     # tulip is a library: its pyproject.toml floors are the oldest versions it
     # supports, not the newest ones it was tested with. Dependabot moves only
     # uv.lock, and raising a floor stays a deliberate edit followed by `uv lock`.
@@ -56,3 +61,7 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Actions are pinned to commit SHAs; Dependabot moves the SHA and its
+    # version comment together, a week after the release, as above.
+    cooldown:
+      default-days: 7

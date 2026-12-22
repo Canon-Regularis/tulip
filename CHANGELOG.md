@@ -63,6 +63,12 @@ Changelog, and the project follows Semantic Versioning.
 - `tulip repro verify` and `tulip repro from-scratch` name the top-level fields
   that differ when a drifted file is JSON, for example
   `provenance.json: ... (in results)`, and print each drift on one line.
+- The GitHub Actions workflows pin every action to a full commit SHA, call the
+  CI workflow with the same-repository `$/` form, and keep the job token out of
+  checkouts. Every job has a timeout, the release build and the docs deploy
+  restore no pip cache, and only the docs deploy job can write to Pages. CI's
+  lint job audits the workflows with zizmor, and Dependabot waits a week before
+  proposing a new release.
 
 ### Fixed
 
