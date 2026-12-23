@@ -29,6 +29,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 
 from tulip.core.exceptions import ConfigurationError
 from tulip.models._factory import pop_seed
+from tulip.models._logistic import logistic_regularisation
 from tulip.models.registry import MODELS
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
@@ -186,12 +187,15 @@ def logistic_regression(**params: Any) -> Any:
     """Multinomial logistic regression baseline.
 
     Defaults: ``max_iter=2000`` (high-dimensional sparse TF-IDF converges
-    slowly), ``C=1.0``, ``class_weight="balanced"`` (dialect corpora are
-    imbalanced), and the ``lbfgs`` solver, which handles sparse input.
+    slowly), ``class_weight="balanced"`` (dialect corpora are imbalanced), the
+    ``lbfgs`` solver, which handles sparse input, and scikit-learn's default
+    regularisation (``C=1.0``, the same as ``alpha=1.0``).
 
     Args:
         **params: Overrides forwarded to ``LogisticRegression``; accepts
-            ``random_state``/``seed``.
+            ``random_state``/``seed``. Regularisation may be given as ``C``, as
+            configs write it, or as ``alpha``; it reaches scikit-learn as
+            whichever the installed release takes.
 
     Returns:
         An unfitted ``LogisticRegression``.
@@ -199,12 +203,18 @@ def logistic_regression(**params: Any) -> Any:
     from sklearn.linear_model import LogisticRegression
 
     seed = _pop_seed(params)
+    for name in ("C", "alpha"):
+        if name in params and params[name] is None:
+            raise ConfigurationError(f"logistic_regression {name} must be a number, got null")
+    regularisation = logistic_regularisation(
+        c=params.pop("C", None), alpha=params.pop("alpha", None)
+    )
     merged: dict[str, Any] = {
         "max_iter": 2000,
-        "C": 1.0,
         "class_weight": "balanced",
         "solver": "lbfgs",
         **params,
+        **regularisation,
     }
     return LogisticRegression(random_state=seed, **merged)
 

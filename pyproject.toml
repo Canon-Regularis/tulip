@@ -188,6 +188,12 @@ addopts = "-ra --strict-markers"
 markers = [
     "slow: long-running tests (deselect with '-m \"not slow\"')",
 ]
+# scikit-learn 1.10 deprecated LogisticRegression's C (removed in 1.14). tulip
+# passes alpha where it exists (tulip/models/_logistic.py); this keeps any new
+# use of C, in the code or the tests, from slipping back in.
+filterwarnings = [
+    "error:'C' was deprecated:FutureWarning",
+]
 
 [tool.mypy]
 # Type-checked under 3.12 semantics: numpy's bundled stubs use PEP 695 "type"
