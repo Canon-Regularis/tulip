@@ -34,6 +34,7 @@ from tulip.models._common import (
     validate_class_weight,
     validate_fit_inputs,
 )
+from tulip.models._logistic import logistic_regularisation
 from tulip.models.registry import MODELS
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
@@ -123,7 +124,7 @@ class EmbeddingSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
             raise ConfigurationError(f"max_seconds must be > 0, got {self.max_seconds}")
         if self.batch_size < 1:
             raise ConfigurationError(f"batch_size must be >= 1, got {self.batch_size}")
-        if self.head_c <= 0:
+        if not self.head_c > 0:
             raise ConfigurationError(f"head_c must be > 0, got {self.head_c}")
         if self.head_max_iter < 1:
             raise ConfigurationError(f"head_max_iter must be >= 1, got {self.head_max_iter}")
@@ -173,6 +174,17 @@ class EmbeddingSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
                 rows.append(array.reshape(array.shape[0], -1))
         return np.vstack(rows).astype(np.float64)
 
+    def _make_head(self) -> Any:
+        """The unfitted logistic-regression head, with ``head_c`` as its regularisation."""
+        from sklearn.linear_model import LogisticRegression
+
+        return LogisticRegression(
+            max_iter=self.head_max_iter,
+            class_weight=self.class_weight,
+            random_state=self.seed,
+            **logistic_regularisation(c=self.head_c),
+        )
+
     def fit(self, X: Sequence[str | Path], y: Sequence[Any]) -> EmbeddingSpeechClassifier:
         """Embed the audio files and train the logistic-regression head.
 
@@ -207,14 +219,7 @@ class EmbeddingSpeechClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimat
         )
         embeddings = self._embed(torch, encoder, paths, device)
 
-        from sklearn.linear_model import LogisticRegression
-
-        head = LogisticRegression(
-            C=self.head_c,
-            max_iter=self.head_max_iter,
-            class_weight=self.class_weight,
-            random_state=self.seed,
-        )
+        head = self._make_head()
         head.fit(embeddings, labels)
         self.classes_ = head.classes_
         self.embedder_ = encoder

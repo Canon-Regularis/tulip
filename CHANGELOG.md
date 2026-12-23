@@ -87,6 +87,13 @@ Changelog, and the project follows Semantic Versioning.
   match the committed board. CI now runs the reproduce image's default command
   and fails if `provenance.json` or a significance file drifts in anything but
   its metrics, or if either image runs a version the lock does not pin.
+- Logistic regression no longer passes `C` to scikit-learn 1.10 and later, which
+  deprecated it for `alpha` and will remove it in 1.14. Configs keep writing `C`
+  (or may write `alpha`), and tulip passes `alpha = 1 / C` where scikit-learn
+  takes it. The model is the same: identical for `C: 1.0` (every shipped config)
+  and other powers of two, and equal to within floating-point rounding otherwise.
+  No config or provenance digest changes. A `C` or `alpha` that is not a number,
+  such as YAML's `1e-3` (read as text), now gets a clear configuration error. The wav2vec2 embedding model's `head_c` works the same way.
 
 ## [0.1.0] - 2026-12-04
 
