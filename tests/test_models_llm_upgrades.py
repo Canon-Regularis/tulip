@@ -86,14 +86,30 @@ def test_majority_vote(votes: list[str], classes: list[str], expected: str) -> N
     assert _majority_vote(votes, classes) == expected
 
 
+@pytest.mark.parametrize(
+    ("votes", "expected"),
+    [
+        ([None, "b", None], "b"),  # an unresolved reply casts no vote
+        ([None, None, "a", "b", "b"], "b"),  # two Nones do not outvote two b's
+        ([None, "b", "a"], "a"),  # a tie among resolved votes still goes by class order
+        ([None, None], None),  # nothing resolved
+        ([], None),
+    ],
+)
+def test_majority_vote_leaves_out_unresolved_votes(
+    votes: list[str | None], expected: str | None
+) -> None:
+    assert _majority_vote(votes, ["a", "b"]) == expected
+
+
 # --------------------------------------------------------------- classifier wiring
 
 
 def test_self_consistency_votes_across_variants(monkeypatch: Any) -> None:
     clf = LLMClassifier(few_shot=1, seed=7, self_consistency=3).fit(_X, _Y)
     votes = ["silesia", "podhale", "podhale"]
-    monkeypatch.setattr(clf, "_classify_variant", lambda text, *, variant: votes[variant])
-    assert clf._classify("anything") == "podhale"  # 2 vs 1
+    monkeypatch.setattr(clf, "_reply", lambda text, *, variant: votes[variant])
+    assert clf._classify("anything") == ("podhale", 3, [])  # 2 vs 1
 
 
 def test_self_consistency_one_is_a_single_variant(monkeypatch: Any) -> None:
@@ -104,9 +120,28 @@ def test_self_consistency_one_is_a_single_variant(monkeypatch: Any) -> None:
         seen.append(variant)
         return "podhale"
 
-    monkeypatch.setattr(clf, "_classify_variant", record)
+    monkeypatch.setattr(clf, "_reply", record)
     clf._classify("x")
     assert seen == [0]  # exactly one variant, the base behaviour
+
+
+def test_self_consistency_votes_only_with_resolved_replies(monkeypatch: Any) -> None:
+    clf = LLMClassifier(few_shot=1, seed=7, self_consistency=3).fit(_X, _Y)
+    replies = ["no idea", "silesia", "I can't tell"]
+    monkeypatch.setattr(clf, "_reply", lambda text, *, variant: replies[variant])
+    assert clf._classify("x") == ("silesia", 3, ["no idea", "I can't tell"])
+    proba = clf.predict_proba(["x"])
+    assert proba.tolist() == [[0.0, 1.0]]  # one resolved vote is enough for a one-hot row
+    assert clf.prediction_diagnostics_["unresolved_replies"] == 2
+    assert clf.prediction_diagnostics_["unresolved_texts"] == 0
+
+
+def test_self_consistency_with_no_resolved_reply_gets_the_prior_row(monkeypatch: Any) -> None:
+    clf = LLMClassifier(few_shot=1, seed=7, self_consistency=3).fit(_X, _Y)
+    monkeypatch.setattr(clf, "_reply", lambda text, *, variant: "unsure")
+    assert clf.predict_proba(["x"]).tolist() == [[0.5, 0.5]]  # the balanced prior
+    assert clf.prediction_diagnostics_["unresolved_replies"] == 3
+    assert clf.prediction_diagnostics_["unresolved_texts"] == 1
 
 
 def test_similar_selection_predicts(tmp_path) -> None:

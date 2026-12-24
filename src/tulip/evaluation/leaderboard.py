@@ -35,7 +35,12 @@ from tulip.config.schemas import ComponentConfig
 from tulip.evaluation._format import format_metric, markdown_table, write_sorted_json
 from tulip.evaluation._provenance import PROVENANCE_JSON, build_provenance
 from tulip.evaluation._suite_loader import load_yaml_model
-from tulip.evaluation.benchmark import BenchmarkResult, save_benchmark
+from tulip.evaluation.benchmark import (
+    BenchmarkResult,
+    save_benchmark,
+    unresolved_reply_notes,
+    with_notes,
+)
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -244,7 +249,9 @@ def render_leaderboard_markdown(
 
     Returns:
         A markdown table (with the optional caption above it); unavailable ROC AUC
-        renders as ``n/a``.
+        renders as ``n/a``. A model that could not resolve some replies (the LLM
+        baseline) gets a note below the table; see
+        :func:`~tulip.evaluation.benchmark.unresolved_reply_notes`.
     """
     ranked = sorted(
         results,
@@ -271,7 +278,9 @@ def render_leaderboard_markdown(
                 str(result.n_train),
             )
         )
-    table = markdown_table(_LEADERBOARD_HEADERS, rows)
+    table = with_notes(
+        markdown_table(_LEADERBOARD_HEADERS, rows), unresolved_reply_notes(results, split)
+    )
     if caption and caption.strip():
         return f"{caption.strip()}\n\n{table}"
     return table

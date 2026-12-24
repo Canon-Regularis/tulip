@@ -23,7 +23,8 @@ other's internals:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -33,7 +34,6 @@ from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
-    from typing import Any
 
     from tulip.core.types import Sample
     from tulip.labels.taxonomy import LabelLevel
@@ -44,6 +44,7 @@ __all__ = [
     "align_in_vocab_rows",
     "conformal_row_sets",
     "keep_with_raw",
+    "prediction_diagnostics_of",
     "predictions_from_proba",
     "raw_input_of",
     "raws_for_task",
@@ -300,3 +301,22 @@ class _BaseDelegating:
     def task(self) -> TaskType:
         """Input modality, delegated to the base classifier."""
         return self.base.task
+
+    def prediction_diagnostics(self) -> dict[str, Any]:
+        """The base model's counts from its latest prediction, or ``{}``.
+
+        A wrapper predicts through its base, so the base's counts describe the
+        same pass; see :func:`prediction_diagnostics_of`.
+        """
+        return prediction_diagnostics_of(self.base)
+
+
+def prediction_diagnostics_of(classifier: object) -> dict[str, Any]:
+    """A classifier's ``prediction_diagnostics()``, or ``{}`` if it has none.
+
+    Scoring accepts any classifier-shaped object (a wrapper, a test stub), so it
+    asks for the counts this way rather than assuming every classifier keeps them.
+    """
+    read = getattr(classifier, "prediction_diagnostics", None)
+    diagnostics = read() if callable(read) else None
+    return dict(diagnostics) if isinstance(diagnostics, Mapping) else {}

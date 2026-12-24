@@ -13,14 +13,16 @@ home, which re-exports them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from tulip.core.exceptions import DataError
 from tulip.evaluation.metrics import compute_metrics
 from tulip.evaluation.predictions import PREDICTION_FLOAT_DIGITS, PredictionRecord, SplitPredictions
+from tulip.evaluation.report import PREDICTION_DIAGNOSTICS
 from tulip.evaluation.slicing import record_slice_keys
+from tulip.pipeline._assembly import prediction_diagnostics_of
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -128,14 +130,28 @@ def _report_from(
     metadata: dict[str, str] | None,
     calibration_bins: int | None = None,
 ) -> EvaluationReport:
-    """Build the aggregate report from an already-scored split."""
+    """Build the aggregate report from an already-scored split.
+
+    The model's own counts from that scoring pass, if it keeps any (see
+    :meth:`~tulip.pipeline.classifier.DialectClassifier.prediction_diagnostics`),
+    go into the report's metadata, so a number like the LLM baseline's unresolved
+    reply rate travels with the metrics it qualifies.
+    """
     labels = sorted(set(classifier.classes_) | set(batch.labels))
+    report_metadata: dict[str, Any] = {
+        "split": name,
+        "target": classifier.target.value,
+        **(metadata or {}),
+    }
+    diagnostics = prediction_diagnostics_of(classifier)
+    if diagnostics:
+        report_metadata[PREDICTION_DIAGNOSTICS] = diagnostics
     return compute_metrics(
         batch.labels,
         y_pred,
         y_proba=probabilities,
         labels=labels,
-        metadata={"split": name, "target": classifier.target.value, **(metadata or {})},
+        metadata=report_metadata,
         calibration_bins=calibration_bins,
     )
 

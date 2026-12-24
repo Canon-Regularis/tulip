@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pickle
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from tulip.core.exceptions import MissingDependencyError, TulipError
+from tulip.core.exceptions import ConfigurationError, MissingDependencyError, TulipError
 from tulip.models import MODELS
 from tulip.models.llm_baseline import (
     LLMClassifier,
@@ -223,11 +224,15 @@ def test_few_shot_examples_reach_the_messages() -> None:
         ("  Podhale\n", "podhale"),
         ('{"label": "silesia"}', "silesia"),
         ("I think this is podhale.", "podhale"),
-        ("could be podhale or silesia", "podhale"),  # ambiguous -> first class
-        ("no idea at all", "podhale"),  # unresolved -> first class
+        # Unresolved replies are None, never a vote for the first class.
+        ("could be podhale or silesia", None),  # ambiguous
+        ("no idea at all", None),
+        ("I can't help with that.", None),  # a refusal
+        ("", None),
+        ('{"label": "mazovia"}', None),  # a label outside the set
     ],
 )
-def test_parse_label(reply: str, expected: str) -> None:
+def test_parse_label(reply: str, expected: str | None) -> None:
     assert parse_label(reply, ["podhale", "silesia"]) == expected
 
 
@@ -253,6 +258,131 @@ def test_system_prompt_lists_labels_with_a_gloss() -> None:
     assert "- podhale:" in prompt
     assert "- silesia:" in prompt
     assert "exactly one" in prompt
+
+
+# --------------------------------------------------------------- unresolved replies
+
+
+class _StubbornClient:
+    """A client that never names a label, except for texts containing ``known``."""
+
+    def __init__(self, reply: str = "I'm not sure.", known: str | None = None) -> None:
+        self.reply = reply
+        self.known = known
+        self.calls = 0
+        self.messages = self
+
+    def create(self, **kwargs: Any) -> _Response:
+        self.calls += 1
+        text = str(kwargs["messages"][-1]["content"])
+        if self.known is not None and self.known in text:
+            return _Response("podhale")
+        return _Response(self.reply)
+
+
+# Imbalanced on purpose: silesia is the majority class but sorts second.
+_X_SKEWED = [*_X, "we somy na placu", "ida do dom"]
+_Y_SKEWED = [*_Y, "silesia", "silesia"]
+
+
+def _stubborn(**params: Any) -> LLMClassifier:
+    clf = LLMClassifier(seed=0, **params).fit(_X_SKEWED, _Y_SKEWED)
+    clf._client_ = _StubbornClient()
+    return clf
+
+
+def test_the_class_prior_is_recorded_at_fit() -> None:
+    clf = LLMClassifier(seed=0).fit(_X_SKEWED, _Y_SKEWED)
+    assert list(clf.classes_) == ["podhale", "silesia"]
+    np.testing.assert_allclose(clf.class_prior_, [2 / 6, 4 / 6])
+
+
+def test_an_unresolved_reply_gets_the_prior_row_by_default() -> None:
+    clf = _stubborn()
+    proba = clf.predict_proba(["tekst"])
+    np.testing.assert_allclose(proba, [[2 / 6, 4 / 6]])
+    # The majority class, not the first one.
+    assert list(clf.predict(["tekst"])) == ["silesia"]
+
+
+def test_the_uniform_policy_gives_an_equal_share() -> None:
+    clf = _stubborn(on_unparseable="uniform")
+    np.testing.assert_allclose(clf.predict_proba(["tekst"]), [[0.5, 0.5]])
+
+
+def test_the_error_policy_stops_and_quotes_the_reply() -> None:
+    clf = _stubborn(on_unparseable="error")
+    with pytest.raises(TulipError, match=re.escape('the LLM reply "I\'m not sure."')):
+        clf.predict_proba(["tekst"])
+
+
+def test_an_unknown_policy_is_refused_at_fit() -> None:
+    with pytest.raises(ConfigurationError, match="unknown on_unparseable 'first'"):
+        LLMClassifier(on_unparseable="first").fit(_X, _Y)
+
+
+def test_a_policy_changed_after_fit_is_checked_at_predict() -> None:
+    clf = _stubborn()
+    clf.set_params(on_unparseable="bogus")
+    with pytest.raises(ConfigurationError, match="unknown on_unparseable 'bogus'"):
+        clf.predict_proba(["tekst"])
+
+
+def test_a_model_saved_before_the_policy_existed_still_predicts() -> None:
+    clf = _stubborn()
+    restored = pickle.loads(pickle.dumps(clf))
+    # What an older artifact looks like: neither attribute was saved then.
+    del restored.__dict__["on_unparseable"]
+    del restored.__dict__["class_prior_"]
+    revived = pickle.loads(pickle.dumps(restored))
+    revived._client_ = _StubbornClient(known="baca")
+    assert revived.on_unparseable == "prior"
+    assert revived.get_params()["on_unparseable"] == "prior"
+    # No prior was recorded, so an unresolved text gets the uniform row.
+    np.testing.assert_allclose(revived.predict_proba(["baca", "nic"]), [[1.0, 0.0], [0.5, 0.5]])
+
+
+def test_each_predict_call_counts_its_own_unresolved_replies() -> None:
+    clf = LLMClassifier(seed=0).fit(_X, _Y)
+    clf._client_ = _StubbornClient(known="baca")
+    clf.predict_proba(["baca tu", "nic", "też nic"])
+    assert clf.prediction_diagnostics_ == {
+        "replies": 3,
+        "unresolved_replies": 2,
+        "unresolved_rate": round(2 / 3, 6),
+        "texts": 3,
+        "unresolved_texts": 2,
+        "on_unparseable": "prior",
+    }
+    # The next call starts from zero rather than adding to the last one.
+    clf.predict_proba(["baca znowu"])
+    assert clf.prediction_diagnostics_ == {
+        "replies": 1,
+        "unresolved_replies": 0,
+        "unresolved_rate": 0.0,
+        "texts": 1,
+        "unresolved_texts": 0,
+        "on_unparseable": "prior",
+    }
+    clf.predict_proba([])
+    assert clf.prediction_diagnostics_["replies"] == 0
+    assert clf.prediction_diagnostics_["texts"] == 0
+
+
+def test_one_warning_per_call_and_none_when_all_resolve(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clf = LLMClassifier(seed=0).fit(_X, _Y)
+    clf._client_ = _StubbornClient(known="baca")
+    with caplog.at_level("WARNING", logger="tulip"):
+        clf.predict_proba(["nic", "też nic", "baca"])
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "2 of 3 LLM replies could not be resolved" in warnings[0].getMessage()
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="tulip"):
+        clf.predict_proba(["baca"])
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
 
 
 # --------------------------------------------------------------- errors / persistence
