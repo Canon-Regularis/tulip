@@ -234,6 +234,14 @@ LPC-based estimate (scipy) when parselmouth is unavailable. A shared
   (per-class char-n-gram nearest neighbours of the query). `self_consistency`
   classifies each text through several prompt variants (a different exemplar set
   each, since the models expose no temperature) and majority-votes.
+  A reply that names no label casts no vote and is counted. A text none of whose
+  replies names a label gets the row `on_unparseable` chooses (the training class
+  prior by default). The counts reach the evaluation report's metadata as
+  `prediction_diagnostics` (so `tulip evaluate`, `benchmark.json` and
+  `leaderboard.json`) and a note below the benchmark and leaderboard tables. The
+  robustness, cross-validation, cross-corpus, learning-curve, distillation and
+  active-learning summaries keep only their scalar metrics, so they leave the
+  counts out; the log warning still reports them.
 - `persistence.py`: `save_model(pipeline, path, metadata)` /
   `load_model(path)` using joblib, storing a JSON sidecar (tulip version,
   config, classes, metrics).

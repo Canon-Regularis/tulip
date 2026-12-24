@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tulip.core.exceptions import ConfigurationError
 from tulip.evaluation._format import format_metric, markdown_table
 from tulip.evaluation.predictions import SplitPredictions
-from tulip.evaluation.report import EvaluationReport
+from tulip.evaluation.report import PREDICTION_DIAGNOSTICS, EvaluationReport
 from tulip.utils.io import read_json, write_json
 from tulip.utils.logging import get_logger
 
@@ -151,6 +151,7 @@ def to_markdown_table(
 
     Returns:
         A GitHub-flavoured markdown table; unavailable ROC AUC renders as ``n/a``.
+        Notes from :func:`unresolved_reply_notes` follow it, when there are any.
     """
     frame = comparison_table(results, split=split, sort_by=sort_by)
     headers = ("Model", "Accuracy", "F1 (macro)", "F1 (weighted)", "ROC AUC", "Train", "Seconds")
@@ -166,7 +167,39 @@ def to_markdown_table(
         )
         for row in frame.itertuples(index=False)
     ]
-    return markdown_table(headers, rows)
+    return with_notes(markdown_table(headers, rows), unresolved_reply_notes(results, split))
+
+
+def unresolved_reply_notes(results: Sequence[BenchmarkResult], split: str = "test") -> list[str]:
+    """One note per result whose model could not resolve some replies on ``split``.
+
+    The LLM baseline records how many replies named no label (see
+    :data:`~tulip.evaluation.report.PREDICTION_DIAGNOSTICS`). Its metrics are only
+    as good as that rate is small, so a table that shows them says it. Results
+    without such counts, every other model included, add nothing.
+
+    Returns:
+        Notes ordered by ``(experiment, model)``; empty when nothing was unresolved.
+    """
+    notes = []
+    for result in sorted(results, key=lambda r: (r.experiment, r.model)):
+        report = result.reports.get(split)
+        diagnostics = report.metadata.get(PREDICTION_DIAGNOSTICS) if report else None
+        if not isinstance(diagnostics, dict):
+            continue
+        unresolved = int(diagnostics.get("unresolved_replies", 0))
+        replies = int(diagnostics.get("replies", 0))
+        if unresolved and replies:
+            notes.append(
+                f"Note: {result.model} ({result.experiment}) could not resolve {unresolved} "
+                f"of {replies} replies ({unresolved / replies:.1%}) to a label on {split}."
+            )
+    return notes
+
+
+def with_notes(table: str, notes: Sequence[str]) -> str:
+    """``table`` followed by a blank line and each note, or the table alone."""
+    return "\n\n".join([table, *notes]) if notes else table
 
 
 def save_benchmark(results: Sequence[BenchmarkResult], path: Path | str) -> None:

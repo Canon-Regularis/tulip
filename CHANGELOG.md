@@ -94,6 +94,17 @@ Changelog, and the project follows Semantic Versioning.
   and other powers of two, and equal to within floating-point rounding otherwise.
   No config or provenance digest changes. A `C` or `alpha` that is not a number,
   such as YAML's `1e-3` (read as text), now gets a clear configuration error. The wav2vec2 embedding model's `head_c` works the same way.
+- The LLM baseline no longer turns a reply it cannot read (a refusal, an empty
+  or off-format answer) into a confident vote for the first class. By default
+  such a text gets the training class frequencies as its probabilities, so
+  `predict` picks the majority class; `on_unparseable` can choose `uniform` or
+  `error` instead. Self-consistency leaves unread replies out of the vote, so a
+  text falls back only when none of its replies names a label. Each prediction
+  counts them and logs one warning. The count reaches the evaluation report's
+  metadata (`prediction_diagnostics`), so `tulip evaluate`, `benchmark.json` and
+  `leaderboard.json`, and a note below the benchmark and leaderboard tables.
+  `parse_label` now returns `None` for such a reply. A model saved before this
+  change loads and predicts with the default.
 
 ## [0.1.0] - 2026-12-04
 

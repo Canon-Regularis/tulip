@@ -19,14 +19,11 @@ from typing import TYPE_CHECKING, Any
 
 from tulip._serialize import sorted_json_text
 from tulip.labels.taxonomy import display_name
-from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import numpy as np
-
-logger = get_logger(__name__)
 
 __all__ = ["build_messages", "build_system_prompt", "parse_label"]
 
@@ -83,23 +80,24 @@ def build_messages(text: str, exemplars: Sequence[tuple[str, str]]) -> list[dict
     return messages
 
 
-def parse_label(response_text: str, classes: Sequence[Any] | np.ndarray) -> str:
-    """Resolve a model reply to one known label id, defensively.
+def parse_label(response_text: str, classes: Sequence[Any] | np.ndarray) -> str | None:
+    """Resolve a model reply to one known label id, or to ``None``.
 
     Tried in order: an exact (case-insensitive) match on the whole reply; a
     ``{"label": ...}`` JSON object (covering a structured-output reply); the label's
     words appearing as a contiguous phrase in the reply, preferring the most
     specific (longest) match so a compound id like ``cieszyn_silesia`` wins over an
     embedded sibling like ``silesia``. When none of those resolve, or the longest
-    phrase match is ambiguous, the first class is returned so the classifier always
-    yields a valid, deterministic label rather than raising.
+    phrase match is ambiguous (a refusal, an empty reply, a hedge between two
+    labels), the reply is unresolved. The caller decides what that means; it is
+    never silently turned into a vote for some class.
 
     Args:
         response_text: The raw text the model returned.
         classes: The known label ids.
 
     Returns:
-        One label id from ``classes``.
+        One label id from ``classes``, or ``None`` if the reply does not name one.
     """
     class_list = [str(label) for label in classes]
     text = response_text.strip()
@@ -124,9 +122,7 @@ def parse_label(response_text: str, classes: Sequence[Any] | np.ndarray) -> str:
         best = [label for label in matches if len(_label_words(label)) == longest]
         if len(best) == 1:
             return best[0]
-
-    logger.debug("could not resolve LLM reply %r to a label; falling back", text[:80])
-    return class_list[0]
+    return None
 
 
 def _label_words(label: str) -> tuple[str, ...]:
@@ -153,14 +149,16 @@ def _json_label(text: str) -> str | None:
     return None
 
 
-def _majority_vote(votes: Sequence[str], classes: Sequence[Any] | np.ndarray) -> str:
+def _majority_vote(votes: Sequence[str | None], classes: Sequence[Any] | np.ndarray) -> str | None:
     """The most-voted label, ties broken by class order for a deterministic result.
 
-    ``votes`` are all valid label ids (:func:`parse_label` always returns one), so a
-    simple count suffices; ``max`` keeps the first class in ``classes`` order on a
-    tie.
+    An unresolved vote (``None``) is left out: it says nothing about the label, so
+    it must not count for any class. ``max`` keeps the first class in ``classes``
+    order on a tie. Returns ``None`` when no vote resolved.
     """
-    counts = Counter(votes)
+    counts = Counter(vote for vote in votes if vote is not None)
+    if not counts:
+        return None
     class_list = [str(label) for label in classes]
     return max(class_list, key=lambda label: counts.get(label, 0))
 

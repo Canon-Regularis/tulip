@@ -22,6 +22,10 @@ from tulip.evaluation._format import format_metric, markdown_table
 from tulip.evaluation.calibration import CalibrationReport
 from tulip.utils.io import read_json, write_json
 
+#: The ``metadata`` key that holds a model's own counts from the scoring pass, such
+#: as the LLM baseline's unresolved replies. Present only when the model has some.
+PREDICTION_DIAGNOSTICS = "prediction_diagnostics"
+
 
 class ClassMetrics(BaseModel):
     """Precision/recall/F1 for a single class, with its support in ``y_true``."""
@@ -118,7 +122,9 @@ class EvaluationReport(BaseModel):
 
         extra = {k: v for k, v in sorted(self.metadata.items()) if k not in ("model", "split")}
         if extra:
-            parts.append("\n".join(f"- {key}: {value}" for key, value in extra.items()))
+            parts.append(
+                "\n".join(f"- {key}: {_metadata_text(key, value)}" for key, value in extra.items())
+            )
 
         overall_rows = [
             ("Samples", str(self.n_samples)),
@@ -174,3 +180,19 @@ class EvaluationReport(BaseModel):
             The reconstructed report.
         """
         return cls.model_validate(read_json(Path(path)))
+
+
+def _metadata_text(key: str, value: Any) -> str:
+    """A metadata value as report text; prediction counts read as a sentence."""
+    if key != PREDICTION_DIAGNOSTICS or not isinstance(value, dict):
+        return str(value)
+    replies = int(value.get("replies", 0))
+    unresolved = int(value.get("unresolved_replies", 0))
+    share = f" ({unresolved / replies:.1%})" if replies else ""
+    text = f"{unresolved} of {replies} replies could not be resolved to a label{share}"
+    if value.get("unresolved_texts"):
+        text += (
+            f"; {value['unresolved_texts']} of {value.get('texts', 0)} texts "
+            f"used the {value.get('on_unparseable', 'fallback')!r} row"
+        )
+    return text

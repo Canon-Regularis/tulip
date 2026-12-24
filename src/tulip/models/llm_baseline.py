@@ -50,6 +50,7 @@ from tulip.models._llm_protocol import (
     parse_label,
 )
 from tulip.models.registry import MODELS
+from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
 
 if TYPE_CHECKING:
@@ -67,10 +68,18 @@ DEFAULT_MAX_TOKENS = 64
 #: metadata.
 ANTHROPIC_EXTRA = "anthropic"
 
+#: What a text gets when no reply for it names a label (``on_unparseable``):
+#: ``"prior"`` the training class frequencies, ``"uniform"`` an equal share per
+#: class, ``"error"`` a :class:`~tulip.core.exceptions.TulipError`.
+UNPARSEABLE_POLICIES = ("prior", "uniform", "error")
+
+logger = get_logger(__name__)
+
 __all__ = [
     "ANTHROPIC_EXTRA",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_MODEL",
+    "UNPARSEABLE_POLICIES",
     "LLMClassifier",
     "LLMResponseCache",
     "build_messages",
@@ -86,12 +95,18 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
     examples; it makes no API calls. ``predict``/``predict_proba`` classify each
     text with one constrained-choice request, served from the response cache when
     possible. Probabilities are one-hot on the chosen label: this is a hard
-    classifier, not a calibrated one.
+    classifier, not a calibrated one. A text whose reply names no label (a refusal,
+    an empty or off-format answer) gets the row ``on_unparseable`` chooses instead,
+    and is counted, never passed off as a confident vote for some class.
 
     Attributes:
         classes_: Sorted array of class labels (after ``fit``).
+        class_prior_: Training label frequencies, aligned with ``classes_``.
         exemplars_: The few-shot demonstrations (after ``fit``).
         system_prompt_: The instruction and glossary sent as the system prompt.
+        prediction_diagnostics_: Counts from the latest ``predict_proba`` call:
+            ``replies`` and ``unresolved_replies`` (with their ``unresolved_rate``),
+            ``texts`` and ``unresolved_texts``, and the ``on_unparseable`` policy.
     """
 
     def __init__(
@@ -104,6 +119,7 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
         system_prompt: str | None = None,
         exemplar_selection: str = "random",
         self_consistency: int = 1,
+        on_unparseable: str = "prior",
         seed: int = 42,
     ) -> None:
         """Configure the wrapper; the SDK is imported only when the API is called.
@@ -122,6 +138,10 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
                 majority-vote (1 disables it). Diversity comes from asking each
                 variant for a different exemplar set, so it only helps with
                 ``few_shot > 0``.
+            on_unparseable: The row a text gets when no reply for it names a
+                label: ``"prior"`` (the training class frequencies, so ``predict``
+                picks the majority class), ``"uniform"``, or ``"error"`` to stop.
+                See :data:`UNPARSEABLE_POLICIES`.
             seed: Seed for the deterministic few-shot example selection.
 
         Note:
@@ -135,6 +155,7 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
         self.system_prompt = system_prompt
         self.exemplar_selection = exemplar_selection
         self.self_consistency = self_consistency
+        self.on_unparseable = on_unparseable
         self.seed = seed
 
     def _validate_hyperparameters(self) -> None:
@@ -145,10 +166,23 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
             raise ConfigurationError(f"max_tokens must be >= 1, got {self.max_tokens}")
         if self.self_consistency < 1:
             raise ConfigurationError(f"self_consistency must be >= 1, got {self.self_consistency}")
+        self._check_unparseable_policy()
         if self.exemplar_selection not in set(EXEMPLAR_SELECTORS.names()):
             options = ", ".join(EXEMPLAR_SELECTORS.names())
             raise ConfigurationError(
                 f"unknown exemplar_selection {self.exemplar_selection!r}; choose from: {options}"
+            )
+
+    def _check_unparseable_policy(self) -> None:
+        """Refuse an ``on_unparseable`` value that is not a known policy.
+
+        Called from :meth:`fit` and again from :meth:`predict_proba`, so a value
+        changed with ``set_params`` after fitting is caught too.
+        """
+        if self.on_unparseable not in UNPARSEABLE_POLICIES:
+            raise ConfigurationError(
+                f"unknown on_unparseable {self.on_unparseable!r}; "
+                f"choose from: {', '.join(UNPARSEABLE_POLICIES)}"
             )
 
     def fit(self, X: Sequence[str], y: Sequence[Any]) -> LLMClassifier:
@@ -171,6 +205,7 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
         labels = [str(label) for label in classes[encoded]]
         class_ids = [str(label) for label in classes]
         self.classes_ = classes
+        self.class_prior_ = np.bincount(encoded, minlength=len(classes)) / len(encoded)
         self.system_prompt_ = self.system_prompt or build_system_prompt(class_ids)
 
         by_label: dict[str, list[str]] = {}
@@ -185,7 +220,12 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
         return self
 
     def predict_proba(self, X: Sequence[str]) -> np.ndarray:
-        """Return a one-hot class distribution for each text.
+        """Return a class distribution for each text.
+
+        A text whose reply names a label gets a one-hot row. A text with no
+        resolvable reply gets the row ``on_unparseable`` chooses, and every call
+        records its counts in ``prediction_diagnostics_`` and logs one warning if
+        any reply was unresolved.
 
         Args:
             X: Sequence of raw documents.
@@ -194,43 +234,94 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
             Array of shape ``(len(X), n_classes)``; columns follow ``classes_``.
 
         Raises:
-            TulipError: if the model has not been fitted, or an API call fails.
+            TulipError: if the model has not been fitted, an API call fails, or a
+                reply is unresolved under ``on_unparseable="error"``.
         """
         require_fitted(self, "classes_")
+        self._check_unparseable_policy()
         texts = [str(text) for text in X]
         n_classes = len(self.classes_)
-        if not texts:
-            return empty_proba(n_classes)
         class_to_index = {str(label): index for index, label in enumerate(self.classes_)}
         rows: list[np.ndarray] = []
+        n_replies = n_unresolved_replies = n_unresolved_texts = 0
         for text in texts:
-            label = self._classify(text)
+            label, replies, unresolved = self._classify(text)
+            n_replies += replies
+            n_unresolved_replies += len(unresolved)
+            if label is None:
+                n_unresolved_texts += 1
+                rows.append(self._unresolved_row(unresolved))
+                continue
             row = np.zeros(n_classes, dtype=np.float64)
             row[class_to_index[label]] = 1.0
             rows.append(row)
+        self.prediction_diagnostics_ = {
+            "replies": n_replies,
+            "unresolved_replies": n_unresolved_replies,
+            "unresolved_rate": round(n_unresolved_replies / n_replies, 6) if n_replies else 0.0,
+            "texts": len(texts),
+            "unresolved_texts": n_unresolved_texts,
+            "on_unparseable": self.on_unparseable,
+        }
+        if n_unresolved_replies:
+            logger.warning(
+                "%d of %d LLM replies could not be resolved to a label; "
+                "%d of %d texts used the %r row",
+                n_unresolved_replies,
+                n_replies,
+                n_unresolved_texts,
+                len(texts),
+                self.on_unparseable,
+            )
+        if not rows:
+            return empty_proba(n_classes)
         return np.vstack(rows)
 
-    def _classify(self, text: str) -> str:
+    def _unresolved_row(self, replies: Sequence[str]) -> np.ndarray:
+        """The row for a text whose replies name no label, as ``on_unparseable`` says.
+
+        A model saved before the class prior was recorded has none, so ``"prior"``
+        gives it the uniform row instead.
+        """
+        n_classes = len(self.classes_)
+        prior = getattr(self, "class_prior_", None)
+        if self.on_unparseable == "uniform" or (self.on_unparseable == "prior" and prior is None):
+            return np.full(n_classes, 1.0 / n_classes, dtype=np.float64)
+        if self.on_unparseable == "error":
+            shown = replies[0][:80] if replies else ""
+            raise TulipError(
+                f"could not resolve the LLM reply {shown!r} to a label; set "
+                f"on_unparseable to {UNPARSEABLE_POLICIES[0]!r} or "
+                f"{UNPARSEABLE_POLICIES[1]!r} to continue past such replies"
+            )
+        return np.asarray(prior, dtype=np.float64).copy()
+
+    def _classify(self, text: str) -> tuple[str | None, int, list[str]]:
         """Classify one text; a single request, or a self-consistency vote.
 
         With ``self_consistency == 1`` this is one constrained-choice request
-        (variant 0), identical to the base behaviour. Above 1, the same text is
-        classified through several prompt variants (each a different exemplar set)
-        and the labels are majority-voted, ties broken by class order.
-        """
-        if self.self_consistency <= 1:
-            return self._classify_variant(text, variant=0)
-        votes = [self._classify_variant(text, variant=v) for v in range(self.self_consistency)]
-        return _majority_vote(votes, self.classes_)
+        (variant 0). Above 1, the same text is classified through several prompt
+        variants (each a different exemplar set) and the resolved labels are
+        majority-voted, ties broken by class order. A reply that names no label
+        casts no vote.
 
-    def _classify_variant(self, text: str, *, variant: int) -> str:
-        """Classify one text with one prompt variant, from the cache when possible."""
+        Returns:
+            The label (``None`` if no reply resolved), the number of replies, and
+            the replies that did not resolve.
+        """
+        replies = [self._reply(text, variant=v) for v in range(max(1, self.self_consistency))]
+        votes = [parse_label(reply, self.classes_) for reply in replies]
+        unresolved = [reply for reply, vote in zip(replies, votes, strict=True) if vote is None]
+        return _majority_vote(votes, self.classes_), len(replies), unresolved
+
+    def _reply(self, text: str, *, variant: int) -> str:
+        """The model's reply for one text and prompt variant, from the cache when possible."""
         exemplars = self.selector_.select(text, variant=variant)
         messages = build_messages(text, exemplars)
         key = _cache_key(self.model, self.max_tokens, self.system_prompt_, messages)
         cached = self._cache.get(key)
         if cached is not None:
-            return parse_label(cached, self.classes_)
+            return cached
         response = _complete(
             self._ensure_client(),
             model=self.model,
@@ -243,7 +334,7 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
             response,
             request={"model": self.model, "system": self.system_prompt_, "messages": messages},
         )
-        return parse_label(response, self.classes_)
+        return response
 
     @property
     def _cache(self) -> LLMResponseCache:
@@ -278,6 +369,11 @@ class LLMClassifier(ArgmaxPredictMixin, ClassifierMixin, BaseEstimator):
         state.pop("_client_", None)
         state.pop("_cache_", None)
         return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        # A model saved before on_unparseable existed predicts with the default.
+        state.setdefault("on_unparseable", "prior")
+        self.__dict__.update(state)
 
 
 def _complete(

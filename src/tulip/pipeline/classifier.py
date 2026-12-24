@@ -388,6 +388,20 @@ class DialectClassifier:
         classifier.classes_ = tuple(str(label) for label in classes)
         return classifier
 
+    def prediction_diagnostics(self) -> dict[str, Any]:
+        """The model's own counts from its latest prediction, or ``{}``.
+
+        A model may record what happened while it predicted (the LLM baseline
+        counts replies it could not resolve to a label) in a
+        ``prediction_diagnostics_`` mapping. This reads it from the final estimator,
+        so reports can carry it without knowing which model produced it.
+        """
+        estimator = self.pipeline_
+        if isinstance(estimator, Pipeline):
+            estimator = estimator[-1]
+        diagnostics = getattr(estimator, "prediction_diagnostics_", None)
+        return dict(diagnostics) if isinstance(diagnostics, Mapping) else {}
+
     def _require_fitted(self) -> None:
         if self.pipeline_ is None:
             raise ConfigurationError("this DialectClassifier is not fitted yet; call fit() first")
