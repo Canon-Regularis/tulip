@@ -26,7 +26,8 @@ def serve(
     Guards (auth, rate limit, concurrency, body-size cap, CORS, security headers)
     are read from ``TULIP_SERVE_*`` environment variables. With ``--registry`` the
     MODEL argument is a registry reference and the response carries
-    ``X-Model-Version`` / ``X-Model-Digest``.
+    ``X-Model-Version`` / ``X-Model-Digest``. The stored files are hashed first,
+    and serving is refused if they no longer match the registered digest.
     """
     from tulip.deploy import ModelRegistry, artifact_digest
     from tulip.serve.app import create_app
@@ -35,7 +36,7 @@ def serve(
     if registry is not None:
         store = ModelRegistry(registry)
         entry = store.resolve(str(model))
-        path, version, digest = store.path_for(entry), entry.version, entry.digest
+        path, version, digest = store.verified_path(entry), entry.version, entry.digest
     else:
         path, version, digest = model, None, artifact_digest(model)
 

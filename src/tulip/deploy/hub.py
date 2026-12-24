@@ -91,7 +91,8 @@ def push_to_hub(
     Raises:
         MissingDependencyError: if ``huggingface_hub`` is not installed
             (extra ``hf``).
-        DataError: if the reference does not resolve, the artifact sidecar is
+        DataError: if the reference does not resolve, the stored artifact no
+            longer matches its registered digest, the artifact sidecar is
             unreadable, the name and version cannot form a tag, the tag
             already exists and ``force`` is off, the tag holds a different
             registry version (even with ``force``), or tagging fails after
@@ -102,7 +103,7 @@ def push_to_hub(
     )
     entry = registry.resolve(reference)
     tag = hub_tag(entry)
-    artifact_dir = registry.path_for(entry)
+    artifact_dir = registry.verified_path(entry)
     readme = hub_readme(entry, artifact_dir, repo_id=repo_id, revision=tag)
 
     api = hub.HfApi()

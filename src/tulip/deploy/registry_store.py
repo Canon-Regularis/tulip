@@ -22,17 +22,27 @@ persistence format verbatim rather than re-implementing it:
 
 The index (``<root>/registry.json``) is written with the shared deterministic
 JSON writer (sorted keys, no timestamps) so the same operation sequence
-reproduces byte-identical bytes, like the leaderboard provenance.
+reproduces byte-identical bytes, like the leaderboard provenance. That writer
+replaces the file atomically, so a crash mid write never truncates the index.
+
+Artifacts are stored the same way: each is copied into a temporary folder,
+checked against its digest, and only then renamed into place, so a copy cut
+short never sits under a digest it does not have. The index is still only a
+claim about the bytes on disk, which can be edited or damaged later, so the
+callers that load or publish an artifact (``tulip serve --registry`` and
+``tulip registry push``) go through :meth:`ModelRegistry.verified_path`, which
+hashes the folder again first.
 """
 
 from __future__ import annotations
 
+import secrets
 import shutil
 from pathlib import Path
 from typing import Any
 
 from tulip._jsonio import read_json_object
-from tulip._serialize import write_sorted_json
+from tulip._serialize import retry_while_held, write_sorted_json
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.deploy._registry_model import (
     _ARTIFACT_FILES,
@@ -94,7 +104,8 @@ class ModelRegistry:
 
         Copies the artifact into content-addressed storage (deduplicating on
         digest) and appends an entry. Re-adding the identical artifact under the
-        same ``(name, version)`` is idempotent.
+        same ``(name, version)`` is idempotent, and repairs the stored copy if it
+        no longer matches its digest.
 
         Raises:
             DataError: if ``model_dir`` is not a valid artifact.
@@ -111,6 +122,7 @@ class ModelRegistry:
                     f"{name}@{version} already exists with digest {existing.digest[:12]}; "
                     f"refusing to overwrite with {digest[:12]}"
                 )
+            self._store_artifact(model_dir, digest)
             return existing
 
         self._store_artifact(model_dir, digest)
@@ -226,8 +238,40 @@ class ModelRegistry:
         return exact
 
     def path_for(self, entry: RegistryEntry) -> Path:
-        """Return the content-addressed artifact directory for ``entry``."""
+        """Return the content-addressed artifact directory for ``entry``.
+
+        The path is not checked. Use :meth:`verified_path` before loading or
+        publishing what is there.
+        """
         return self.root / _ARTIFACTS_DIR / entry.digest
+
+    def verified_path(self, entry: RegistryEntry) -> Path:
+        """Return ``entry``'s artifact directory after checking its bytes.
+
+        Hashes the stored files again and compares them with the digest the index
+        recorded, so a model edited, damaged or only partly copied since it was
+        added is refused before anything unpickles or uploads it.
+
+        Raises:
+            DataError: if a file is missing or unreadable, or the files hash to a
+                different digest.
+        """
+        path = self.path_for(entry)
+        label = f"{entry.name}@{entry.version}"
+        try:
+            found = artifact_digest(path)
+        except DataError as exc:
+            raise DataError(
+                f"{label}: the stored artifact is incomplete ({exc}); "
+                "add the same model again to restore it"
+            ) from exc
+        if found != entry.digest:
+            raise DataError(
+                f"{label}: the files in {path} hash to {found[:12]}, not the registered "
+                f"digest {entry.digest[:12]}; the artifact was changed or damaged after "
+                "it was added. Add the same model again to restore it"
+            )
+        return path
 
     def entries(self) -> list[RegistryEntry]:
         """Every registered entry, in registration order."""
@@ -252,14 +296,52 @@ class ModelRegistry:
         return index
 
     def _store_artifact(self, model_dir: Path | str, digest: str) -> None:
-        """Copy the artifact into ``<root>/artifacts/<digest>/`` if not present."""
-        destination = self.root / _ARTIFACTS_DIR / digest
-        if destination.is_dir():
-            return  # content-addressed: same digest means same bytes already stored
-        destination.mkdir(parents=True, exist_ok=True)
-        source = Path(model_dir)
-        for name in _ARTIFACT_FILES:
-            shutil.copy2(source / name, destination / name)
+        """Make ``<root>/artifacts/<digest>/`` hold a verified copy of the artifact.
+
+        An existing folder is kept only if its files still hash to ``digest``.
+        Otherwise (a copy cut short, or files changed by hand) it is replaced. The
+        copy is built in a temporary sibling folder and checked before it is
+        renamed into place, so the digest folder never holds a partial copy.
+
+        Raises:
+            DataError: if the source files changed while they were being copied.
+        """
+        artifacts = self.root / _ARTIFACTS_DIR
+        destination = artifacts / digest
+        if destination.exists():
+            if _digest_or_none(destination) == digest:
+                return  # content-addressed and verified: the same bytes are stored
+            logger.warning(
+                "stored artifact %s does not match its digest; replacing it with a fresh copy",
+                destination,
+            )
+        artifacts.mkdir(parents=True, exist_ok=True)
+        staging = _temporary_name(artifacts, ".tmp")
+        # A plain mkdir, not tempfile.mkdtemp: mkdtemp makes the folder owner-only
+        # (0o700), so a service running as another user could not read the model.
+        staging.mkdir()
+        try:
+            source = Path(model_dir)
+            for name in _ARTIFACT_FILES:
+                shutil.copy2(source / name, staging / name)
+            copied = artifact_digest(staging)
+            if copied != digest:
+                raise DataError(
+                    f"the model files in {source} changed while they were being copied "
+                    f"(expected {digest[:12]}, copied {copied[:12]}); add the model again"
+                )
+            _swap_into_place(staging, destination)
+        finally:
+            _discard(staging)  # already gone after a successful swap
+        # The copy was checked in its short-named staging folder. Check it again
+        # under its final, longer name, which Windows may be unable to open.
+        if _digest_or_none(destination) != digest:
+            _discard(destination)
+            raise DataError(
+                f"the artifact stored at {destination} cannot be read back. On Windows "
+                "this happens when a path is longer than 260 characters and long paths "
+                "are turned off; use a registry root with a shorter path"
+            )
 
     def _read_sidecar(self, model_dir: Path | str) -> dict[str, Any]:
         """Read a persisted artifact's ``metadata.json`` as a dict."""
@@ -290,3 +372,68 @@ class ModelRegistry:
 
     def _save_index(self, index: _Index) -> None:
         write_sorted_json(self._index_path(), index.model_dump(mode="json"))
+
+
+def _digest_or_none(directory: Path) -> str | None:
+    """Return ``directory``'s artifact digest, or ``None`` if it cannot be read."""
+    try:
+        return artifact_digest(directory)
+    except DataError:
+        return None
+
+
+def _swap_into_place(staging: Path, destination: Path) -> None:
+    """Rename the ``staging`` folder to ``destination``, replacing any old one.
+
+    A folder cannot be renamed onto an existing one on every platform, so an old
+    ``destination`` is first renamed aside, then deleted once the new copy is in
+    place. If the final rename fails, the old folder is moved back.
+    """
+    if not destination.exists():
+        _rename_when_free(staging, destination)
+        return
+    aside = _temporary_name(destination.parent, ".old")
+    _rename_when_free(destination, aside)
+    try:
+        _rename_when_free(staging, destination)
+    except BaseException:
+        _rename_when_free(aside, destination)
+        raise
+    _discard(aside)
+
+
+def _temporary_name(folder: Path, suffix: str) -> Path:
+    """A fresh dot-prefixed name in ``folder`` for a temporary folder.
+
+    Kept shorter than a digest, so a temporary path is never longer than the
+    final ``artifacts/<digest>/`` path and stays within the Windows path length
+    limit wherever the final path does.
+    """
+    return folder / f".{secrets.token_hex(6)}{suffix}"
+
+
+def _rename_when_free(source: Path, target: Path) -> None:
+    """Rename ``source`` to ``target``, retrying briefly while a file is held.
+
+    On Windows a folder holding a file that was just written or read (often by
+    a virus scanner) cannot be renamed for a moment.
+    """
+    retry_while_held(lambda: source.rename(target))
+
+
+def _discard(folder: Path) -> None:
+    """Delete ``folder``, retrying briefly while a file in it is held.
+
+    Leaving a temporary folder behind is harmless (the registry never reads dot
+    folders), so one that stays held is reported and left rather than failing.
+    """
+
+    def remove() -> None:
+        shutil.rmtree(folder, ignore_errors=True)
+        if folder.exists():
+            raise PermissionError(f"{folder} is still held")
+
+    try:
+        retry_while_held(remove)
+    except PermissionError:
+        logger.warning("could not delete the folder %s; it is safe to delete by hand", folder)

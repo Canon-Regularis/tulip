@@ -81,6 +81,20 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- `tulip serve --registry` and `tulip registry push` hash the stored artifact
+  first, and refuse it if its bytes no longer match the digest the registry
+  recorded. Before, a model edited or damaged after it was added was unpickled
+  or published under a digest it did not have.
+- `tulip registry add` copies an artifact into a temporary folder and checks it
+  before renaming it into place, so an interrupted copy can no longer sit under
+  a digest. A stored copy that fails its digest is replaced, and adding the same
+  model again repairs it.
+- The registry index, and every report, leaderboard, provenance file, card and
+  sidecar written through the shared JSON and markdown writers, is replaced in
+  one step through a temporary file, so a crash mid write leaves the old file
+  whole instead of a truncated one. Only a destination that cannot be replaced,
+  such as `/dev/null` or a folder that refuses the temporary file, is still
+  written in place.
 - Both Docker images install the exact dependency versions in `uv.lock` and keep
   the lock in the image. Before, they installed whatever was newest on build day,
   and the reproduce image's provenance recorded no versions, so it could never

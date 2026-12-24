@@ -576,7 +576,12 @@ version through `staging -> production -> archived` via a per-name promotion
 stack (so "previous production" is unambiguous). `resolve("name@production")`
 returns the entry the serving layer binds to. The index (`registry.json`) uses
 the shared deterministic JSON writer, so the same operation sequence reproduces
-byte-identical bytes.
+byte-identical bytes, and that writer replaces files atomically. `add` builds
+each artifact copy in a temporary folder and renames it into place only once it
+hashes to its digest, replacing a stored copy that no longer does.
+`verified_path(entry)` hashes the stored folder again and raises `DataError` on a
+mismatch; `tulip serve --registry` and `push_to_hub` load or upload only through
+it.
 
 `hub.py`: `push_to_hub(registry, reference, repo_id=...)` publishes a resolved
 entry to the Hugging Face Hub as one commit: the artifact directory unchanged
