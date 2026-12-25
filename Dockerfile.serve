@@ -8,6 +8,9 @@
 #   docker run --rm -p 8000:8000 -v "$PWD/my-model:/model" tulip-serve \
 #     tulip serve /model --host 0.0.0.0
 #
+# Only mount a model you trust: a saved model is a pickle, and loading a pickle
+# can run any code it contains.
+#
 # The listen port honours the PORT environment variable (Hugging Face Spaces
 # sets one), defaulting to 8000. Guards (auth, rate limits, CORS, security
 # headers) are configured with TULIP_SERVE_* environment variables.

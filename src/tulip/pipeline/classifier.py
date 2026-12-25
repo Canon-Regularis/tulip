@@ -359,6 +359,10 @@ class DialectClassifier:
     def load(cls, path: Path | str) -> DialectClassifier:
         """Restore a classifier saved by :meth:`save`, ready to predict.
 
+        Security: the artifact holds a pickle, and loading a pickle can run any
+        code it contains. Only load artifacts you built yourself or got from a
+        source you trust.
+
         Raises:
             DataError: if the artifact is missing/corrupt or was not written
                 by :meth:`save`.

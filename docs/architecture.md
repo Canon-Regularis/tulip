@@ -244,7 +244,9 @@ LPC-based estimate (scipy) when parselmouth is unavailable. A shared
   counts out; the log warning still reports them.
 - `persistence.py`: `save_model(pipeline, path, metadata)` /
   `load_model(path)` using joblib, storing a JSON sidecar (tulip version,
-  config, classes, metrics).
+  config, classes, metrics). joblib files are pickles, so loading one can run
+  code. The load functions' docstrings, `tulip serve --help` and the serving guide
+  say to load only artifacts from a trusted source.
 
 ### tulip.evaluation
 
@@ -587,7 +589,8 @@ it.
 entry to the Hugging Face Hub as one commit: the artifact directory unchanged
 (so a `snapshot_download` loads with `DialectClassifier.load`), a README
 rendered from the model card with the registry provenance (version, stage,
-digest, tag), and deletions of every other file but `.gitattributes`. It tags
+digest, tag) and a warning that the model is a pickle to load only from a
+trusted publisher, and deletions of every other file but `.gitattributes`. It tags
 that commit `<name>-<version>` (`hub_tag`), pins the README's usage snippet to
 the tag, refuses to move an existing tag unless forced, and records the push as
 a `HubPublication` on the registry entry. Credentials are resolved by

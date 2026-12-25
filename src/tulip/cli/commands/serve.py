@@ -23,6 +23,9 @@ def serve(
 ) -> None:
     """Serve the model over HTTP (text + audio upload; needs the serve extra).
 
+    Only serve models you trust: a saved model is a pickle, and loading it can
+    run any code it contains.
+
     Guards (auth, rate limit, concurrency, body-size cap, CORS, security headers)
     are read from ``TULIP_SERVE_*`` environment variables. With ``--registry`` the
     MODEL argument is a registry reference and the response carries
