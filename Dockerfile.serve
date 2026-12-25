@@ -13,7 +13,9 @@
 #
 # The listen port honours the PORT environment variable (Hugging Face Spaces
 # sets one), defaulting to 8000. Guards (auth, rate limits, CORS, security
-# headers) are configured with TULIP_SERVE_* environment variables.
+# headers) are configured with TULIP_SERVE_* environment variables. Behind a
+# reverse proxy, the rate limit also needs FORWARDED_ALLOW_IPS: see "Behind a
+# reverse proxy" in docs/guide/serving.md.
 #
 # Dependencies are installed at the exact versions in uv.lock, so every rebuild
 # serves with the same numpy, scikit-learn and FastAPI, not whatever is newest

@@ -41,6 +41,7 @@ _EXTRA_FOR_MODULE: dict[str, str | None] = {
     "torch": "transformers",
     "transformers": "transformers",
     "umap": "umap",
+    "uvicorn": "serve",
     "xgboost": "boosting",
 }
 

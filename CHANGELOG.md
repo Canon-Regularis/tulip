@@ -46,6 +46,10 @@ Changelog, and the project follows Semantic Versioning.
   vulnerability reporting, a code of conduct, issue forms for bugs (asking for
   `tulip --version` and `tulip doctor`), features and datasets, and a pull
   request checklist that matches CI.
+- The serving guide explains how to run the rate limiter behind a reverse proxy
+  with uvicorn's `FORWARDED_ALLOW_IPS`. Without it, every client behind a proxy on
+  another machine shares one limit. It also says why `*` lets a client avoid the
+  limit, and covers Docker and Hugging Face Spaces.
 
 ### Changed
 
