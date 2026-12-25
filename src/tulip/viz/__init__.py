@@ -8,6 +8,7 @@ functions via :func:`tulip.utils.optional.optional_import` (extras ``viz`` and
 
 from __future__ import annotations
 
+from tulip.viz.basemap import Basemap
 from tulip.viz.charts import confusion_matrix_heatmap, probability_bar_chart
 from tulip.viz.embedding_space import (
     PROJECTION_COLUMNS,
@@ -19,6 +20,7 @@ from tulip.viz.reliability import reliability_diagram
 
 __all__ = [
     "PROJECTION_COLUMNS",
+    "Basemap",
     "confidence_heatmap",
     "confusion_matrix_heatmap",
     "plot_embedding_space",

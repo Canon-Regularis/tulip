@@ -151,6 +151,12 @@ Changelog, and the project follows Semantic Versioning.
 - A `422` from `tulip serve` no longer sends the rejected input back, and a text
   with an unpaired surrogate (such as `"\ud800"`) is a `422` instead of a `500`.
   The demo page shows the reason for a `422`.
+- Prediction maps have a background again. They used CARTO's tiles, which now
+  need an API key and otherwise come back as a placeholder image. Maps now draw
+  an outline bundled with tulip: Europe's coasts, the country borders and
+  Poland's voivodeship borders, from Natural Earth. It needs no key and no tile
+  server, but shows no towns or rivers. `prediction_map` and `confidence_heatmap`
+  take `basemap=Basemap(url, attribution)` to draw on tiles of your choice.
 
 ## [0.1.0] - 2026-12-04
 

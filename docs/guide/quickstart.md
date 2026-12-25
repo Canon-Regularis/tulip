@@ -60,7 +60,8 @@ To train at the family level (which adds the `standard` class), use
 ## 2. Predict
 
 Point `tulip predict` at the saved model directory and pass some text. Add
-`--explain` for evidence. Add `--map` to render a map of Poland.
+`--explain` for evidence. Add `--map` to render a map of Poland, which you can open
+in a browser. It draws an outline that ships with tulip, so it needs no API key.
 
 ```bash
 tulip predict artifacts/synthetic-text/model \
