@@ -78,6 +78,10 @@ Changelog, and the project follows Semantic Versioning.
   restore no pip cache, and only the docs deploy job can write to Pages. CI's
   lint job audits the workflows with zizmor, and Dependabot waits a week before
   proposing a new release.
+- CI's docker jobs pull the base image before building. When AWS's registry
+  answers `429 Too Many Requests`, they fall back to Google's mirror of Docker
+  Hub, then Docker Hub itself, and retry with backoff if all of them fail. One
+  rate-limited registry no longer fails the job.
 
 ### Fixed
 

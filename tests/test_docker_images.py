@@ -351,3 +351,24 @@ def test_a_crash_before_the_comparison_fails(ci_jobs: dict[str, Any], tmp_path: 
 def test_a_failure_report_that_names_nothing_fails(ci_jobs: dict[str, Any], tmp_path: Path) -> None:
     result = _classify(ci_jobs, tmp_path, 1, _HEADER.format(n=0))
     assert result.returncode == 1
+
+
+@pytest.mark.parametrize("image", sorted(_JOBS))
+def test_each_job_pulls_its_base_images_right_before_building(
+    ci_jobs: dict[str, Any], image: str
+) -> None:
+    job = _JOBS[image]
+    dockerfile = next(name for name, tag in _IMAGES.items() if tag == image)
+    pull = "Pull the base images"
+    assert _step_run(ci_jobs, job, pull) == (
+        f"python3 .github/scripts/pull_base_images.py {dockerfile}"
+    )
+    builds = [step for step in _steps(ci_jobs, job) if "docker build" in str(step.get("run", ""))]
+    assert len(builds) == 1
+    build = _step_position(ci_jobs, job, builds[0]["name"])
+    assert _step_position(ci_jobs, job, pull) == build - 1
+    # The build must take the pulled image from the local store: --pull would ask
+    # the registry again, and a buildx builder has its own store that lacks it.
+    assert "--pull" not in str(builds[0]["run"])
+    for step in _steps(ci_jobs, job):
+        assert "buildx" not in str(step.get("run", "")) + str(step.get("uses", ""))

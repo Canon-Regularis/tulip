@@ -273,12 +273,16 @@ jobs:
     # `results` and the significance results, may move in late digits on Linux,
     # because BLAS builds differ and a model that stops at its iteration limit
     # carries that further. Drift confined to them is a warning, not a failure.
+    # The base image is pulled first, with retries and a mirror fallback, because
+    # runners share IPs and the registry sometimes answers 429.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pull the base images
+        run: python3 .github/scripts/pull_base_images.py Dockerfile
       - name: Build the reproduce image
         run: docker build -t tulip-repro .
       - name: Check the image runs the locked dependencies
@@ -356,13 +360,15 @@ jobs:
     # The serving image must build (which trains the baked synthetic model), run
     # the exact uv.lock versions, and come up healthy: the container starts,
     # /health answers 200, and /predict returns a prediction for a Polish
-    # sentence.
+    # sentence. The base image is pulled first, as in the docker job.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pull the base images
+        run: python3 .github/scripts/pull_base_images.py Dockerfile.serve
       - name: Build the serving image
         run: docker build -f Dockerfile.serve -t tulip-serve .
       - name: Check the image runs the locked dependencies
