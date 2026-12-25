@@ -25,6 +25,11 @@ limit holds even when the length is not declared up front.
 
 Rate-limit and concurrency state is per-process: under multiple workers each
 worker enforces the limit independently (documented, not a bug).
+
+The rate limiter keys on the client address in the ASGI scope and never reads
+``X-Forwarded-For`` itself, since any client can send that header. Uvicorn puts
+the forwarded address into the scope, and only for the proxies listed in its
+``FORWARDED_ALLOW_IPS`` environment variable. The serving guide covers the setup.
 """
 
 from __future__ import annotations

@@ -116,7 +116,7 @@ request is still timed, counted, and logged.
 | Variable | Effect | Default |
 | --- | --- | --- |
 | `TULIP_SERVE_API_TOKEN` | Require `Authorization: Bearer <token>` (except `/health`, `/metrics`). | off |
-| `TULIP_SERVE_RATE_LIMIT` | Per-client requests per minute. | off |
+| `TULIP_SERVE_RATE_LIMIT` | Per-client requests per minute. Needs one more setting [behind a proxy](#behind-a-reverse-proxy). | off |
 | `TULIP_SERVE_MAX_CONCURRENCY` | Maximum in-flight requests (`503` when full). | off |
 | `TULIP_SERVE_MAX_BODY_BYTES` | Request-body ceiling, enforced before buffering (`413`). | 32 MiB |
 | `TULIP_SERVE_MAX_BATCH` | Maximum texts per batch call (`400`). Cannot be raised above 512 (`422`). | 512 |
@@ -144,6 +144,65 @@ strangers can reach.
 If you find a way past a guard, report it privately, as the
 [security policy](https://github.com/Canon-Regularis/tulip/blob/main/.github/SECURITY.md)
 describes, not in a public issue.
+
+### Behind a reverse proxy
+
+The rate limiter counts requests per client address. When a proxy on another
+machine or in another container forwards the requests, they all seem to come from
+the proxy, so every user shares one limit. The proxy sends the real address in
+the `X-Forwarded-For` header, but the server ignores that header unless it
+trusts the proxy.
+
+Set `FORWARDED_ALLOW_IPS` to the address the proxy connects from. It is read by
+uvicorn, the server under `tulip serve`, so it has no `TULIP_SERVE_` prefix:
+
+```bash
+FORWARDED_ALLOW_IPS=10.0.0.5 TULIP_SERVE_RATE_LIMIT=60 \
+  tulip serve artifacts/run/model --host 0.0.0.0
+```
+
+It takes a comma-separated list of addresses and ranges, such as
+`10.0.0.5,10.1.0.0/24`. When it is not set, only loopback is trusted, which is
+enough for a proxy that runs on the same machine and connects to `127.0.0.1`.
+
+!!! warning "Trust only the proxy"
+
+    Whoever connects from a trusted address can write any client address into the
+    header and so avoid the limit. Keep the list narrow, and make sure clients
+    cannot reach tulip from an address on it.
+
+    Avoid `*`. It trusts every connection and believes the first address in the
+    header. Many proxies add to the header instead of replacing it, and then the
+    client chooses that first address.
+
+The proxy must also not pass on a header that the client made up. For a proxy
+that clients connect to directly:
+
+- **Caddy** and **Traefik** replace the client's header by default and need no
+  extra setting.
+- **nginx** passes the client's header through unchanged. Add this line next to
+  `proxy_pass`, also when nginx runs on the same machine as tulip:
+
+    ```nginx
+    proxy_set_header X-Forwarded-For $remote_addr;
+    ```
+
+With several proxies in a row, the ones behind the first must add to the header
+instead of replacing it, and `FORWARDED_ALLOW_IPS` must list them all.
+
+To check the setup, read the access log that `tulip serve` prints. Each line
+shows the address the rate limiter uses. Before you trust the proxy, that
+is the proxy's own address, which is the value to put in the list. Afterwards,
+send a request through the proxy with a made-up address:
+
+```bash
+curl -H "X-Forwarded-For: 203.0.113.7" https://tulip.example.com/health
+```
+
+The log should show your real address. If it shows `203.0.113.7`, clients can
+avoid the limit. If it still shows the proxy, the proxy is not trusted yet or
+does not send the header. If it shows another internal address, the proxy itself
+does not see the real client.
 
 ## Model registry and versioning
 
@@ -229,6 +288,35 @@ The listen port honours the `PORT` environment variable, so the same image runs
 on platforms that inject one. A Hugging Face Space with the Docker SDK can point
 at this file directly; set `app_port: 8000` in the Space README or rely on the
 injected `PORT`.
+
+### The rate limit in a container
+
+[Behind a proxy](#behind-a-reverse-proxy), a container needs
+`FORWARDED_ALLOW_IPS` too, because the proxy does not reach it over loopback.
+Pass it with `-e`. The address to trust depends on where the proxy runs:
+
+- **On the Docker host.** Publish the port to the host only, with
+  `-p 127.0.0.1:8000:8000`, and point the proxy at `127.0.0.1:8000`. On Linux the
+  container then sees the gateway of its Docker network, which
+  `docker network inspect bridge` prints for the default network.
+- **In another container.** Put both containers on one network that you create,
+  do not publish tulip's port, and trust that network's subnet. A container's own
+  address can change when it restarts. This trusts every container on the network.
+
+Do not trust the gateway while the port is open to everyone, as with
+`-p 8000:8000`. Some outside connections also reach the container from the gateway
+address, and those clients could then avoid the limit.
+
+Docker Desktop is different. Users report that a container there sees one internal
+Docker address for every client. A proxy in a container then passes that address
+on, and all clients still share one limit. Run the proxy outside Docker, or use
+Docker Engine on Linux.
+
+Hugging Face does not document which addresses its proxy uses for Spaces, or what
+it does with the header. Users have reported several changing addresses inside
+`10.0.0.0/8`. Read the addresses in your Space's log first, set
+`FORWARDED_ALLOW_IPS` as a Space variable to a range that covers them, and then
+run the check with the made-up address.
 
 ## Programmatic use
 
