@@ -561,11 +561,13 @@ body), `POST /predict/text/batch` (a list of texts), and `POST /predict/audio`
 (multipart upload). All three return pydantic-native `Prediction` JSON (with the
 `abstained` flag) plus `X-Tulip-Version`/`X-Model-Target`/`X-Model-Classes`
 headers. `GET /health` returns model identity, class count, and abstention config.
-`GET /metrics` returns Prometheus text exposition (dependency-free). `GET /` is a
-self-contained demo UI (inline SVG Poland map + probability bars). One HTTP
-middleware assigns/echoes an `X-Request-ID`, times each request
-(`X-Process-Time-Ms`), records the metrics, and emits one structured log line
-per request.
+`GET /metrics` returns Prometheus text exposition (dependency-free): requests and
+latency from the middleware, and predictions per label, abstentions and batch
+sizes from the predict handlers. Labels come from the model's fixed class list,
+so the number of series stays bounded. `GET /` is a self-contained demo UI
+(inline SVG Poland map + probability bars). One HTTP middleware assigns/echoes an
+`X-Request-ID`, times each request (`X-Process-Time-Ms`), records the request
+metrics, and emits one structured log line per request.
 
 `create_app` also takes optional `model_version`/`model_digest` (stamped as
 `X-Model-Version`/`X-Model-Digest`) and installs the guards from

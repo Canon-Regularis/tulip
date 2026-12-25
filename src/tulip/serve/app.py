@@ -12,7 +12,8 @@ exposes it over an observable, self-documenting API:
 
 Every request flows through one ASGI middleware that assigns a correlation ID,
 times the handler, stamps ``X-Request-ID`` / ``X-Process-Time-Ms`` response
-headers, records Prometheus metrics, and emits one structured log line.
+headers, records Prometheus metrics, and emits one structured log line. The
+prediction handlers add what the model did: labels, abstentions and batch sizes.
 
 Prediction responses are :class:`~tulip.core.types.Prediction` JSON, enriched
 with ``X-Tulip-Version`` / ``X-Model-Target`` / ``X-Model-Classes`` headers so a
@@ -218,7 +219,7 @@ def create_app(
     )
     # Endpoints close over `classifier` directly; only the path is state.
     app.state.model_path = str(model_path)
-    registry = MetricsRegistry()
+    registry = MetricsRegistry(labels=classifier.classes_)
     app.state.metrics = registry
 
     settings = settings if settings is not None else ServeSettings.from_env()
@@ -363,7 +364,8 @@ def create_app(
         "/metrics",
         tags=["operations"],
         summary="Prometheus metrics",
-        description="Request counts and per-path latency in Prometheus text exposition format.",
+        description="Request counts, per-path latency, predictions per label, abstentions, and "
+        "batch sizes, in Prometheus text exposition format.",
     )
     def metrics() -> Response:
         return fastapi.Response(content=registry.render(), media_type=CONTENT_TYPE)
@@ -398,9 +400,10 @@ def create_app(
         _require_allowed_length(request.text, "text")
         if not request.text.strip():
             raise fastapi.HTTPException(status_code=400, detail="text must not be blank")
-        result = _truncated(classifier.predict(request.text), request.top_k)
+        prediction = classifier.predict(request.text)
+        registry.observe_predictions([prediction.label])
         _set_identity_headers(response)
-        return result
+        return _truncated(prediction, request.top_k)
 
     @app.post(
         "/predict/text/batch",
@@ -424,6 +427,8 @@ def create_app(
         if any(not text.strip() for text in request.texts):
             raise fastapi.HTTPException(status_code=400, detail="every text must be non-blank")
         predictions = classifier.predict_batch(list(request.texts))
+        registry.observe_predictions([prediction.label for prediction in predictions])
+        registry.observe_batch_size(len(predictions))
         _set_identity_headers(response)
         return [_truncated(prediction, request.top_k) for prediction in predictions]
 
@@ -481,6 +486,7 @@ def create_app(
             ) from exc
         finally:
             temp_path.unlink(missing_ok=True)
+        registry.observe_predictions([prediction.label])
         _set_identity_headers(response)
         return _truncated(prediction, top_k)
 

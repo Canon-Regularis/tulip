@@ -64,7 +64,7 @@ show that the publisher can be trusted.
 | `POST` | `/predict/text` | Classify one text. |
 | `POST` | `/predict/text/batch` | Classify many texts in one request. |
 | `POST` | `/predict/audio` | Classify an uploaded audio file. |
-| `GET` | `/metrics` | Prometheus request and latency counters. |
+| `GET` | `/metrics` | Prometheus [metrics](#metrics): requests, latency, predictions and abstentions. |
 
 Responses are [`Prediction`](../reference/pipeline.md) JSON: the label, the full
 probability distribution, top-k, and the abstention flag.
@@ -102,8 +102,37 @@ is a `400`, not a server error.
 
 - **Request IDs.** Each request gets an ID. It flows through the logs and the
   response, so you can trace a prediction back to its call.
-- **`/metrics`.** A Prometheus endpoint with request counts and latency. It drops
-  into a standard scrape-and-dashboard setup.
+- **`/metrics`.** A Prometheus endpoint. It drops into a standard
+  scrape-and-dashboard setup.
+
+### Metrics
+
+| Series | Type | Meaning |
+| --- | --- | --- |
+| `tulip_requests_total` | counter | HTTP requests, by `method`, `path` and `status`. |
+| `tulip_request_duration_ms` | summary | Request time in milliseconds, by `path` (sum and count). |
+| `tulip_predictions_total` | counter | Texts or clips given a label, by `label`. |
+| `tulip_abstentions_total` | counter | Texts or clips the model abstained on. |
+| `tulip_batch_size` | histogram | Texts per batch request. |
+
+The last three describe the model, and count only requests that got a prediction.
+Every label the model knows starts at 0, so a dialect that is never predicted
+still shows up. An abstention has no label, so it is not part of
+`tulip_predictions_total`. This query gives the share of inputs the model
+abstained on in the last hour:
+
+```promql
+sum(increase(tulip_abstentions_total[1h]))
+  / (sum(increase(tulip_predictions_total[1h])) + sum(increase(tulip_abstentions_total[1h])))
+```
+
+A model only abstains if it was trained with an `abstain_threshold`. `/health`
+shows whether it has one.
+
+`/metrics` never asks for the API token, so that scrapers can read it. Anyone who
+can reach it sees which dialects are being predicted, and on a quiet server that
+can reveal the result of someone else's request. If strangers can reach the
+server, block `/metrics` at your proxy.
 
 ## Guards
 
