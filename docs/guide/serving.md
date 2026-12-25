@@ -78,12 +78,14 @@ curl -X POST localhost:8000/predict/text \
 ```
 
 `top_k` is optional and truncates the distribution. Blank text is a `400`. A text
-request against an audio-only model is a `400`.
+over the [length cap](#guards) is a `400`, or a `422` above 100,000 characters. A
+text request against an audio-only model is a `400`.
 
 ### Batch text
 
 The batch endpoint takes a list of texts. It returns a list of predictions in the
-same order. This amortises HTTP overhead over many short utterances.
+same order. This amortises HTTP overhead over many short utterances. One text that
+is blank or over the length cap rejects the whole batch.
 
 ### Audio
 
@@ -106,9 +108,10 @@ is a `400`, not a server error.
 ## Guards
 
 The service is safe on loopback out of the box. Before it faces a network, enable
-the guards through `TULIP_SERVE_*` environment variables. Most are off by
-default. The body-size ceiling and security headers are on. Guards run inside the
-observability layer, so a rejected request is still timed, counted, and logged.
+the guards through `TULIP_SERVE_*` environment variables. Authentication, the rate
+limit, the concurrency cap, CORS and HSTS are off by default. The size caps and
+security headers are on. Guards run inside the observability layer, so a rejected
+request is still timed, counted, and logged.
 
 | Variable | Effect | Default |
 | --- | --- | --- |
@@ -116,7 +119,8 @@ observability layer, so a rejected request is still timed, counted, and logged.
 | `TULIP_SERVE_RATE_LIMIT` | Per-client requests per minute. | off |
 | `TULIP_SERVE_MAX_CONCURRENCY` | Maximum in-flight requests (`503` when full). | off |
 | `TULIP_SERVE_MAX_BODY_BYTES` | Request-body ceiling, enforced before buffering (`413`). | 32 MiB |
-| `TULIP_SERVE_MAX_BATCH` | Maximum texts per batch call. | 512 |
+| `TULIP_SERVE_MAX_BATCH` | Maximum texts per batch call (`400`). Cannot be raised above 512 (`422`). | 512 |
+| `TULIP_SERVE_MAX_TEXT_CHARS` | Maximum characters in one text, alone or in a batch (`400`). Cannot be raised above 100,000 (`422`). | 10,000 |
 | `TULIP_SERVE_CORS_ORIGINS` | Comma-separated allowed CORS origins. | off |
 | `TULIP_SERVE_SECURITY_HEADERS` | Add `X-Content-Type-Options`, CSP, and more. | on |
 | `TULIP_SERVE_HSTS` | Add `Strict-Transport-Security` (HTTPS only). | off |
@@ -124,6 +128,18 @@ observability layer, so a rejected request is still timed, counted, and logged.
 The body-size guard is the important one. `POST /predict/audio` reads the whole
 upload into memory. The ceiling rejects an oversized upload with a `413` before
 any of it is buffered.
+
+The text-length cap protects the text endpoints. It is checked after the body is
+read but before the model runs. Turning a text into features takes memory and time
+in proportion to its length, so one very long text could exhaust the server.
+Setting the cap above 100,000 is a startup error, and a request with a text longer
+than that is always a `422`. Zero or a negative value means the default, so the
+cap cannot be turned off.
+
+The two text caps multiply: a batch may hold 512 texts of 10,000 characters each.
+Such a batch needs little memory, but it kept the demo model busy for about 25
+seconds on a laptop. Lower `TULIP_SERVE_MAX_BATCH` as well on a server that
+strangers can reach.
 
 If you find a way past a guard, report it privately, as the
 [security policy](https://github.com/Canon-Regularis/tulip/blob/main/.github/SECURITY.md)

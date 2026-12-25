@@ -2,16 +2,17 @@
 
 The HTTP service is safe to bind to loopback out of the box, but before it faces
 a network it needs the usual guards: authentication, rate limiting, a
-concurrency cap, a request-body ceiling, CORS, and security headers. Those are
-operational choices, not part of an experiment, so they are read from
-``TULIP_SERVE_*`` environment variables into this frozen :class:`ServeSettings`
-rather than bolted onto the frozen :class:`~tulip.config.schemas.ExperimentConfig`.
+concurrency cap, a request-body ceiling, batch and text-length caps, CORS, and
+security headers. Those are operational choices, not part of an experiment, so
+they are read from ``TULIP_SERVE_*`` environment variables into this frozen
+:class:`ServeSettings` rather than bolted onto the frozen
+:class:`~tulip.config.schemas.ExperimentConfig`.
 
 Defaults are chosen so the box is *safe by default without breaking loopback
-use*: a generous body-size cap and security headers are on; auth, rate limiting,
-concurrency limiting, and CORS are opt-in (a token/limit must be set to enable
-them). No heavy import lives here, so ``import tulip.serve`` never requires
-FastAPI just to read settings.
+use*: the body-size, batch and text-length caps and security headers are on;
+auth, rate limiting, concurrency limiting, and CORS are opt-in (a token/limit
+must be set to enable them). No heavy import lives here, so ``import
+tulip.serve`` never requires FastAPI just to read settings.
 """
 
 from __future__ import annotations
@@ -44,6 +45,18 @@ MAX_BATCH_CEILING = 512
 #: Default per-call batch cap (matches the historical hard-coded value).
 _DEFAULT_MAX_BATCH = MAX_BATCH_CEILING
 
+#: Hard ceiling on the length of one text, in characters. Like
+#: :data:`MAX_BATCH_CEILING` it is enforced by the request schema, and the
+#: configurable ``max_text_chars`` cannot exceed it. Feature extraction needs
+#: memory in proportion to the text: the default character n-grams peak at about
+#: 20 MB for a text of this length, and would need gigabytes for one that filled
+#: the request body.
+MAX_TEXT_CHARS_CEILING = 100_000
+
+#: Default length cap for one text: several pages, well above a typical utterance
+#: or paragraph.
+_DEFAULT_MAX_TEXT_CHARS = 10_000
+
 #: Paths exempt from authentication so liveness and scraping never need a token.
 _AUTH_EXEMPT_PATHS = ("/health", "/metrics")
 
@@ -63,6 +76,8 @@ class ServeSettings(BaseModel):
             ``None`` disables it.
         max_batch: Maximum texts per batch prediction call; at most
             :data:`MAX_BATCH_CEILING`, the schema-level hard cap.
+        max_text_chars: Maximum characters in one text, alone or in a batch; at
+            most :data:`MAX_TEXT_CHARS_CEILING`, the schema-level hard cap.
         cors_allow_origins: Allowed CORS origins; empty disables CORS.
         security_headers: Whether to add ``X-Content-Type-Options`` etc.
         hsts: Whether to add ``Strict-Transport-Security`` (HTTPS deployments).
@@ -75,6 +90,7 @@ class ServeSettings(BaseModel):
     max_concurrency: int | None = Field(default=None, gt=0)
     max_body_bytes: int | None = Field(default=_DEFAULT_MAX_BODY_BYTES, gt=0)
     max_batch: int = Field(default=_DEFAULT_MAX_BATCH, gt=0, le=MAX_BATCH_CEILING)
+    max_text_chars: int = Field(default=_DEFAULT_MAX_TEXT_CHARS, gt=0, le=MAX_TEXT_CHARS_CEILING)
     cors_allow_origins: tuple[str, ...] = ()
     security_headers: bool = True
     hsts: bool = False
@@ -98,7 +114,8 @@ class ServeSettings(BaseModel):
 
         Unset variables fall back to the field defaults. A body-size or limit
         variable set to a non-positive value disables that guard (becomes
-        ``None``); booleans accept ``1/true/yes/on`` (case-insensitive).
+        ``None``), except the batch and text-length caps, which fall back to
+        their defaults; booleans accept ``1/true/yes/on`` (case-insensitive).
 
         Args:
             environ: Variable source; defaults to :data:`os.environ`. Injectable
@@ -124,6 +141,11 @@ class ServeSettings(BaseModel):
                 ),
                 max_batch=_positive_or_default(
                     env.get(f"{ENV_PREFIX}MAX_BATCH"), f"{ENV_PREFIX}MAX_BATCH", _DEFAULT_MAX_BATCH
+                ),
+                max_text_chars=_positive_or_default(
+                    env.get(f"{ENV_PREFIX}MAX_TEXT_CHARS"),
+                    f"{ENV_PREFIX}MAX_TEXT_CHARS",
+                    _DEFAULT_MAX_TEXT_CHARS,
                 ),
                 cors_allow_origins=_csv(env.get(f"{ENV_PREFIX}CORS_ORIGINS")),
                 security_headers=_flag(env.get(f"{ENV_PREFIX}SECURITY_HEADERS"), default=True),

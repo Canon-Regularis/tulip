@@ -142,6 +142,15 @@ Changelog, and the project follows Semantic Versioning.
   saved model is a pickle, so loading one can run any code it contains, and that
   it must come from a trusted source. The serving guide shows how to check a
   downloaded model's digest before anything loads it.
+- `tulip serve` limits the length of each text on both text endpoints, so one very
+  long text can no longer exhaust the server's memory. A text over 10,000
+  characters is a `400`. `TULIP_SERVE_MAX_TEXT_CHARS` changes that limit, up to
+  100,000, above which a text is always a `422`. Before, only the 32 MiB request
+  body limited it, so a client that sends longer texts must now split them or
+  have the limit raised.
+- A `422` from `tulip serve` no longer sends the rejected input back, and a text
+  with an unpaired surrogate (such as `"\ud800"`) is a `422` instead of a `500`.
+  The demo page shows the reason for a `422`.
 
 ## [0.1.0] - 2026-12-04
 

@@ -40,8 +40,8 @@ dependency, we help you report it upstream.
 In scope:
 
 - `tulip serve`, the HTTP inference service: authentication, rate and
-  concurrency limits, the body-size and batch guards, upload handling, and the
-  responses it returns;
+  concurrency limits, the body-size, batch and text-length guards, upload
+  handling, and the responses it returns;
 - the Docker images built from `Dockerfile.serve` and `Dockerfile`;
 - the released wheel and source distribution.
 

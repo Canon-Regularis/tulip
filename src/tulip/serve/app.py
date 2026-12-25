@@ -26,7 +26,7 @@ from __future__ import annotations
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -38,7 +38,7 @@ from tulip.core.types import Prediction, TaskType
 from tulip.serve._demo import demo_page
 from tulip.serve._guards import install_guards
 from tulip.serve._metrics import CONTENT_TYPE, MetricsRegistry
-from tulip.serve.settings import MAX_BATCH_CEILING, ServeSettings
+from tulip.serve.settings import MAX_BATCH_CEILING, MAX_TEXT_CHARS_CEILING, ServeSettings
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
 
@@ -62,14 +62,22 @@ _SILESIA_EXAMPLE = "Jo żech je z Katowic i godom po naszymu cołki czos."
 
 
 class TextRequest(BaseModel):
-    """Request body for ``POST /predict/text``."""
+    """Request body for ``POST /predict/text``.
+
+    ``text`` is capped at :data:`~tulip.serve.settings.MAX_TEXT_CHARS_CEILING`
+    characters at the schema level (a longer text is a 422); the configurable
+    ``max_text_chars`` can only be lower, and the handler enforces it.
+    """
 
     model_config = ConfigDict(
         json_schema_extra={"examples": [{"text": _PODHALE_EXAMPLE, "top_k": 3}]}
     )
 
     text: str = Field(
-        min_length=1, description="The text to classify.", examples=[_PODHALE_EXAMPLE]
+        min_length=1,
+        max_length=MAX_TEXT_CHARS_CEILING,
+        description="The text to classify.",
+        examples=[_PODHALE_EXAMPLE],
     )
     top_k: int | None = Field(
         default=None,
@@ -84,10 +92,11 @@ class BatchTextRequest(BaseModel):
 
     ``texts`` is capped at :data:`~tulip.serve.settings.MAX_BATCH_CEILING` at the
     schema level (an oversized list is a 422); the configurable ``max_batch`` can
-    only be lower, and the handler enforces it. Emptiness and per-item blankness
-    are enforced in the handler
-    so they surface as a 400, the same "your content is unusable" semantics as
-    the single-text endpoint, rather than a schema-shaped 422.
+    only be lower, and the handler enforces it. Each item has the same two length
+    caps as :attr:`TextRequest.text`. Emptiness and per-item blankness are
+    enforced in the handler so they surface as a 400, the same "your content is
+    unusable" semantics as the single-text endpoint, rather than a schema-shaped
+    422.
     """
 
     model_config = ConfigDict(
@@ -96,7 +105,7 @@ class BatchTextRequest(BaseModel):
         }
     )
 
-    texts: list[str] = Field(
+    texts: list[Annotated[str, Field(max_length=MAX_TEXT_CHARS_CEILING)]] = Field(
         max_length=MAX_BATCH_CEILING,
         description=f"One to {MAX_BATCH_CEILING} texts to classify in a single call.",
         examples=[[_PODHALE_EXAMPLE, _SILESIA_EXAMPLE]],
@@ -159,7 +168,8 @@ def create_app(
     security headers) are configured from ``TULIP_SERVE_*`` environment variables
     (see :class:`~tulip.serve.settings.ServeSettings`) and installed *inside* the
     observability middleware, so a guard-rejected request is still timed, counted,
-    and logged.
+    and logged. The batch and text-length caps come from the same settings, and
+    the text endpoints apply them before the classifier runs.
 
     Args:
         model_path: Directory written by :meth:`DialectClassifier.save`. It is
@@ -297,6 +307,22 @@ def create_app(
             duration_ms,
         )
 
+    @app.exception_handler(fastapi.exceptions.RequestValidationError)
+    async def invalid_request(request: Request, exc: Any) -> Any:
+        """Answer 422 with FastAPI's error fields, minus the rejected input.
+
+        FastAPI echoes the input by default. That would send an oversized text
+        back in full, and turn a text with an unpaired surrogate, which cannot be
+        encoded, into a 500.
+        """
+        errors = [
+            {key: value for key, value in error.items() if key != "input"} for error in exc.errors()
+        ]
+        return json_response(
+            status_code=422,
+            content={"detail": fastapi.encoders.jsonable_encoder(errors)},
+        )
+
     @app.get(
         "/",
         response_class=fastapi.responses.HTMLResponse,
@@ -350,6 +376,15 @@ def create_app(
                 detail=f"this model classifies {classifier.task.value}, not text",
             )
 
+    def _require_allowed_length(text: str, field: str) -> None:
+        """Reject a text over the configured cap, naming the field but not its content."""
+        if len(text) > settings.max_text_chars:
+            raise fastapi.HTTPException(
+                status_code=400,
+                detail=f"{field} is longer than {settings.max_text_chars} characters "
+                "(configured limit)",
+            )
+
     @app.post(
         "/predict/text",
         response_model=Prediction,
@@ -360,6 +395,7 @@ def create_app(
     )
     def predict_text(request: TextRequest, response: Response) -> Prediction:
         _require_text_task()
+        _require_allowed_length(request.text, "text")
         if not request.text.strip():
             raise fastapi.HTTPException(status_code=400, detail="text must not be blank")
         result = _truncated(classifier.predict(request.text), request.top_k)
@@ -383,6 +419,8 @@ def create_app(
                 status_code=400,
                 detail=f"at most {settings.max_batch} texts per batch (configured limit)",
             )
+        for index, text in enumerate(request.texts):
+            _require_allowed_length(text, f"texts[{index}]")
         if any(not text.strip() for text in request.texts):
             raise fastapi.HTTPException(status_code=400, detail="every text must be non-blank")
         predictions = classifier.predict_batch(list(request.texts))

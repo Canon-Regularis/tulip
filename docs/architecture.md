@@ -567,7 +567,10 @@ frozen model. `serve/_guards.py` provides one small ASGI middleware per concern
 ceiling that fixes the `/predict/audio` memory-exhaustion DoS, security headers)
 plus Starlette's reused `CORSMiddleware`. `install_guards` adds them *inside* the
 observability middleware, so a guard-rejected request is still timed, counted,
-logged, and carries the security/CORS headers.
+logged, and carries the security/CORS headers. Two caps live in the text
+endpoints instead: `max_batch` and `max_text_chars`. Each has a fixed ceiling in
+the request schema (422) and a lower configurable limit in the handler (400),
+both applied before the classifier runs. A 422 leaves out the rejected input.
 
 ### tulip.deploy
 

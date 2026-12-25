@@ -242,7 +242,8 @@ _HTML_TEMPLATE = """<!doctype html>
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        verdict.textContent = "Error: " + (err.detail || res.status);
+        const detail = Array.isArray(err.detail) ? err.detail[0].msg : err.detail;
+        verdict.textContent = "Error: " + (detail || res.status);
         return;
       }
       const data = await res.json();

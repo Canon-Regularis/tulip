@@ -84,6 +84,28 @@ class TestPredictText:
         assert client.post("/predict/text", json={"tekst": "zła nazwa pola"}).status_code == 422
 
 
+class TestInvalidRequest:
+    """A 422 explains the error without repeating what the caller sent."""
+
+    def test_the_input_is_not_echoed(self, client: TestClient) -> None:
+        response = client.post("/predict/text", json={"tekst": "sekretny tekst"})
+        assert response.status_code == 422
+        assert "sekretny" not in response.text
+        (error,) = response.json()["detail"]
+        assert error["type"] == "missing"
+        assert error["loc"] == ["body", "text"]
+        assert error["msg"] == "Field required"
+
+    def test_an_unpaired_surrogate_is_a_422_not_a_500(self, client: TestClient) -> None:
+        response = client.post(
+            "/predict/text",
+            content=b'{"text": "\\ud800"}',
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["type"] == "string_unicode"
+
+
 class TestPredictAudio:
     def test_text_model_rejects_audio_uploads(self, client: TestClient) -> None:
         response = client.post(
@@ -307,6 +329,14 @@ class TestOpenAPIAndDemo:
         paths = spec["paths"]
         assert {"/", "/metrics", "/predict/text/batch"} <= set(paths)
 
+    def test_openapi_states_the_text_length_ceiling(self, client: TestClient) -> None:
+        from tulip.serve.settings import MAX_TEXT_CHARS_CEILING
+
+        schemas = client.get("/openapi.json").json()["components"]["schemas"]
+        single = schemas["TextRequest"]["properties"]["text"]
+        item = schemas["BatchTextRequest"]["properties"]["texts"]["items"]
+        assert single["maxLength"] == item["maxLength"] == MAX_TEXT_CHARS_CEILING
+
     def test_demo_page_is_served_as_html(self, client: TestClient) -> None:
         response = client.get("/")
         assert response.status_code == 200
@@ -325,6 +355,12 @@ class TestDemoUnit:
         assert "classify-form" in page
         assert "<svg" in page
         assert 'data-region="podhale"' in page
+
+    def test_demo_page_reads_the_message_out_of_a_422(self) -> None:
+        """A 422 carries a list of errors, which would print as [object Object]."""
+        from tulip.serve._demo import demo_page
+
+        assert "Array.isArray(err.detail) ? err.detail[0].msg" in demo_page(title="tulip")
 
     def test_projection_places_corners_at_canvas_edges(self) -> None:
         from tulip.labels.geo import POLAND_BOUNDS, GeoPoint
