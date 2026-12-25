@@ -41,6 +41,12 @@ def _load_script() -> ModuleType:
 script = _load_script()
 
 
+@pytest.fixture(autouse=True)
+def _outside_github_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test as a local run, since CI sets the variable the script reads."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
 class FakeDocker:
     """Answers ``docker pull`` from a set of reachable images and records every call."""
 
