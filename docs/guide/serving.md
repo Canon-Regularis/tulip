@@ -109,7 +109,10 @@ tulip serve dialect@production --registry artifacts/registry
 ```
 
 Serving from the registry stamps `X-Model-Version` and `X-Model-Digest` on every
-prediction. A client or an audit can then tell which artifact answered.
+prediction. A client or an audit can then tell which artifact answered. Before
+loading, `tulip serve` hashes the stored files again and refuses to start if
+they no longer match the registered digest (`tulip registry push` makes the same
+check). Adding the same model again repairs a damaged copy.
 
 ## Publishing a model to the Hugging Face Hub
 

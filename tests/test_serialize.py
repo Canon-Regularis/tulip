@@ -12,6 +12,9 @@ every platform including this Windows one.
 from __future__ import annotations
 
 import json
+import os
+import stat
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,8 +23,11 @@ from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from tulip._serialize import (
+    HOLD_DELAYS,
+    atomic_write_text,
     format_metric,
     markdown_table,
+    retry_while_held,
     round_floats,
     save_report,
     sorted_json_text,
@@ -30,7 +36,7 @@ from tulip._serialize import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
 
 _SETTINGS = settings(
     max_examples=50,
@@ -244,3 +250,320 @@ def test_save_report_is_byte_stable_across_repeated_saves(tmp_path: Path) -> Non
     save_report(report, first, digits=4)
     save_report(report, second, digits=4)
     assert first.read_bytes() == second.read_bytes()
+
+
+def test_atomic_write_text_replaces_the_file_and_leaves_no_temp_file(tmp_path: Path) -> None:
+    path = tmp_path / "deep" / "index.json"
+    atomic_write_text(path, "old\n")
+    atomic_write_text(path, "new\nline\n")
+    assert path.read_bytes() == b"new\nline\n"
+    assert sorted(entry.name for entry in path.parent.iterdir()) == ["index.json"]
+
+
+def test_atomic_write_text_keeps_the_old_file_when_the_rename_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "registry.json"
+    path.write_bytes(b'{"entries": ["kept"]}\n')
+
+    def fail(self: Path, target: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(type(path), "replace", fail)
+    with pytest.raises(OSError, match="disk full"):
+        atomic_write_text(path, "{}\n")
+    assert path.read_bytes() == b'{"entries": ["kept"]}\n'
+    assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
+
+
+def test_atomic_write_text_never_writes_the_destination_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A failure after the text is written but before it is on disk must not have
+    # touched the destination.
+    path = tmp_path / "registry.json"
+    path.write_bytes(b"whole\n")
+
+    def fail(descriptor: int) -> None:
+        raise OSError("write failed")
+
+    monkeypatch.setattr("tulip._serialize.os.fsync", fail)
+    with pytest.raises(OSError, match="write failed"):
+        atomic_write_text(path, "partial")
+    assert path.read_bytes() == b"whole\n"
+    assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_atomic_write_text_gives_a_new_file_the_usual_permissions(tmp_path: Path) -> None:
+    # tempfile.mkstemp would make it owner-only (0o600).
+    umask = os.umask(0o022)
+    try:
+        atomic_write_text(tmp_path / "registry.json", "{}\n")
+    finally:
+        os.umask(umask)
+    assert stat.S_IMODE((tmp_path / "registry.json").stat().st_mode) == 0o644
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_atomic_write_text_keeps_an_existing_file_mode(tmp_path: Path) -> None:
+    path = tmp_path / "registry.json"
+    path.write_text("{}\n", encoding="utf-8")
+    path.chmod(0o640)
+    atomic_write_text(path, '{"entries": []}\n')
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+
+def test_atomic_write_text_refuses_a_read_only_file_and_leaves_nothing(tmp_path: Path) -> None:
+    # In place, writing a read-only file fails. Replacing it must fail the same
+    # way, not overwrite it (POSIX) or strand a read-only temp file (Windows).
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root may write a read-only file, in place or not")
+    path = tmp_path / "registry.json"
+    path.write_bytes(b"kept\n")
+    path.chmod(0o444)
+    try:
+        with pytest.raises(PermissionError, match="read-only"):
+            atomic_write_text(path, "new\n")
+        assert path.read_bytes() == b"kept\n"
+        assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
+    finally:
+        path.chmod(0o644)
+
+
+def test_atomic_write_text_never_touches_a_temp_name_already_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Another writer's temporary file holds the first name drawn.
+    taken = tmp_path / ".aaaaaaaa.tmp"
+    taken.write_bytes(b"another writer\n")
+    names = iter(["aaaaaaaa", "bbbbbbbb"])
+    monkeypatch.setattr("tulip._serialize.secrets.token_hex", lambda _size: next(names))
+    path = tmp_path / "registry.json"
+    atomic_write_text(path, "new\n")
+    assert next(names, None) is None  # both names were drawn
+    assert path.read_bytes() == b"new\n"
+    assert taken.read_bytes() == b"another writer\n"
+
+
+def test_retry_while_held_waits_every_pause_then_raises_the_last_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pauses: list[float] = []
+    attempts: list[int] = []
+
+    def always_held() -> None:
+        attempts.append(len(pauses))
+        raise PermissionError(f"attempt {len(attempts)}")
+
+    monkeypatch.setattr("tulip._serialize.time.sleep", pauses.append)
+    with pytest.raises(PermissionError, match=f"attempt {len(HOLD_DELAYS)}$"):
+        retry_while_held(always_held)
+    assert pauses == list(HOLD_DELAYS)
+    assert attempts == list(range(1, len(HOLD_DELAYS) + 1))  # one pause before each
+
+
+def test_retry_while_held_succeeds_on_the_last_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    pauses: list[float] = []
+
+    def held_until_the_end() -> str:
+        if len(pauses) < len(HOLD_DELAYS):
+            raise PermissionError("still held")
+        return "done"
+
+    monkeypatch.setattr("tulip._serialize.time.sleep", pauses.append)
+    assert retry_while_held(held_until_the_end) == "done"
+
+
+def test_atomic_write_text_retries_while_the_file_is_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Windows refuses the replace while another program has the file open.
+    path = tmp_path / "registry.json"
+    path.write_bytes(b"old\n")
+    real_replace = type(path).replace
+    refused: list[str] = []
+
+    def held_once(self: Path, target: Path) -> Path:
+        if not refused:
+            refused.append(self.name)
+            raise PermissionError("registry.json is open in another program")
+        return real_replace(self, target)
+
+    def no_fallback(path: Path, text: str) -> None:
+        raise AssertionError("a retried replace must not fall back to an in-place write")
+
+    monkeypatch.setattr(type(path), "replace", held_once)
+    monkeypatch.setattr("tulip._serialize.HOLD_DELAYS", (0.0, 0.0))
+    monkeypatch.setattr("tulip._serialize._write_in_place", no_fallback)
+    atomic_write_text(path, "new\n")
+    assert refused
+    assert path.read_bytes() == b"new\n"
+    assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
+
+
+def test_atomic_write_text_writes_in_place_when_the_rename_stays_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A shared sticky folder lets the user write the file but not rename over it.
+    path = tmp_path / "shared.json"
+    path.write_bytes(b"old\n")
+
+    def refused(self: Path, target: Path) -> Path:
+        raise PermissionError("operation not permitted")
+
+    monkeypatch.setattr(type(path), "replace", refused)
+    monkeypatch.setattr("tulip._serialize.HOLD_DELAYS", (0.0, 0.0))
+    atomic_write_text(path, "new\n")
+    assert path.read_bytes() == b"new\n"
+    assert [entry.name for entry in tmp_path.iterdir()] == ["shared.json"]
+
+
+def test_atomic_write_text_writes_in_place_when_the_folder_takes_no_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "report.json"
+    path.write_bytes(b"old\n")
+
+    def no_new_files(folder: Path) -> Path:
+        raise PermissionError("the folder is not writable")
+
+    monkeypatch.setattr("tulip._serialize._new_temp_file", no_new_files)
+    atomic_write_text(path, "new\n")
+    assert path.read_bytes() == b"new\n"
+
+
+def test_a_full_disk_when_creating_the_temp_keeps_the_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a refusal falls back to an in-place write. A full disk must raise
+    # and keep the old file, not truncate it.
+    import errno
+
+    path = tmp_path / "registry.json"
+    path.write_bytes(b"old\n")
+
+    def full(folder: Path) -> Path:
+        raise OSError(errno.ENOSPC, "no space left on device")
+
+    monkeypatch.setattr("tulip._serialize._new_temp_file", full)
+    with pytest.raises(OSError, match="no space left"):
+        atomic_write_text(path, "new\n")
+    assert path.read_bytes() == b"old\n"
+
+
+def test_a_briefly_held_temp_is_still_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # After a failed replace, a temp held for a moment must still be deleted.
+    path = tmp_path / "registry.json"
+    path.write_bytes(b"old\n")
+    real_unlink = type(path).unlink
+    held: list[str] = []
+
+    def disk_full(self: Path, target: Path) -> Path:
+        raise OSError("disk full")
+
+    def held_once(self: Path, missing_ok: bool = False) -> None:
+        if self.name.endswith(".tmp") and not held:
+            held.append(self.name)
+            raise PermissionError("a virus scanner holds the file")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(type(path), "replace", disk_full)
+    monkeypatch.setattr(type(path), "unlink", held_once)
+    monkeypatch.setattr("tulip._serialize.HOLD_DELAYS", (0.0, 0.0))
+    with pytest.raises(OSError, match="disk full"):
+        atomic_write_text(path, "new\n")
+    assert held
+    assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
+
+
+def test_atomic_write_text_writes_a_device_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # --out /dev/null (NUL on Windows) must keep working, leave no temporary
+    # file, and never swap the device for a regular file.
+    monkeypatch.chdir(tmp_path)
+    device = Path(os.devnull)
+    if not device.exists():
+        pytest.skip("this platform does not report the null device as existing")
+    before = device.stat().st_mode
+    atomic_write_text(device, "discarded\n")
+    assert device.stat().st_mode == before
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_failed_replace_removes_a_read_only_temp_and_keeps_the_real_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The temp copies the destination's mode. If that mode is read-only, Windows
+    # refuses to delete the temp, which must not hide the replace error.
+    path = tmp_path / "registry.json"
+    path.write_bytes(b"old\n")
+    path.chmod(0o444)
+
+    def disk_full(self: Path, target: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("tulip._serialize.os.access", lambda *args, **kwargs: True)
+    monkeypatch.setattr(type(path), "replace", disk_full)
+    try:
+        with pytest.raises(OSError, match="disk full"):
+            atomic_write_text(path, "new\n")
+        assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
+    finally:
+        path.chmod(0o644)
+
+
+def test_atomic_write_text_uses_a_short_temporary_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A temporary name longer than the destination can go over a path length
+    # limit the destination itself is within.
+    names: list[str] = []
+    real_replace = type(tmp_path).replace
+
+    def record(self: Path, target: Path) -> Path:
+        names.append(self.name)
+        return real_replace(self, target)
+
+    monkeypatch.setattr(type(tmp_path), "replace", record)
+    atomic_write_text(tmp_path / "leaderboard.md", "x\n")
+    assert len(names) == 1 and len(names[0]) <= len(".00000000.tmp")
+
+
+def test_atomic_write_text_writes_through_a_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "shared" / "leaderboard.md"
+    target.parent.mkdir()
+    target.write_bytes(b"old\n")
+    link = tmp_path / "leaderboard.md"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("this account cannot create symlinks")
+    atomic_write_text(link, "new\n")
+    assert link.is_symlink()
+    assert target.read_bytes() == b"new\n"
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda path: write_sorted_json(path, {"b": 1, "a": [1, 2]}),
+        lambda path: write_markdown(path, "# Title"),
+    ],
+    ids=["json", "markdown"],
+)
+def test_shared_writers_go_through_the_atomic_writer(
+    write: Callable[[Path], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+
+    def record(path: Path, text: str) -> None:
+        seen.append(text)
+
+    monkeypatch.setattr("tulip._serialize.atomic_write_text", record)
+    write(tmp_path / "out")
+    assert len(seen) == 1 and seen[0].endswith("\n")
+    assert not (tmp_path / "out").exists()

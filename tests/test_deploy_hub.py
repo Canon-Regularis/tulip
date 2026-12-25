@@ -402,6 +402,18 @@ def test_a_version_that_cannot_be_a_tag_is_refused_before_any_hub_call(
     assert fake_hub.calls == []
 
 
+def test_a_tampered_artifact_is_refused_before_any_hub_call(
+    registry: ModelRegistry, fake_hub: type[_FakeHfApi]
+) -> None:
+    entry = registry.resolve("dia@1")
+    stored = registry.path_for(entry) / "model.joblib"
+    stored.write_bytes(stored.read_bytes() + b"tampered")
+    with pytest.raises(DataError, match="not the registered digest"):
+        push_to_hub(registry, "dia@1", repo_id=_REPO)
+    assert fake_hub.calls == []
+    assert registry.resolve("dia@1").publications == ()
+
+
 def test_hub_tag_joins_the_name_and_version(registry: ModelRegistry) -> None:
     assert hub_tag(registry.resolve("dia@1")) == "dia-1"
 
