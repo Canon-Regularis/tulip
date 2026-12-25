@@ -247,6 +247,7 @@ LPC-based estimate (scipy) when parselmouth is unavailable. A shared
   config, classes, metrics). joblib files are pickles, so loading one can run
   code. The load functions' docstrings, `tulip serve --help` and the serving guide
   say to load only artifacts from a trusted source.
+  [Model file format](#model-file-format) records why models are still pickles.
 
 ### tulip.evaluation
 
@@ -612,6 +613,127 @@ Seeds derive from `(perturbation seed, level index)` and the report rounds to
 `ROBUSTNESS_FLOAT_DIGITS`, so `robustness-<name>.{md,json}` regenerate byte for
 byte. `data/augment.py` `augment_samples` reuses the same engine to grow a
 training set; it imports the engine lazily, so `import tulip.data` stays light.
+
+## Model file format
+
+**Decision (December 2026): every model stays a joblib pickle.** If tulip later
+adopts a format that never unpickles, it should be weights-only (arrays plus a
+JSON config that tulip's own code turns back into a model), not skops.
+
+### What was compared
+
+[skops](https://skops.readthedocs.io/en/stable/persistence.html) 0.16.0 and a
+weights-only prototype, against joblib 1.6.0. The setup was Python 3.12,
+scikit-learn 1.9.1, xgboost 3.3.0 and lightgbm 4.6.0, on the synthetic corpus
+(648 training and 216 held-out texts). Each model used tulip's default parameters,
+except `n_jobs=2` for the boosting models, with three feature sets: `char_tfidf`;
+`word_tfidf`, `dialect_keywords` and `stylometry`; and the five extractors of
+`configs/text_svm.yaml`. `linear_svm` was also tried with isotonic calibration. No
+config in the repository uses `xgboost` or `lightgbm`, so their feature sets are an
+assumption. The audio extractors were not measured.
+
+Each of these files was loaded in a process that had not saved it. In every case
+the probabilities, labels and class order on the held-out texts were identical to
+the original model's. `random_forest` was compared with `n_jobs=1`, because its
+threads add up the trees in no fixed order.
+
+skops loads only types on a trusted list. For each model it needs these, on top of
+the types it trusts by default:
+
+| Model | Types to trust | Weights-only |
+| --- | --- | --- |
+| `naive_bayes`, `logistic_regression` | none | yes |
+| `linear_svm` | `_CalibratedClassifier`, and `_SigmoidCalibration` for sigmoid calibration (both private to scikit-learn) | yes, sigmoid and isotonic |
+| `random_forest` | `sklearn.tree._tree.Tree` | not tried |
+| `xgboost` | `LabelEncodedClassifier`, `XGBClassifier`, `xgboost.core.Booster` | not tried |
+| `lightgbm` | `LabelEncodedClassifier`, `LGBMClassifier`, `lightgbm.basic.Booster`, `collections.OrderedDict` | not tried |
+
+`dialect_keywords`, `stylometry` and `affix_frequency` each add their own class,
+and `dialect_keywords` also adds `builtins.frozenset`.
+
+Size in KB, then the fastest save and load in milliseconds, with the
+`configs/text_svm.yaml` features and sigmoid calibration:
+
+| Model | joblib (today) | joblib, `compress=3` | skops, deflated | weights-only |
+| --- | --- | --- | --- | --- |
+| `naive_bayes` | 521 / 40 / 10 | 193 / 56 / 12 | 249 / 401 / 222 | 92 / 27 / 9 |
+| `logistic_regression` | 309 / 40 / 15 | 166 / 49 / 9 | 228 / 342 / 157 | 145 / 23 / 10 |
+| `linear_svm` | 738 / 36 / 15 | 313 / 61 / 12 | 381 / 447 / 267 | 286 / 153 / 29 |
+| `random_forest` | 5995 / 224 / 139 | 1277 / 357 / 75 | 1788 / 2655 / 1160 | |
+| `xgboost` | 1487 / 91 / 79 | 173 / 151 / 41 | 231 / 588 / 241 | |
+| `lightgbm` | 2380 / 240 / 39 | 863 / 421 / 48 | 875 / 1238 / 256 | |
+
+The times come from a busy laptop, and repeat runs often differed by several times,
+so only the large gaps mean anything. The first load in a process is slower.
+
+The corpus is small, and a real one has a far larger vocabulary. A single run on
+random pseudo-words (42,471 terms, logistic regression) shows how the formats grow.
+skops writes an entry for every term, so its file took 34.8 MB (1.4 MB deflated),
+against 2.1 MB for uncompressed joblib and 0.8 MB for weights-only, which is
+compressed. Weights-only was the slowest to load there: 3.1 s, against 0.3 s for
+joblib and 1.5 s for skops.
+
+### Why not skops
+
+Its strong point is coverage: it saved and loaded all six models with no
+tulip code. Weights-only would leave the tree models on pickle. Against that:
+
+- **For the tree models it stops code, not crashes.** A decision tree file with an
+  out-of-range node index loaded once `Tree` was trusted, and `predict` then
+  crashed the process. This is why skops does not trust `Tree` by default.
+  [XGBoost](https://github.com/dmlc/xgboost/blob/master/doc/security.rst) and
+  [LightGBM](https://github.com/microsoft/LightGBM/blob/master/SECURITY.md) both
+  advise testing or running models you do not trust in an isolated environment.
+- **It cannot reload three of tulip's extractors.** `phonological_markers`,
+  `phonological_rules` and `dialect_intensity` hold compiled regular expressions.
+  skops saves them without an error, then fails to load the file. tulip could store
+  the pattern text instead, but would need a test for every extractor.
+- **It is one more dependency**, and a trusted list to review whenever tulip,
+  scikit-learn or a boosting library renames a class.
+
+### Why not weights-only yet
+
+It gave the smallest files, partly because it keeps only what prediction needs. It
+adds no dependency and has no trusted list, because the file cannot name a type.
+But every extractor and model needs its own code to save, rebuild and validate. The
+prototype took about 100 dense lines with no validation and without the three
+extractors above, so a finished version would be several times that, for three of
+the six models. It also rebuilds `linear_svm` from the same two private scikit-learn
+classes, so a rename would break it too, unless tulip does the calibration
+arithmetic itself.
+
+### Why not now
+
+With either format, old pickles have to keep loading, so a model from the Hub is
+only safer with an option that refuses pickles. tulip has published no model yet, so
+nobody would benefit today. The best argument for changing now is that few saved
+models exist. That saves little, because the files that do exist must keep loading
+either way.
+
+Look at this again when tulip publishes a model, when users need to load models
+from people they do not know, or when files must load across scikit-learn versions.
+Neither joblib nor skops is meant for that last case, and it was not tested for any
+format.
+
+### Models that were not tested
+
+The neural text and speech models, `fasttext`, the `voting` and `stacking`
+ensembles, `majority` and the LLM baselines were not tested with either format, and
+stay on joblib. Until a format is adopted, the only protection is to
+[load only models you trust](guide/serving.md#only-load-models-you-trust).
+
+### What a new format has to change
+
+- `save_model` and `load_model`: `load_model` does not check `format_version` today.
+  It has to pick the loader from it and refuse a version it does not know.
+- The model file needs a new name, so that an older tulip reports a missing
+  `model.joblib`. Saving over a model in the other format has to remove the old file.
+- `artifact_digest` and the registry's copy handle exactly `model.joblib` and
+  `metadata.json`. Digests of existing models must not change.
+- The pickle warnings in the Hub README, the docs and the docstrings.
+- The LightGBM entry in `.github/vulnerability-allowlist.toml`, whose reason relies
+  partly on every saved model being a pickle that the user already trusts, if the
+  format covers `lightgbm`.
 
 ## Conventions (enforced)
 
