@@ -95,6 +95,14 @@ Changelog, and the project follows Semantic Versioning.
   whole instead of a truncated one. Only a destination that cannot be replaced,
   such as `/dev/null` or a folder that refuses the temporary file, is still
   written in place.
+- Corpus downloads can no longer hang or quietly change. Direct downloads (the
+  NKJP tarball and the text-only Common Voice `validated.tsv`) give up when the
+  server sends nothing for 60 seconds instead of waiting forever, and one that
+  ends before its announced size is discarded; files fetched through
+  `huggingface_hub` keep that library's own timeouts. NKJP-1M now comes over
+  https and is checked against a pinned SHA-256, mirrors included, and a file
+  that does not match is deleted, not parsed. Every Common Voice download, text
+  and audio, reads a pinned commit of the mirror instead of `main`.
 - Both Docker images install the exact dependency versions in `uv.lock` and keep
   the lock in the image. Before, they installed whatever was newest on build day,
   and the reproduce image's provenance recorded no versions, so it could never
