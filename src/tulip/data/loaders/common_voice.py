@@ -38,6 +38,13 @@ _logger = get_logger(__name__)
 #: only automatable channel; CC0 makes the mirroring licence-clean.
 CV_MIRROR_REPO = "fsicoli/common_voice_17_0"
 
+#: Commit of :data:`CV_MIRROR_REPO` every download reads (checked on
+#: 2026-12-24). A commit is immutable on the Hub, unlike ``main``, so a mirror
+#: that is edited later cannot silently change what a download returns. It
+#: exists only in that repo, so another ``repo`` reads its own ``main`` unless
+#: a ``revision`` is given.
+CV_MIRROR_REVISION = "8262c16bf297c87a9cd88c51997c4758ed7a8ba2"
+
 #: Locale fetched by default.
 CV_LOCALE = "pl"
 
@@ -120,8 +127,11 @@ class CommonVoiceLoader(DatasetLoader):
             root: Corpus directory (``data/raw/common_voice_pl``).
             **options: ``limit`` caps the number of rows/clips, picked across
                 speakers so a small fetch still has many; ``locale``
-                (default ``"pl"``) and ``repo`` (mirror id) apply to both
-                modes; ``url`` overrides the TSV source (text mode only);
+                (default ``"pl"``), ``repo`` (mirror id) and ``revision``
+                (the mirror commit: :data:`CV_MIRROR_REVISION` for the
+                default mirror, ``main`` for any other ``repo``) apply to
+                both modes; ``url`` overrides the TSV source and
+                ``sha256`` makes the TSV's digest checked (text mode only);
                 ``audio`` fetches the clips and ``split`` (default ``"train"``)
                 picks the release split they come from (audio mode only).
 
@@ -134,6 +144,7 @@ class CommonVoiceLoader(DatasetLoader):
         limit = options.pop("limit", None)
         locale = options.pop("locale", CV_LOCALE)
         repo = options.pop("repo", CV_MIRROR_REPO)
+        revision = options.pop("revision", None)
         if options.pop("audio", False):
             split = options.pop("split", "train")
             if options:
@@ -141,18 +152,30 @@ class CommonVoiceLoader(DatasetLoader):
                     f"common_voice_pl audio download got unknown option(s): "
                     f"{', '.join(sorted(options))}"
                 )
-            self._download_audio(root, repo=repo, locale=locale, split=split, limit=limit)
+            self._download_audio(
+                root,
+                repo=repo,
+                revision=revision or _default_revision(repo),
+                locale=locale,
+                split=split,
+                limit=limit,
+            )
             return
-        url = options.pop(
-            "url",
-            f"https://huggingface.co/datasets/{repo}/resolve/main/transcript/{locale}/{self._tsv}",
-        )
+        url = options.pop("url", None)
+        if url is None:  # the revision only matters when the mirror is read
+            url = (
+                f"https://huggingface.co/datasets/{repo}/resolve/"
+                f"{revision or _default_revision(repo)}/transcript/{locale}/{self._tsv}"
+            )
+        sha256 = options.pop("sha256", None)
         if options:
             raise ConfigurationError(
                 f"common_voice_pl download got unknown option(s): {', '.join(sorted(options))}"
             )
         destination = root / self._tsv
-        fetch_file(url, destination, description=f"Common Voice {locale} {self._tsv}")
+        fetch_file(
+            url, destination, description=f"Common Voice {locale} {self._tsv}", sha256=sha256
+        )
         try:
             self._validate_and_truncate(destination, limit)
         except BaseException:
@@ -160,7 +183,14 @@ class CommonVoiceLoader(DatasetLoader):
             raise
 
     def _download_audio(
-        self, root: Path, *, repo: str, locale: str, split: str, limit: int | None
+        self,
+        root: Path,
+        *,
+        repo: str,
+        revision: str,
+        locale: str,
+        split: str,
+        limit: int | None,
     ) -> None:
         """Fetch a split's release TSV and the clips it names from the mirror.
 
@@ -186,10 +216,10 @@ class CommonVoiceLoader(DatasetLoader):
             "huggingface_hub", extra="hf", purpose="fetching Common Voice audio from the Hub"
         )
         transcript = f"transcript/{locale}/{split}.tsv"
-        header, rows = _rows_with_a_speaker(_fetch(hub, repo, transcript))
+        header, rows = _rows_with_a_speaker(_fetch(hub, repo, revision, transcript))
         if not rows:
             raise DataError(f"common_voice_pl: {transcript} in {repo!r} has no rows with a speaker")
-        shards = _audio_shards(hub, repo, locale, split)
+        shards = _audio_shards(hub, repo, revision, locale, split)
         rows = _pick_rows(rows, limit, len(shards))
 
         clips_dir = root / CLIPS_DIR
@@ -203,7 +233,7 @@ class CommonVoiceLoader(DatasetLoader):
                     break
                 _logger.info("fetching %s (%d clip(s) still wanted)", shard, len(wanted - found))
                 found |= extract_tar_clips(
-                    _fetch(hub, repo, shard), wanted - found, clips_dir, created
+                    _fetch(hub, repo, revision, shard), wanted - found, clips_dir, created
                 )
             kept = [row for row in rows if row["path"].strip() in found]
             if not kept:
@@ -341,17 +371,33 @@ class CommonVoiceLoader(DatasetLoader):
         )
 
 
-def _fetch(hub: ModuleType, repo: str, filename: str) -> Path:
-    """Download one file of the mirror into the Hub cache and return its path."""
+def _default_revision(repo: str) -> str:
+    """The pinned commit for the default mirror, ``main`` for any other repo.
+
+    The pinned commit belongs to :data:`CV_MIRROR_REPO` alone, so another
+    mirror would not resolve it. Reading that mirror's ``main`` keeps it
+    usable, with a warning that what it returns can change.
+    """
+    if repo == CV_MIRROR_REPO:
+        return CV_MIRROR_REVISION
+    _logger.warning(
+        "common_voice_pl: reading %s at main, which can change; pass revision=<commit> to pin it",
+        repo,
+    )
+    return "main"
+
+
+def _fetch(hub: ModuleType, repo: str, revision: str, filename: str) -> Path:
+    """Download one file of the mirror, at ``revision``, into the Hub cache."""
     try:
-        return Path(hub.hf_hub_download(repo, filename, repo_type="dataset"))
+        return Path(hub.hf_hub_download(repo, filename, repo_type="dataset", revision=revision))
     except Exception as exc:  # hub raises many library-specific types
         raise DataError(
             f"common_voice_pl: could not fetch {filename!r} from {repo!r}: {exc}"
         ) from exc
 
 
-def _audio_shards(hub: ModuleType, repo: str, locale: str, split: str) -> list[str]:
+def _audio_shards(hub: ModuleType, repo: str, revision: str, locale: str, split: str) -> list[str]:
     """The mirror's tar shards for one locale and split, in shard-number order.
 
     The order is numeric, so ``pl_train_2.tar`` comes before ``pl_train_10.tar``,
@@ -359,7 +405,7 @@ def _audio_shards(hub: ModuleType, repo: str, locale: str, split: str) -> list[s
     """
     prefix = f"audio/{locale}/{split}/"
     try:
-        files = hub.list_repo_files(repo, repo_type="dataset")
+        files = hub.list_repo_files(repo, repo_type="dataset", revision=revision)
     except Exception as exc:  # hub raises many library-specific types
         raise DataError(f"common_voice_pl: could not list the files of {repo!r}: {exc}") from exc
     shards = sorted(

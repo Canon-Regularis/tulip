@@ -28,7 +28,7 @@ from tulip.core.exceptions import ConfigurationError, DataError, MissingDependen
 from tulip.data import DATASETS
 from tulip.data.loaders._hub_audio import FETCHED_LEDGER
 from tulip.data.loaders.bigos import DEFAULT_HF_DATASET
-from tulip.data.loaders.common_voice import CV_MIRROR_REPO
+from tulip.data.loaders.common_voice import CV_MIRROR_REPO, CV_MIRROR_REVISION
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -182,6 +182,7 @@ def _install_fake_cv_mirror(
     split's shard and the loading script. A fetch of a path in ``unreachable``
     fails as a dropped connection would, and a path not in the tree fails as a
     404 does. ``calls.files`` can be edited after install to corrupt a file.
+    ``calls.revisions`` records the revision each Hub call asked for.
     """
     shards = {CV_TRAIN_SHARD: CV_CLIPS} if shards is None else shards
     files: dict[str, bytes] = {
@@ -193,11 +194,12 @@ def _install_fake_cv_mirror(
     }
     for path, clips in shards.items():
         files[path] = _tar_bytes(clips, path.rsplit("/", 1)[-1].removesuffix(".tar"))
-    calls = SimpleNamespace(requested=[], files=files)
+    calls = SimpleNamespace(requested=[], files=files, revisions=[])
 
     def hf_hub_download(repo_id, filename, *, repo_type=None, revision=None):
         assert (repo_id, repo_type) == (CV_MIRROR_REPO, "dataset")
         calls.requested.append(filename)
+        calls.revisions.append(("download", revision))
         if filename in unreachable:
             raise OSError(f"connection reset while fetching {filename}")
         if filename not in calls.files:
@@ -208,6 +210,7 @@ def _install_fake_cv_mirror(
         return str(local)
 
     def list_repo_files(repo_id, *, repo_type=None, revision=None):
+        calls.revisions.append(("list", revision))
         return list(calls.files)
 
     module = ModuleType("huggingface_hub")
@@ -296,6 +299,26 @@ class TestCommonVoiceAudioFetch:
         calls = _install_fake_cv_mirror(monkeypatch, tmp_path)
         DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
         assert calls.requested == ["transcript/pl/train.tsv", CV_TRAIN_SHARD]
+
+    def test_every_hub_call_reads_the_pinned_mirror_commit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # main can move under a later edit of the mirror; a commit cannot.
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path)
+        DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True)
+        assert calls.revisions == [
+            ("download", CV_MIRROR_REVISION),
+            ("list", CV_MIRROR_REVISION),
+            ("download", CV_MIRROR_REVISION),
+        ]
+
+    def test_a_chosen_revision_reaches_every_hub_call(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        calls = _install_fake_cv_mirror(monkeypatch, tmp_path)
+        DATASETS.create("common_voice_pl").download(tmp_path / "cv", audio=True, revision="abc123")
+        assert {revision for _, revision in calls.revisions} == {"abc123"}
+        assert len(calls.revisions) == 3
 
     def test_audio_download_writes_clips_text_labels_and_metadata(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

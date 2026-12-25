@@ -181,6 +181,12 @@ documents in memory and writes about 40k paragraphs to
 so splits stay leakage-free. Rows are labelled `family=standard`. Manual assembly
 with the same layout (a `text` column) also works.
 
+The tarball comes over https and is checked against a pinned SHA-256 before it is
+parsed, so a changed or swapped archive fails instead of quietly becoming a
+different corpus. The check also applies to a mirror given as `url=`, since a true
+mirror serves the same bytes. From Python, pass `sha256="<hex>"` to expect a
+different archive, or `sha256=None` to skip the check on purpose.
+
 ### spokes (<https://spokes.clarin-pl.eu/>)
 
 Conversational spoken Polish, mostly standard. Layout:
@@ -198,7 +204,11 @@ data/raw/common_voice_pl/
 
 `tulip data download common_voice_pl` fetches `validated.tsv` (sentences plus
 speaker and accent metadata, CC0) from a community mirror. By default it does not
-fetch the audio clips, which run to tens of GB.
+fetch the audio clips, which run to tens of GB. Both the TSV and the audio are
+read at one pinned commit of the mirror, so a later edit to it cannot change what
+a download returns. From Python, pass `revision="<commit>"` to read another one.
+The pinned commit belongs to the default mirror alone, so another `repo=` is read
+at its own `main`, with a warning, unless you also pass its `revision=`.
 
 Add `--audio` to also fetch the clips (needs the `hf` extra). The mirror is a
 loading-script dataset, which current `datasets` releases cannot run, so tulip
