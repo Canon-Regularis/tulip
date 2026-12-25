@@ -26,11 +26,12 @@ def serve(
     Only serve models you trust: a saved model is a pickle, and loading it can
     run any code it contains.
 
-    Guards (auth, rate limit, concurrency, body-size cap, CORS, security headers)
-    are read from ``TULIP_SERVE_*`` environment variables. With ``--registry`` the
-    MODEL argument is a registry reference and the response carries
-    ``X-Model-Version`` / ``X-Model-Digest``. The stored files are hashed first,
-    and serving is refused if they no longer match the registered digest.
+    Guards (auth, rate limit, concurrency, body-size, batch and text-length caps,
+    CORS, security headers) are read from ``TULIP_SERVE_*`` environment variables.
+    With ``--registry`` the MODEL argument is a registry reference and the
+    response carries ``X-Model-Version`` / ``X-Model-Digest``. The stored files
+    are hashed first, and serving is refused if they no longer match the
+    registered digest.
     """
     from tulip.deploy import ModelRegistry, artifact_digest
     from tulip.serve.app import create_app

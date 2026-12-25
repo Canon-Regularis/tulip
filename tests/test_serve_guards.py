@@ -15,7 +15,7 @@ from tulip.serve._guards import (  # noqa: E402
     BodySizeLimitMiddleware,
     ConcurrencyLimitMiddleware,
 )
-from tulip.serve.settings import ServeSettings  # noqa: E402
+from tulip.serve.settings import MAX_TEXT_CHARS_CEILING, ServeSettings  # noqa: E402
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -71,6 +71,62 @@ class TestBodySizeLimit:
         response = _client(trained_text_artifact, max_body_bytes=10_000).post(
             "/predict/text", json={"text": _TEXT}
         )
+        assert response.status_code == 200
+
+
+def _post_text(client: TestClient, text: str) -> Any:
+    return client.post("/predict/text", json={"text": text})
+
+
+def _post_batch(client: TestClient, text: str) -> Any:
+    """Send ``text`` last in a batch whose other texts are fine."""
+    return client.post("/predict/text/batch", json={"texts": [_TEXT, _TEXT, text]})
+
+
+@pytest.mark.parametrize("post", [_post_text, _post_batch])
+class TestTextLengthLimit:
+    """A text over the cap never reaches the classifier, on either text endpoint."""
+
+    @pytest.fixture
+    def classifier_must_not_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from tulip.pipeline import DialectClassifier
+
+        def _fail(self: object, raw: object) -> object:
+            pytest.fail("the classifier ran on a request that should have been rejected")
+
+        monkeypatch.setattr(DialectClassifier, "predict", _fail)
+        monkeypatch.setattr(DialectClassifier, "predict_batch", _fail)
+
+    @pytest.mark.usefixtures("classifier_must_not_run")
+    def test_over_the_default_cap_is_a_400(self, trained_text_artifact: Path, post: Any) -> None:
+        response = post(_client(trained_text_artifact), "x" * 10_001)
+        assert response.status_code == 400
+        assert "longer than 10000 characters" in response.json()["detail"]
+
+    @pytest.mark.usefixtures("classifier_must_not_run")
+    def test_over_a_configured_cap_is_a_400_naming_the_field(
+        self, trained_text_artifact: Path, post: Any
+    ) -> None:
+        response = post(_client(trained_text_artifact, max_text_chars=60), "x" * 61)
+        field = "text" if post is _post_text else "texts[2]"
+        assert response.status_code == 400
+        assert response.json()["detail"] == (
+            f"{field} is longer than 60 characters (configured limit)"
+        )
+
+    @pytest.mark.usefixtures("classifier_must_not_run")
+    def test_over_the_ceiling_is_a_422_without_the_text(
+        self, trained_text_artifact: Path, post: Any
+    ) -> None:
+        client = _client(trained_text_artifact, max_text_chars=MAX_TEXT_CHARS_CEILING)
+        response = post(client, "x" * (MAX_TEXT_CHARS_CEILING + 1))
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["type"] == "string_too_long"
+        assert "xxx" not in response.text
+
+    def test_a_text_at_the_cap_passes(self, trained_text_artifact: Path, post: Any) -> None:
+        """The cap counts characters: these are 60 characters but 120 bytes."""
+        response = post(_client(trained_text_artifact, max_text_chars=60), "ż" * 60)
         assert response.status_code == 200
 
 
