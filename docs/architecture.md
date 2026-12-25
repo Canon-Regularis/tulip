@@ -297,7 +297,15 @@ marker lexicon. The lexicon-key to family reconciliation lives once in
 - `map.py`: folium map builders. `prediction_map(prediction)` highlights the
   predicted region (top-3 shown with graded opacity). `confidence_heatmap(prediction)`
   shades all regions by probability, using `tulip.labels.geo` centroids. Both
-  return the folium `Map` and provide `save(path)`.
+  return the folium `Map`, which `save_map(fmap, path)` writes to an HTML file.
+- `basemap.py`: what the maps are drawn on. The default is `outline.geojson`,
+  bundled with tulip: Europe's land, the country borders and Poland's voivodeship
+  borders. It needs no API key or tile server. Free tile servers are a poor
+  default: CARTO began to ask for a key, and OpenStreetMap's refuses maps opened
+  from disk, because the browser sends no `Referer`. A caller can pass
+  `basemap=Basemap(url, attribution)` to use tiles instead. The page still loads
+  Leaflet from public script servers. The outline comes from Natural Earth
+  (public domain), and `.github/scripts/build_map_outline.py` rebuilds it.
 - `charts.py`: probability bar chart, confusion-matrix heatmap (matplotlib or
   plotly, lazy).
 - `embedding_space.py`: 2-D projection (t-SNE core, UMAP optional) of sample or

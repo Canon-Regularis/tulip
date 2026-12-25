@@ -13,6 +13,9 @@ everything else uses :data:`~tulip.labels.geo.REGION_CENTROIDS`. Labels without
 known geometry (corpus-specific regions, family-level labels) are skipped with
 a logged warning, never an exception, so a map is always produced.
 
+Both draw on the outline bundled with tulip unless the caller passes a
+:class:`~tulip.viz.basemap.Basemap` with other tiles.
+
 folium is optional (extra ``viz``) and imported lazily; importing this module
 never requires it.
 """
@@ -21,7 +24,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from tulip.core.exceptions import ConfigurationError
 from tulip.labels.geo import (
@@ -37,6 +40,7 @@ from tulip.labels.taxonomy import LabelLevel, display_name, family_for
 from tulip.utils.io import ensure_dir
 from tulip.utils.logging import get_logger
 from tulip.utils.optional import optional_import
+from tulip.viz.basemap import OUTLINE_BOUNDS, load_outline
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -45,6 +49,7 @@ if TYPE_CHECKING:
     from branca.element import Figure
 
     from tulip.core.types import Prediction
+    from tulip.viz.basemap import Basemap
 
 logger = get_logger(__name__)
 
@@ -75,17 +80,65 @@ _RANK_COLORS: tuple[str, ...] = ("#104281", "#2a78d6", "#6da7ec", "#9ec5f4", "#c
 #: Faint styling for abstained predictions (everything recedes; nothing "wins").
 _ABSTAIN_COLOR = "#b7d3f6"
 
-_TILES = "cartodbpositron"
+#: Pale neutral styling for the bundled outline, so that even the lightest step
+#: of the ramp stays visible on it.
+_SEA_TEMPLATE = """
+{% macro header(this, kwargs) %}
+<style>#{{ this._parent.get_name() }}.leaflet-container {background: #e3e8ea;}</style>
+{% endmacro %}
+"""
+_OUTLINE_STYLES: dict[str, dict[str, Any]] = {
+    "land": {"stroke": False, "fillColor": "#fcfcfb", "fillOpacity": 1.0},
+    "border": {"color": "#a3a39b", "weight": 1.4, "fill": False},
+    "voivodeship": {"color": "#d3d3cc", "weight": 1.0, "fill": False},
+}
+
+#: Zoom limits on the outline: closer in it looks coarse, further out its edge
+#: comes into view.
+_OUTLINE_MIN_ZOOM = 5
+_OUTLINE_MAX_ZOOM = 9
 
 
-def _base_map(folium_mod: ModuleType) -> folium.Map:
-    """Create a map centred on Poland and fitted to its bounding box."""
+def _outline_map(folium_mod: ModuleType, **options: Any) -> folium.Map:
+    """Create a map that shows the bundled outline and contacts no tile server."""
+    south, west, north, east = OUTLINE_BOUNDS
     fmap = folium_mod.Map(
-        location=[POLAND_CENTER.lat, POLAND_CENTER.lon],
-        tiles=_TILES,
-        zoom_start=6,
-        control_scale=True,
+        tiles=None,
+        # Leaflet's own names: folium gives its min_zoom and max_zoom to the tiles.
+        minZoom=_OUTLINE_MIN_ZOOM,
+        maxZoom=_OUTLINE_MAX_ZOOM,
+        max_bounds=True,
+        min_lat=south,
+        max_lat=north,
+        min_lon=west,
+        max_lon=east,
+        **options,
     )
+    # A child of the map, so that it follows the map into another figure. The id
+    # makes the rule outrank Leaflet's own background, which folium loads later.
+    sea = folium_mod.MacroElement()
+    sea._template = folium_mod.Element(_SEA_TEMPLATE)._template
+    sea.add_to(fmap)
+    folium_mod.GeoJson(
+        load_outline(),
+        style_function=lambda feature: _OUTLINE_STYLES[feature["properties"]["kind"]],
+        interactive=False,
+        control=False,
+    ).add_to(fmap)
+    return cast("folium.Map", fmap)
+
+
+def _base_map(folium_mod: ModuleType, basemap: Basemap | None) -> folium.Map:
+    """Create a map centred on Poland and fitted to its bounding box."""
+    options: dict[str, Any] = {
+        "location": [POLAND_CENTER.lat, POLAND_CENTER.lon],
+        "zoom_start": 6,
+        "control_scale": True,
+    }
+    if basemap is None:
+        fmap = _outline_map(folium_mod, **options)
+    else:
+        fmap = folium_mod.Map(tiles=basemap.url, attr=basemap.attribution, **options)
     south, west, north, east = POLAND_BOUNDS
     fmap.fit_bounds([[south, west], [north, east]])
     return fmap
@@ -176,6 +229,7 @@ def prediction_map(
     *,
     top_k: int = 3,
     polish_labels: bool = False,
+    basemap: Basemap | None = None,
 ) -> folium.Map:
     """Render a prediction as an interactive folium map of Poland.
 
@@ -189,6 +243,7 @@ def prediction_map(
         prediction: The prediction to visualise.
         top_k: How many of the most probable regions to highlight.
         polish_labels: Use Polish display names in tooltips instead of English.
+        basemap: Tiles to draw on instead of the bundled outline.
 
     Returns:
         A ``folium.Map`` centred on Poland, fitted to its bounding box.
@@ -200,7 +255,7 @@ def prediction_map(
     if top_k < 1:
         raise ConfigurationError(f"top_k must be >= 1, got {top_k}")
     folium_mod = optional_import("folium", extra="viz", purpose="prediction maps")
-    fmap = _base_map(folium_mod)
+    fmap = _base_map(folium_mod, basemap)
 
     if prediction.abstained:
         _add_abstention_layer(folium_mod, fmap, prediction, polish=polish_labels)
@@ -247,7 +302,12 @@ def prediction_map(
     return fmap
 
 
-def confidence_heatmap(prediction: Prediction, *, polish_labels: bool = False) -> folium.Map:
+def confidence_heatmap(
+    prediction: Prediction,
+    *,
+    polish_labels: bool = False,
+    basemap: Basemap | None = None,
+) -> folium.Map:
     """Shade every catalogued region by its predicted probability.
 
     Each region with known geometry gets a ~25 km ``folium.Circle`` whose
@@ -259,6 +319,7 @@ def confidence_heatmap(prediction: Prediction, *, polish_labels: bool = False) -
     Args:
         prediction: The prediction to visualise.
         polish_labels: Use Polish display names in tooltips instead of English.
+        basemap: Tiles to draw on instead of the bundled outline.
 
     Returns:
         A ``folium.Map`` centred on Poland, fitted to its bounding box.
@@ -267,7 +328,7 @@ def confidence_heatmap(prediction: Prediction, *, polish_labels: bool = False) -
         MissingDependencyError: If folium is not installed (extra ``viz``).
     """
     folium_mod = optional_import("folium", extra="viz", purpose="confidence heatmaps")
-    fmap = _base_map(folium_mod)
+    fmap = _base_map(folium_mod, basemap)
     probabilities = _normalized_probabilities(prediction)
     table = _centroid_table(prediction.level)
 

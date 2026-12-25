@@ -254,7 +254,7 @@ jobs:
         run: |
           python -m venv /tmp/wheelcheck
           /tmp/wheelcheck/bin/python -m pip install --quiet dist/*.whl
-          /tmp/wheelcheck/bin/python -c "import importlib.resources as r, tulip; root = r.files('tulip'); lex = root / 'features' / 'text' / 'lexicons'; assert (root / 'py.typed').is_file(), 'py.typed missing from the wheel'; assert (lex / 'dialect_markers.yaml').is_file(), 'dialect lexicon not shipped as package data'; assert (lex / 'isoglosses.yaml').is_file(), 'isogloss lexicon not shipped as package data'; print('wheel ok:', tulip.__version__)"
+          /tmp/wheelcheck/bin/python -c "import importlib.resources as r, tulip; root = r.files('tulip'); lex = root / 'features' / 'text' / 'lexicons'; assert (root / 'py.typed').is_file(), 'py.typed missing from the wheel'; assert (lex / 'dialect_markers.yaml').is_file(), 'dialect lexicon not shipped as package data'; assert (lex / 'isoglosses.yaml').is_file(), 'isogloss lexicon not shipped as package data'; assert (root / 'viz' / 'outline.geojson').is_file(), 'map outline not shipped as package data'; print('wheel ok:', tulip.__version__)"
           /tmp/wheelcheck/bin/tulip --version
           # A wrong distribution name in the version lookup makes every install
           # report the fallback version, so check it against pyproject.toml.
