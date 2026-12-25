@@ -146,14 +146,13 @@ def retry_while_held(action: Callable[[], _T]) -> _T:
     Each attempt waits the next pause in :data:`HOLD_DELAYS` first. The last
     attempt's error propagates, so a lasting refusal still fails.
     """
-    *early, last = HOLD_DELAYS
-    for delay in early:
+    for delay in HOLD_DELAYS[:-1]:
         time.sleep(delay)
         try:
             return action()
         except PermissionError:
             continue
-    time.sleep(last)
+    time.sleep(HOLD_DELAYS[-1])
     return action()
 
 
@@ -240,14 +239,15 @@ def _new_temp_file(folder: Path) -> Path:
     """Create an empty temporary file with a fresh name in ``folder``.
 
     Not ``tempfile.mkstemp``, which always creates the file owner-only
-    (``0o600``) and would then replace a readable file: ``os.open`` applies the
-    umask instead. The name is short (13 characters) so the temporary path is
-    not longer than a typical destination and stays within path length limits.
+    (``0o600``) and would then replace a readable file: ``touch`` gives it the
+    usual default mode instead, and ``exist_ok=False`` refuses a name already
+    taken. The name is short (13 characters) so the temporary path is not longer
+    than a typical destination and stays within path length limits.
     """
     while True:
         temp = folder / f".{secrets.token_hex(4)}.tmp"
         try:
-            os.close(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+            temp.touch(exist_ok=False)
         except FileExistsError:
             continue  # another writer holds this name; never touch its file
         return temp

@@ -23,9 +23,11 @@ from hypothesis import strategies as st
 from pydantic import BaseModel
 
 from tulip._serialize import (
+    HOLD_DELAYS,
     atomic_write_text,
     format_metric,
     markdown_table,
+    retry_while_held,
     round_floats,
     save_report,
     sorted_json_text,
@@ -327,6 +329,50 @@ def test_atomic_write_text_refuses_a_read_only_file_and_leaves_nothing(tmp_path:
         assert [entry.name for entry in tmp_path.iterdir()] == ["registry.json"]
     finally:
         path.chmod(0o644)
+
+
+def test_atomic_write_text_never_touches_a_temp_name_already_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Another writer's temporary file holds the first name drawn.
+    taken = tmp_path / ".aaaaaaaa.tmp"
+    taken.write_bytes(b"another writer\n")
+    names = iter(["aaaaaaaa", "bbbbbbbb"])
+    monkeypatch.setattr("tulip._serialize.secrets.token_hex", lambda _size: next(names))
+    path = tmp_path / "registry.json"
+    atomic_write_text(path, "new\n")
+    assert next(names, None) is None  # both names were drawn
+    assert path.read_bytes() == b"new\n"
+    assert taken.read_bytes() == b"another writer\n"
+
+
+def test_retry_while_held_waits_every_pause_then_raises_the_last_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pauses: list[float] = []
+    attempts: list[int] = []
+
+    def always_held() -> None:
+        attempts.append(len(pauses))
+        raise PermissionError(f"attempt {len(attempts)}")
+
+    monkeypatch.setattr("tulip._serialize.time.sleep", pauses.append)
+    with pytest.raises(PermissionError, match=f"attempt {len(HOLD_DELAYS)}$"):
+        retry_while_held(always_held)
+    assert pauses == list(HOLD_DELAYS)
+    assert attempts == list(range(1, len(HOLD_DELAYS) + 1))  # one pause before each
+
+
+def test_retry_while_held_succeeds_on_the_last_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    pauses: list[float] = []
+
+    def held_until_the_end() -> str:
+        if len(pauses) < len(HOLD_DELAYS):
+            raise PermissionError("still held")
+        return "done"
+
+    monkeypatch.setattr("tulip._serialize.time.sleep", pauses.append)
+    assert retry_while_held(held_until_the_end) == "done"
 
 
 def test_atomic_write_text_retries_while_the_file_is_held(
