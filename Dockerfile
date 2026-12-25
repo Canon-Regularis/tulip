@@ -14,7 +14,9 @@
 # The pin matches the SBOM step in release.yml, so both read the lock the same way.
 # Both stages use the official python image, pulled from AWS's public mirror of
 # Docker Hub's library: CI runners share IPs, and Docker Hub rate-limits them
-# (429) often enough to fail builds. Same image, no account needed.
+# (429) often enough to fail builds. Same image, no account needed. AWS can
+# answer 429 too, so CI pulls it first with .github/scripts/pull_base_images.py,
+# which retries and falls back to Google's mirror of the same image.
 FROM public.ecr.aws/docker/library/python:3.12-slim AS lock
 RUN pip install --no-cache-dir --disable-pip-version-check "uv==0.12.0"
 WORKDIR /src
