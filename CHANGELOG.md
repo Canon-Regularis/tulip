@@ -7,6 +7,9 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Added
 
+- `/metrics` on the serving app shows what the model does, not only HTTP traffic:
+  `tulip_predictions_total` by label, `tulip_abstentions_total`, and a
+  `tulip_batch_size` histogram.
 - A vulnerability audit: the Audit workflow runs `uv audit` over every package
   in `uv.lock`, both locked versions of numpy, scipy, shap and xgboost included,
   on lock changes and weekly. It fails on an advisory that

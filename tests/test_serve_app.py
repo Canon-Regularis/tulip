@@ -234,6 +234,139 @@ class TestMetrics:
         assert _total_requests(body) > before
 
 
+def _model_series(exposition: str) -> dict[str, float]:
+    """The samples that describe the model, keyed by name and labels, zeros left out."""
+    samples = (line.rsplit(" ", 1) for line in exposition.splitlines() if not line.startswith("#"))
+    return {
+        name: float(value)
+        for name, value in samples
+        if name.startswith(("tulip_predictions", "tulip_abstentions", "tulip_batch"))
+        and float(value)
+    }
+
+
+class TestModelMetrics:
+    """What the model did, as an operator sees it on ``/metrics``."""
+
+    @pytest.fixture
+    def fresh(self, trained_text_artifact: Path) -> TestClient:
+        """An app of its own, so every count starts at zero."""
+        from tulip.serve.app import create_app
+
+        return TestClient(create_app(trained_text_artifact), raise_server_exceptions=False)
+
+    def test_every_label_and_abstentions_start_at_zero(self, fresh: TestClient) -> None:
+        lines = fresh.get("/metrics").text.splitlines()
+        for label in ("podhale", "silesia", "kurpie"):
+            assert f'tulip_predictions_total{{label="{label}"}} 0' in lines
+        assert "tulip_abstentions_total 0" in lines
+        assert "tulip_batch_size_count 0" in lines
+
+    def test_a_text_prediction_counts_under_its_label(self, fresh: TestClient) -> None:
+        label = fresh.post("/predict/text", json={"text": _PODHALE}).json()["label"]
+        assert _model_series(fresh.get("/metrics").text) == {
+            f'tulip_predictions_total{{label="{label}"}}': 1
+        }
+
+    def test_a_batch_counts_each_text_and_its_size(self, fresh: TestClient) -> None:
+        texts = [_PODHALE, _SILESIA, _KURPIE]
+        predictions = fresh.post("/predict/text/batch", json={"texts": texts, "top_k": 1}).json()
+        assert {prediction["label"] for prediction in predictions} == {
+            "podhale",
+            "silesia",
+            "kurpie",
+        }
+        series = _model_series(fresh.get("/metrics").text)
+        for label in ("podhale", "silesia", "kurpie"):
+            assert series[f'tulip_predictions_total{{label="{label}"}}'] == 1
+        assert series["tulip_batch_size_sum"] == 3
+        assert series["tulip_batch_size_count"] == 1
+        assert 'tulip_batch_size_bucket{le="2"}' not in series
+        assert series['tulip_batch_size_bucket{le="4"}'] == 1
+        assert "tulip_abstentions_total" not in series
+
+    def test_an_abstention_is_counted_apart_from_the_labels(
+        self, trained_text_artifact: Path, tmp_path: Path
+    ) -> None:
+        from tulip.pipeline import DialectClassifier
+        from tulip.serve.app import create_app
+
+        classifier = DialectClassifier.load(trained_text_artifact)
+        unclear = "zzz qqq"
+        tops = [
+            classifier.predict(text).probabilities[0].probability for text in (unclear, _PODHALE)
+        ]
+        assert tops[0] < tops[1]
+        classifier.abstain_threshold = sum(tops) / 2
+        classifier.save(tmp_path / "abstaining")
+        client = TestClient(create_app(tmp_path / "abstaining"))
+
+        client.post("/predict/text", json={"text": unclear})
+        batch = client.post("/predict/text/batch", json={"texts": [unclear, _PODHALE]}).json()
+
+        assert [prediction["abstained"] for prediction in batch] == [True, False]
+        series = _model_series(client.get("/metrics").text)
+        assert series["tulip_abstentions_total"] == 2
+        assert {name: value for name, value in series.items() if "predictions" in name} == {
+            f'tulip_predictions_total{{label="{batch[1]["label"]}"}}': 1
+        }
+
+    def test_an_audio_prediction_counts_under_its_label(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from tulip.core.types import ClassProbability, Prediction, TaskType
+        from tulip.labels.taxonomy import LabelLevel
+        from tulip.pipeline import DialectClassifier
+        from tulip.serve.app import create_app
+
+        class _AudioStub:
+            task = TaskType.AUDIO
+            classes_ = ("podhale", "silesia")
+            target = LabelLevel.DIALECT
+
+            def predict(self, raw: object) -> Prediction:
+                return Prediction(
+                    label="silesia",
+                    level=self.target,
+                    probabilities=(
+                        ClassProbability(label="silesia", probability=0.9),
+                        ClassProbability(label="podhale", probability=0.1),
+                    ),
+                )
+
+        monkeypatch.setattr(DialectClassifier, "load", classmethod(lambda cls, path: _AudioStub()))
+        client = TestClient(create_app(tmp_path))
+        response = client.post("/predict/audio", files={"file": ("clip.wav", b"RIFF")})
+
+        assert response.status_code == 200, response.text
+        assert _model_series(client.get("/metrics").text) == {
+            'tulip_predictions_total{label="silesia"}': 1
+        }
+
+    def test_rejected_and_failed_requests_count_nothing(
+        self, fresh: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tulip.pipeline import DialectClassifier
+
+        def _boom(self: object, raw: object) -> object:
+            raise RuntimeError("model failure")
+
+        rejected = [
+            fresh.post("/predict/text", json={"text": "   "}),
+            fresh.post("/predict/text/batch", json={"texts": [_PODHALE, "   "]}),
+            fresh.post("/predict/text/batch", json={"texts": []}),
+        ]
+        monkeypatch.setattr(DialectClassifier, "predict", _boom)
+        monkeypatch.setattr(DialectClassifier, "predict_batch", _boom)
+        failed = [
+            fresh.post("/predict/text", json={"text": _PODHALE}),
+            fresh.post("/predict/text/batch", json={"texts": [_PODHALE]}),
+        ]
+
+        assert [response.status_code for response in rejected + failed] == [400] * 3 + [500] * 2
+        assert _model_series(fresh.get("/metrics").text) == {}
+
+
 class TestModelIdentityHeaders:
     def test_predict_text_carries_version_and_target(self, client: TestClient) -> None:
         from tulip import __version__
