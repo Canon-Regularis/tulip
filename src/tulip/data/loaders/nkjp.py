@@ -22,11 +22,18 @@ if TYPE_CHECKING:
 _logger = get_logger(__name__)
 
 #: Stable download URL of the manually annotated 1-million-word subcorpus
-#: (GNU GPL; see http://clip.ipipan.waw.pl/NationalCorpusOfPolish).
+#: (GNU GPL; see https://clip.ipipan.waw.pl/NationalCorpusOfPolish).
 NKJP_1M_URL = (
-    "http://clip.ipipan.waw.pl/NationalCorpusOfPolish"
+    "https://clip.ipipan.waw.pl/NationalCorpusOfPolish"
     "?action=AttachFile&do=get&target=NKJP-PodkorpusMilionowy-1.2.tar.gz"
 )
+
+#: SHA-256 of NKJP-1M 1.2 as served at :data:`NKJP_1M_URL` (170,796,368 bytes,
+#: last modified upstream on 2021-07-08; checked on 2026-12-24). Every download
+#: is checked against it, mirrors included, since a true mirror serves the same
+#: bytes. A changed or swapped archive fails instead of quietly becoming a
+#: different corpus.
+NKJP_1M_SHA256 = "1ad87f5a653bf30c986bd791fa64d0b93989f8056887dbc28957596747ef953e"
 
 _TEI_NS = "{http://www.tei-c.org/ns/1.0}"
 
@@ -41,7 +48,8 @@ class NkjpLoader(ManifestBackedLoader):
     regardless of the author's origin).
 
     ``tulip data download nkjp`` acquires it automatically: the NKJP-1M
-    balanced subcorpus tarball (~163 MB, GNU GPL) is streamed, its TEI
+    balanced subcorpus tarball (~163 MB, GNU GPL) is streamed over https and
+    checked against a pinned SHA-256 (:data:`NKJP_1M_SHA256`), its TEI
     ``text.xml`` documents are parsed in place (no extraction to disk), and
     the paragraphs land in::
 
@@ -59,8 +67,9 @@ class NkjpLoader(ManifestBackedLoader):
 
     acquisition: ClassVar[str] = (
         "automatic: `tulip data download nkjp` fetches the NKJP-1M balanced "
-        "subcorpus (~163 MB, GNU GPL) from clip.ipipan.waw.pl and parses its "
-        "TEI documents into data/raw/nkjp/manifest.csv (see docs/datasets.md)"
+        "subcorpus (~163 MB, GNU GPL) from clip.ipipan.waw.pl, checks it against "
+        "a pinned SHA-256, and parses its TEI documents into "
+        "data/raw/nkjp/manifest.csv (see docs/datasets.md)"
     )
 
     columns: ClassVar[ManifestColumns] = ManifestColumns(
@@ -79,15 +88,21 @@ class NkjpLoader(ManifestBackedLoader):
             root: Corpus directory (``data/raw/nkjp``).
             **options: ``limit`` caps the number of paragraphs; ``url``
                 overrides the tarball source (``file://`` mirrors work);
-                ``keep_archive=True`` retains the downloaded tarball.
+                ``sha256`` replaces the expected digest of the tarball
+                (default :data:`NKJP_1M_SHA256`, checked for any ``url``),
+                and ``sha256=None`` skips the check for an archive that is
+                not NKJP-1M 1.2; ``keep_archive=True`` retains the
+                downloaded tarball.
 
         Raises:
             ConfigurationError: on unknown options.
-            DataError: if the download fails, the archive is unreadable, or
-                no paragraphs are extracted.
+            DataError: if the download fails, the tarball does not match the
+                expected digest, the archive is unreadable, or no paragraphs
+                are extracted.
         """
         limit = options.pop("limit", None)
         url = options.pop("url", NKJP_1M_URL)
+        sha256 = options.pop("sha256", NKJP_1M_SHA256)
         keep_archive = options.pop("keep_archive", False)
         if options:
             raise ConfigurationError(
@@ -97,7 +112,9 @@ class NkjpLoader(ManifestBackedLoader):
         root.mkdir(parents=True, exist_ok=True)
         manifest_path = root / "manifest.csv"
         with tempfile.TemporaryDirectory(prefix="tulip-nkjp-") as tmp:
-            archive = fetch_file(url, Path(tmp) / "nkjp-1m.tar.gz", description="NKJP-1M")
+            archive = fetch_file(
+                url, Path(tmp) / "nkjp-1m.tar.gz", description="NKJP-1M", sha256=sha256
+            )
             try:
                 count = _write_manifest_from_archive(archive, manifest_path, limit=limit)
             except BaseException:

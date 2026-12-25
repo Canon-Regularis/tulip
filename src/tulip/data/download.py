@@ -19,7 +19,8 @@ Adding automatic support for another corpus is one loader change: set
 from __future__ import annotations
 
 import enum
-import shutil
+import hashlib
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict
 
-from tulip.core.exceptions import DataError, TulipError
+from tulip.core.exceptions import ConfigurationError, DataError, TulipError
 from tulip.data.catalog import catalog
 from tulip.data.registry import DATASETS
 from tulip.utils.logging import get_logger
@@ -46,7 +47,22 @@ _logger = get_logger(__name__)
 #: contract, and turns a typo'd catalog URL into a clear error.
 _ALLOWED_URL_SCHEMES = frozenset({"http", "https", "file"})
 
-__all__ = ["DownloadReport", "DownloadStatus", "download_datasets", "fetch_file"]
+#: Seconds :func:`fetch_file` waits on any one socket operation (connecting, or
+#: one read) before giving up. A server that stalls fails the download instead
+#: of hanging it forever. It is not a cap on the whole transfer, so a large
+#: corpus on a slow but steady link still completes.
+DEFAULT_TIMEOUT_SECONDS = 60.0
+
+_CHUNK_BYTES = 1024 * 1024
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+
+__all__ = [
+    "DEFAULT_TIMEOUT_SECONDS",
+    "DownloadReport",
+    "DownloadStatus",
+    "download_datasets",
+    "fetch_file",
+]
 
 
 def _validate_url_scheme(url: str, *, description: str) -> None:
@@ -64,29 +80,90 @@ def _validate_url_scheme(url: str, *, description: str) -> None:
         )
 
 
-def fetch_file(url: str, destination: Path, *, description: str) -> Path:
-    """Stream a URL to ``destination``, never leaving a partial file behind.
+class _DigestMismatchError(DataError):
+    """A completed download whose bytes do not hash to the expected digest."""
+
+
+def _normalised_sha256(sha256: str | None, *, description: str) -> str | None:
+    """Lowercase an expected digest, refusing anything that is not one.
+
+    Raises:
+        ConfigurationError: if ``sha256`` is not 64 hexadecimal characters.
+    """
+    if sha256 is None:
+        return None
+    if not isinstance(sha256, str):
+        raise ConfigurationError(
+            f"expected sha256 for {description} must be a hex string, got {type(sha256).__name__}"
+        )
+    expected = sha256.strip().lower()
+    if not _SHA256_PATTERN.fullmatch(expected):
+        raise ConfigurationError(
+            f"expected sha256 for {description} must be 64 hexadecimal characters, got {sha256!r}"
+        )
+    return expected
+
+
+def _check_complete(response: object, received: int) -> None:
+    """Fail when the server announced more bytes than it sent.
+
+    A connection closed early ends the read loop as if the file were complete,
+    since ``read`` then returns nothing instead of raising. When the response
+    states its length, comparing it with what arrived catches the cut. As in
+    :mod:`http.client`, a chunked response ignores ``Content-Length`` (chunked
+    framing already detects a cut), and a value that is not a plain decimal
+    number is treated as unknown.
+
+    Raises:
+        OSError: if fewer bytes arrived than ``Content-Length`` announced.
+    """
+    headers = getattr(response, "headers", None)
+    if headers is None or headers.get("Transfer-Encoding"):
+        return
+    announced = (headers.get("Content-Length") or "").strip()
+    if announced.isascii() and announced.isdecimal() and received < int(announced):
+        raise OSError(f"the connection closed after {received} of {int(announced)} bytes")
+
+
+def fetch_file(
+    url: str,
+    destination: Path,
+    *,
+    description: str,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    sha256: str | None = None,
+) -> Path:
+    """Stream a URL to ``destination``, never leaving a partial or wrong file behind.
 
     Shared by the corpus downloaders: writes to ``<destination>.part`` and
     renames only on success, so an interrupted or failed transfer cannot
-    masquerade as an acquired corpus. ``file://`` URLs work too (used by
+    masquerade as an acquired corpus. A transfer that ends before the
+    ``Content-Length`` the server announced counts as failed. ``file://`` URLs work too (used by
     tests and offline mirrors).
 
     Args:
         url: Source URL (redirects are followed).
         destination: Final file path; parent directories are created.
         description: Human label for logs and error messages.
+        timeout: Seconds to wait on any one socket operation before giving up
+            (see :data:`DEFAULT_TIMEOUT_SECONDS`). ``file://`` URLs ignore it.
+        sha256: Expected SHA-256 of the file, in hex. The bytes are hashed as
+            they are copied, and a file that does not match is deleted rather
+            than renamed into place. ``None`` skips the check.
 
     Returns:
         ``destination``.
 
     Raises:
-        DataError: if the URL scheme is not allowed, or the transfer fails for
-            any reason.
+        ConfigurationError: if ``sha256`` is not a hex SHA-256 digest.
+        DataError: if the URL scheme is not allowed, the transfer fails,
+            times out or ends early, or the file does not match ``sha256``.
     """
     # Validated before any filesystem work, and outside the try block below, so
-    # a rejected scheme surfaces as itself rather than as "could not download".
+    # a rejected scheme or digest surfaces as itself rather than as "could not
+    # download".
     _validate_url_scheme(url, description=description)
+    expected = _normalised_sha256(sha256, description=description)
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_suffix(destination.suffix + ".part")
     _logger.info("downloading %s from %s", description, url)
@@ -94,12 +171,28 @@ def fetch_file(url: str, destination: Path, *, description: str) -> Path:
         # HTTP(S) redirects and file:// are both handled by urllib openers.
         # S310 is suppressed below because _validate_url_scheme has already
         # restricted `url` to the allow-listed schemes.
-        with urllib.request.urlopen(url) as response, partial.open("wb") as handle:  # noqa: S310
-            shutil.copyfileobj(response, handle, length=1024 * 1024)
+        with (
+            urllib.request.urlopen(url, timeout=timeout) as response,  # noqa: S310
+            partial.open("wb") as handle,
+        ):
+            hasher = hashlib.sha256()
+            received = 0
+            while chunk := response.read(_CHUNK_BYTES):
+                hasher.update(chunk)
+                handle.write(chunk)
+                received += len(chunk)
+            _check_complete(response, received)
+        found = hasher.hexdigest()
+        if expected is not None and found != expected:
+            raise _DigestMismatchError(
+                f"{description} from {url} has sha256 {found}, but {expected} was expected. "
+                "The file changed upstream or was altered on the way, so it was not kept. "
+                "If you meant to use a different file, pass its digest as sha256"
+            )
         partial.replace(destination)
     except BaseException as exc:
         partial.unlink(missing_ok=True)
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if isinstance(exc, (KeyboardInterrupt, SystemExit, _DigestMismatchError)):
             raise
         raise DataError(f"could not download {description} from {url}: {exc}") from exc
     _logger.info("%s downloaded (%.1f MB)", description, destination.stat().st_size / (1024 * 1024))
