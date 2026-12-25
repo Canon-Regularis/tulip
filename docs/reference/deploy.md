@@ -22,6 +22,11 @@ one-command rollback.
 Publish a registered version to a Hub model repository as one commit and one
 tag, and record where it went on the registry entry.
 
+!!! warning
+    A saved model is a Python pickle, and loading a pickle can run any code it
+    contains. Only load a model from the Hub if you trust its publisher. See
+    [Only load models you trust](../guide/serving.md#only-load-models-you-trust).
+
 ::: tulip.deploy.push_to_hub
 
 ::: tulip.deploy.hub_tag

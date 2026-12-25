@@ -46,6 +46,13 @@ _TAG_RULE = (
     "use letters, digits, '.', '_' and '-', start the name with a letter or digit, "
     "and do not use '..' or end the version with '.' or '.lock'"
 )
+#: Shown right above the README's load snippet, so nobody copies it unwarned.
+_TRUST_WARNING = (
+    "**Only load this model if you trust its publisher.** The model file is a Python\n"
+    "pickle (saved with joblib), and loading a pickle can run any code it contains. The\n"
+    "digest above identifies this version. It does not make the file safe, because\n"
+    "whoever controls this repository can change both."
+)
 #: The title of a commit tulip made, naming the version it holds.
 _TULIP_COMMIT = re.compile(r"tulip (\S+@\S+) \(")
 
@@ -228,7 +235,8 @@ def hub_readme(
 
     A YAML front matter block carries the Hub metadata, followed by the same
     model card the ``tulip card model`` command renders, a registry section
-    (version, stage, digest, Hub tag, recorded metrics), and a load snippet that
+    (version, stage, digest, Hub tag, recorded metrics), a warning that the model
+    is a pickle and must come from a trusted publisher, and a load snippet that
     downloads ``revision`` of the given repository, so a copied snippet keeps
     loading this exact version after newer ones are pushed. ``revision``
     defaults to the version's own tag (:func:`hub_tag`).
@@ -296,7 +304,8 @@ def _usage_section(repo_id: str, *, revision: str, dialect_classifier: bool) -> 
     The download is pinned to ``revision``, the version's own tag. Artifacts
     saved by ``DialectClassifier.save`` load through the classifier facade;
     anything else saved with ``save_model`` loads through ``load_model``, which
-    the snippet must reflect or it would raise.
+    the snippet must reflect or it would raise. A warning to load the model only
+    from a trusted publisher comes before either snippet.
     """
     if dialect_classifier:
         load = [
@@ -314,4 +323,4 @@ def _usage_section(repo_id: str, *, revision: str, dialect_classifier: bool) -> 
             "model, sidecar = load_model(path)",
         ]
     snippet = ["```python", "from huggingface_hub import snapshot_download", *load, "```"]
-    return "\n## Usage\n\n" + "\n".join(snippet) + "\n"
+    return f"\n## Usage\n\n{_TRUST_WARNING}\n\n" + "\n".join(snippet) + "\n"

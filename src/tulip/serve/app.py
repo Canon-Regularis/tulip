@@ -162,7 +162,9 @@ def create_app(
     and logged.
 
     Args:
-        model_path: Directory written by :meth:`DialectClassifier.save`.
+        model_path: Directory written by :meth:`DialectClassifier.save`. It is
+            unpickled, which can run code, so only serve models from a source
+            you trust.
         model_version: Registry version of the model, surfaced as
             ``X-Model-Version`` when set (the serving layer resolves it).
         model_digest: Content digest of the artifact, surfaced as

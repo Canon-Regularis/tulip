@@ -19,6 +19,42 @@ This loads the saved [`DialectClassifier`](../reference/pipeline.md) once at
 startup. The model's task (text or audio) and its class list come from the
 artifact. An endpoint that does not match the model's modality returns a `400`.
 
+## Only load models you trust
+
+!!! warning
+    A saved model is a Python pickle (`model.joblib`), and loading a pickle can
+    run any code it contains. Only load or serve a model you built yourself or
+    got from a source you trust. This applies to `tulip serve`, to every other
+    command that loads a saved model, and to `DialectClassifier.load` and
+    `load_model` in Python.
+
+If someone you trust publishes a model, you can check that you received the file
+they meant before you load it. Ask them for the full digest that
+`tulip registry resolve` prints for the model on their side. It covers both model
+files, so it is not the SHA-256 of `model.joblib` alone. Get it over another
+channel, not from the model's own repository: whoever can replace the model there
+can replace the digest beside it.
+
+Register the downloaded folder and print its digest. Neither command loads the
+model:
+
+```bash
+tulip registry add downloads/dialect --name dialect --version 3
+tulip registry resolve dialect@3
+```
+
+Compare the whole digest with the one you were given. If they differ, stop: do not
+serve or load the model. The registry keeps the rejected entry, so register the
+right model under another version. If they match, serve it from the registry, which
+hashes the stored files again and refuses to start if they changed:
+
+```bash
+tulip serve dialect@3 --registry artifacts/registry
+```
+
+A matching digest shows that the file is the one the publisher meant. It does not
+show that the publisher can be trusted.
+
 ## Endpoints
 
 | Method | Path | Purpose |
@@ -121,9 +157,10 @@ as a single commit: the artifact directory, unchanged, and a README rendered
 from the model card. The commit also removes every other file in the
 repository except the Hub's own `.gitattributes`, so the repository holds
 exactly that version, and `DialectClassifier.load` works on a
-`snapshot_download` of it. Credentials come from the `huggingface_hub` login or
-the `HF_TOKEN` environment variable; tulip never stores a token. Needs the `hf`
-extra.
+`snapshot_download` of it. The README warns readers to
+[load only models they trust](#only-load-models-you-trust). Credentials come from
+the `huggingface_hub` login or the `HF_TOKEN` environment variable; tulip never
+stores a token. Needs the `hf` extra.
 
 ```bash
 tulip registry push dialect@production --repo-id someone/tulip-dialect
@@ -163,7 +200,9 @@ docker build -f Dockerfile.serve -t tulip-serve .
 docker run --rm -p 8000:8000 tulip-serve
 ```
 
-To serve your own model, mount its saved directory and override the command:
+To serve your own model, mount its saved directory and override the command.
+Mount [only a model you trust](#only-load-models-you-trust), because the container
+loads it at startup:
 
 ```bash
 docker run --rm -p 8000:8000 -v "$PWD/my-model:/model" tulip-serve \

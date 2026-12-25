@@ -12,6 +12,9 @@ The sidecar is deterministic by construction: keys are sorted and no
 timestamps are written, so saving the same model twice produces
 byte-identical metadata, keeping artifacts diff-friendly and content-hashable
 for experiment tracking.
+
+joblib files are pickles, so loading an artifact can run any code it contains.
+Only load artifacts from a source you trust.
 """
 
 from __future__ import annotations
@@ -139,6 +142,10 @@ def save_model(model: Any, path: Path | str, metadata: Mapping[str, Any] | None 
 
 def load_model(path: Path | str) -> tuple[Any, dict[str, Any]]:
     """Load a model artifact written by :func:`save_model`.
+
+    Security: ``model.joblib`` is a pickle, and loading a pickle can run any code
+    it contains. Only load artifacts you built yourself or got from a source you
+    trust.
 
     Args:
         path: The artifact directory containing ``model.joblib`` and

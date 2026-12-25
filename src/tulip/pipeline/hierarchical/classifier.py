@@ -269,6 +269,9 @@ class HierarchicalDialectClassifier:
     def load(cls, path: Path | str) -> Self:
         """Restore a classifier saved by :meth:`save`, ready to predict.
 
+        Security: this unpickles the saved models, which can run code, so only
+        load artifacts from a source you trust.
+
         The per-level classifiers already persist their own model, features, and
         task, so those are read back from the loaded sub-classifiers rather than
         duplicated in the sidecar.

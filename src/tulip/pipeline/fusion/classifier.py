@@ -277,6 +277,9 @@ class MultimodalClassifier:
     def load(cls, path: Path | str) -> Self:
         """Restore a classifier saved by :meth:`save`, ready to predict.
 
+        Security: this unpickles the saved models, which can run code, so only
+        load artifacts from a source you trust.
+
         Both bases are reloaded as :class:`DialectClassifier`s and the strategy
         is rebuilt from its recorded kind/params via
         :func:`~tulip.pipeline.fusion.strategies.build_strategy`.

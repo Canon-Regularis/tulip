@@ -49,7 +49,8 @@ Out of scope:
 
 - Loading a model you do not trust. A tulip model artifact stores the estimator
   with joblib, and loading it unpickles the file, which can run code. Load only
-  artifacts you built yourself or got from a source you trust.
+  artifacts you built yourself or got from a source you trust. The serving guide
+  shows [how to check one before loading it](https://canon-regularis.github.io/tulip/guide/serving/#only-load-models-you-trust).
 - An advisory in a dependency that has no tulip-specific impact. Report it to
   that project. Dependabot alerts track known advisories in tulip's locked
   dependencies, and the fix is a version bump.

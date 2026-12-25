@@ -133,6 +133,11 @@ Changelog, and the project follows Semantic Versioning.
   `leaderboard.json`, and a note below the benchmark and leaderboard tables.
   `parse_label` now returns `None` for such a reply. A model saved before this
   change loads and predicts with the default.
+- The README that `tulip registry push` publishes, the serving and deployment
+  docs, `tulip serve --help` and the load functions' docstrings now warn that a
+  saved model is a pickle, so loading one can run any code it contains, and that
+  it must come from a trusted source. The serving guide shows how to check a
+  downloaded model's digest before anything loads it.
 
 ## [0.1.0] - 2026-12-04
 

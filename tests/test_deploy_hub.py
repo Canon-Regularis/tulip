@@ -218,6 +218,23 @@ def test_the_readme_pins_the_snippet_to_the_tag(
     assert "DialectClassifier.load" not in readme
 
 
+def _assert_warned_before_the_snippet(readme: str) -> None:
+    warning = readme.index("**Only load this model if you trust its publisher.**")
+    assert readme.index("## Usage") < warning < readme.index("snapshot_download")
+    text = " ".join(readme[warning:].split())
+    assert "pickle" in text
+    assert "loading a pickle can run any code it contains" in text
+
+
+def test_the_pushed_readme_warns_about_pickles_before_the_snippet(
+    registry: ModelRegistry, fake_hub: type[_FakeHfApi]
+) -> None:
+    push_to_hub(registry, "dia@1", repo_id=_REPO)
+    readme = fake_hub.tree("dia-1")["README.md"].decode("utf-8")
+    assert "load_model(path)" in readme
+    _assert_warned_before_the_snippet(readme)
+
+
 def test_a_classifier_snippet_is_pinned_to_the_tag_too(tmp_path: Path) -> None:
     # An artifact saved by DialectClassifier.save loads through the facade, and
     # that snippet must download the version's tag as well.
@@ -231,6 +248,7 @@ def test_a_classifier_snippet_is_pinned_to_the_tag_too(tmp_path: Path) -> None:
     assert "DialectClassifier.load(path)" in readme
     assert f'snapshot_download("{_REPO}", revision="dia-1")' in readme
     assert f'snapshot_download("{_REPO}")' not in readme
+    _assert_warned_before_the_snippet(readme)
 
 
 def test_two_versions_leave_two_tags_each_holding_only_its_own_files(
