@@ -1,13 +1,46 @@
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.21
+  # Ruff and mypy run at the versions uv.lock pins, the same as in CI, so these
+  # hooks hold no version of their own to keep up to date. pre-commit makes one
+  # environment for the three, with only uv in it, at the release CI uses. There,
+  # `uv run --active` installs the packages CI's typecheck job has, and updates them
+  # when the lock moves (it never removes one the lock has dropped). It leaves .venv
+  # alone, and `--frozen` reads the lock without changing it. `--python` overrides a
+  # contributor's own uv Python pin, which would make uv replace the environment it
+  # is running from. tests/test_precommit_hooks.py checks this.
+  - repo: local
     hooks:
-      # `ruff-check` is the current id; the old `ruff` id is deprecated.
       - id: ruff-check
+        name: ruff check
+        entry: uv run --active --python '>=3.11' --frozen --extra dev ruff check --force-exclude
         args: [--fix]
+        language: python
+        additional_dependencies: &uv ["uv==0.12.0"]
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: ruff-format
+        name: ruff format
+        entry: uv run --active --python '>=3.11' --frozen --extra dev ruff format --force-exclude
+        language: python
+        additional_dependencies: *uv
+        # Ruff can format Markdown too, but CI does not check it.
+        types_or: [python, pyi, jupyter]
+        require_serial: true
+      # Types are gated in CI, so catch them before the push rather than after.
+      # `pass_filenames: false` makes mypy read its own [tool.mypy] config
+      # (packages = ["tulip"], mypy_path = "src") instead of being handed a partial
+      # file list, which would resolve imports wrongly.
+      - id: mypy
+        name: mypy
+        entry: uv run --active --python '>=3.11' --frozen --extra dev mypy
+        language: python
+        additional_dependencies: *uv
+        files: ^src/
+        types_or: [python, pyi]
+        pass_filenames: false
+        require_serial: true
+  # Dependabot's pre-commit ecosystem keeps this one current.
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+    rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
       - id: trailing-whitespace
@@ -18,26 +51,3 @@ repos:
         # doing its real job: stopping corpora and model weights from being
         # committed by accident.
         exclude: ^uv\.lock$
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.2.0
-    hooks:
-      # Types are gated in CI, so catch them before the push rather than after.
-      # `pass_filenames: false` + empty `args` makes mypy read its own
-      # [tool.mypy] config (packages = ["tulip"], mypy_path = "src") instead of
-      # being handed a partial file list, which would resolve imports wrongly.
-      #
-      # This env is isolated, so the list below must track the core runtime
-      # dependencies in pyproject.toml: every typed one appears here with the same
-      # specifier, so mypy sees what CI's install sees. The untyped ones (sklearn,
-      # pandas, and so on) sit in mypy's ignore_missing_imports override instead
-      # and are not needed. tests/test_precommit_hooks.py checks this.
-      - id: mypy
-        files: ^src/
-        pass_filenames: false
-        args: []
-        additional_dependencies:
-          - pydantic>=2.5
-          - numpy>=1.24
-          - typer>=0.12
-          - rich>=13.0
-          - types-PyYAML>=6.0.12.20260518

@@ -29,6 +29,8 @@ permissions:
 # passes here is what the lock describes. Only the tools that build packages
 # (hatchling, setuptools) are not in the lock. The Canary workflow (canary.yml)
 # runs the lint, type, test and docs checks against the newest releases weekly.
+# The minimum job is the exception: it installs the oldest versions pyproject.toml
+# allows, and holds everything else at a fixed date.
 #
 # setup-uv activates .venv, so later steps call its tools by name. Each job has
 # its own cache (cache-suffix), because a shared one would keep only what the
@@ -106,6 +108,7 @@ jobs:
           cache-suffix: test
       # torch-backed extras (transformers/speech) are deliberately absent: their
       # tests skip via pytest.importorskip, and installing them costs multiple GB.
+      # The minimum job below runs them, on the oldest supported versions.
       #
       # If a newly added Python version ever fails to INSTALL, suspect `serve`:
       # uvicorn[standard] pulls uvloop on Linux, which historically lags new
@@ -127,6 +130,61 @@ jobs:
           name: coverage-${{ matrix.os }}-${{ matrix.python-version }}
           path: coverage.xml
           if-no-files-found: error
+
+  minimum:
+    # pyproject.toml promises the oldest version of each dependency that tulip
+    # works with. The other jobs install uv.lock, so only this one tests that
+    # promise. No single install reaches every minimum: FastAPI needs a newer
+    # pydantic than the core minimum, and import-linter a newer rich. So `core`
+    # tests tulip's own dependencies and `extras` tests every extra.
+    # When a minimum fails, raise it: see "Minimum versions" in docs/development.md.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        dependencies: [core, extras]
+    env:
+      # The declared minimum of every direct dependency, and the newest release
+      # of the indirect ones.
+      UV_RESOLUTION: lowest-direct
+      # Indirect dependencies stop at this date. Without it, a new release of one
+      # that drops an old numpy would fail unrelated pull requests, as pyarrow 26
+      # would have.
+      UV_EXCLUDE_NEWER: "2026-08-01"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.11"
+          activate-environment: true
+          # torch would take a large share of the repository's cache space.
+          enable-cache: false
+      # The dev extra would raise rich, so this installs only what the tests need,
+      # at the dev extra's minimums. uv takes the newest build tools whatever
+      # UV_RESOLUTION says, so the constraint makes it build tulip with the oldest
+      # hatchling that [build-system] allows.
+      - if: matrix.dependencies == 'core'
+        run: |
+          echo "hatchling==1.27" > "$RUNNER_TEMP/build-minimum.txt"
+          uv pip install --build-constraints "$RUNNER_TEMP/build-minimum.txt" -e . "pytest>=9.1.1" "hypothesis>=6.156.6"
+      # The CPU build of torch; the default one for Linux bundles CUDA.
+      - if: matrix.dependencies == 'extras'
+        run: uv pip install --torch-backend cpu --all-extras -r pyproject.toml -e .
+      - run: python .github/scripts/check_minimum_versions.py ${{ matrix.dependencies }}
+      - run: pytest -q -m "not slow"
+        env:
+          # Every extra is installed in that entry, so a skipped import there means
+          # a broken one.
+          TULIP_FORBID_IMPORT_SKIPS: ${{ matrix.dependencies == 'extras' && '1' || '0' }}
+      - if: matrix.dependencies == 'extras'
+        run: mkdocs build --strict
 
   lock:
     # A lockfile nothing verifies is decoration. This fails when pyproject.toml

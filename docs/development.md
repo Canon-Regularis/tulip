@@ -33,7 +33,8 @@ python -m ruff check src tests      # lint (--fix for autofixes)
 python -m mypy                      # type check (config in pyproject.toml)
 ```
 
-Pull requests skip the slow tests and the heavy extras. The `Extras` workflow
+Pull requests skip the slow tests, and run the heavy extras only at their
+[minimum versions](#minimum-versions). The `Extras` workflow
 (`.github/workflows/extras.yml`, job `extras`) covers them: every Monday, and on
 demand with `gh workflow run extras.yml`, it installs CPU torch plus the
 `transformers`, `fasttext` and `umap` extras on top of the pull request set, on
@@ -113,16 +114,19 @@ area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
 
 `pyproject.toml` holds the floors tulip supports, and `uv.lock` pins one tested
 resolution of them. CI's `lock` job fails a PR whose `pyproject.toml` changed
-without the lock. Every CI job that installs tulip uses the locked versions, so a
-new release of a dependency cannot break an unrelated PR. The tools that build
+without the lock. Every CI job that installs tulip uses the locked versions, except
+the [`minimum` job](#minimum-versions), so a new release of a dependency cannot
+break an unrelated PR. The tools that build
 packages, such as hatchling, are not in the lock and still come at their newest.
 The weekly [canary](#the-canary) tests the newest releases instead.
 
 - **Weekly updates.** Dependabot's uv ecosystem opens PRs that update `uv.lock`
   only (`versioning-strategy: lockfile-only` in `.github/dependabot.yml`). Every
-  package in the `dev` extra arrives in one grouped `dev-tooling` PR.
+  package in the `dev` extra arrives in one grouped `dev-tooling` PR. The
+  [pre-commit hooks](#pre-commit-hooks) run ruff and mypy from the lock, so that PR
+  moves them too.
 - **Raising a floor** is a deliberate edit: change `pyproject.toml`, run
-  `uv lock`, and commit both.
+  `uv lock`, and commit both. CI [tests the floors](#minimum-versions).
 - **Packages locked twice are bumped by hand.** `uv.lock` holds numpy, scipy,
   shap and xgboost at two versions, one per Python range, because their newest
   releases dropped Python 3.11. Dependabot would pin one version across both
@@ -156,6 +160,68 @@ The weekly [canary](#the-canary) tests the newest releases instead.
   has been out for a week. A compromised release is usually pulled within days,
   so a routine bump cannot bring one in before then. Security updates skip the
   cooldown and arrive at once.
+
+### Pre-commit hooks
+
+The ruff and mypy hooks run the versions in `uv.lock`, the same as CI, whatever your
+`.venv` holds. pre-commit installs uv for them, so you do not need uv yourself. They
+run in an environment that pre-commit keeps for them, and leave `.venv` alone.
+
+- **Network.** The first run downloads every hook and can take a few minutes. After
+  that, the ruff and mypy hooks need the network when `uv.lock` moves one of tulip's
+  core or `dev` packages, and may need it when `pyproject.toml` changes. To commit
+  offline then, skip them with `SKIP=ruff-check,ruff-format,mypy git commit`. In
+  PowerShell, set `$env:SKIP` first. CI still runs the checks.
+- **Repair.** If you interrupt a run while it installs, or mypy reports missing
+  modules that CI does not, run `pre-commit clean` and commit again.
+- **Python.** pre-commit itself must run on Python 3.11 or newer, as it does when
+  installed in `.venv` as above.
+- **uv settings.** The hooks obey your `UV_*` variables. They need `UV_LOCKED` and
+  `UV_NO_SYNC` unset. A package mirror must be set up for uv, which does not read
+  pip's configuration.
+- **Updates.** Nothing pins ruff or mypy in `.pre-commit-config.yaml`. The uv
+  release there must match CI's, and `tests/test_precommit_hooks.py` checks it.
+  Dependabot updates the hooks that come from another repository.
+
+### Minimum versions
+
+CI's `minimum` job installs the floors on Python 3.11 and runs the tests, so
+`pyproject.toml` never promises a version that does not work. It has two entries,
+because no single install reaches every floor: FastAPI needs a newer pydantic than
+tulip's own floor, and import-linter a newer rich.
+
+- `core` installs tulip alone, plus pytest and hypothesis. It also builds tulip
+  with the oldest hatchling that `[build-system]` allows.
+- `extras` installs every extra, with CPU torch. It also builds the docs.
+
+Each entry first runs `.github/scripts/check_minimum_versions.py`, which fails when
+an installed version is not the declared floor. For the extras it also imports
+their main packages, because the tests never import some of them, such as
+`datasets`.
+
+Direct dependencies come at their floor. The packages they pull in come at their
+newest as of `UV_EXCLUDE_NEWER`, a fixed date in the job, so a new release cannot
+fail an unrelated PR.
+
+To run the core entry locally, use a separate environment, so your own `.venv` keeps
+its versions (on Windows, `Scripts` replaces `bin`):
+
+```bash
+uv venv --python 3.11 .venv-minimum
+uv pip install --python .venv-minimum --resolution lowest-direct --exclude-newer 2026-08-01 -e . "pytest>=9.1.1" "hypothesis>=6.156.6"
+.venv-minimum/bin/python .github/scripts/check_minimum_versions.py core
+.venv-minimum/bin/python -m pytest -q -m "not slow"
+```
+
+When the job fails:
+
+- **A test or import fails at a floor.** Raise that floor to the first version that
+  works, run `uv lock`, and add a changelog entry. Do not relax the test.
+- **The script reports a newer version than the floor.** Another package needs the
+  newer one. Raise the floor to match.
+- **uv finds no version of a package.** The new floor was released after
+  `UV_EXCLUDE_NEWER`. Move the date to just after that release, in the job and in
+  the commands above.
 
 ### The canary
 
