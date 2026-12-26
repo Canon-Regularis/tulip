@@ -15,14 +15,16 @@ py := if os_family() == "windows" { ".venv\\Scripts\\python.exe" } else { ".venv
 
 # The extra set CI installs. torch-backed extras (transformers/speech) are
 # omitted deliberately: their tests skip via pytest.importorskip.
-extras := "dev,boosting,viz,explain,serve,hf,audio"
+extras := "--extra dev --extra boosting --extra viz --extra explain --extra serve --extra hf --extra audio"
 
 _default:
     @just --list
 
-# Install the package and the CI extra set into ./.venv
+# Install the package and the CI extra set into ./.venv, at the versions uv.lock
+# pins (what CI tests with). --inexact keeps anything else installed there.
 install:
-    {{ py }} -m pip install -e ".[{{ extras }}]"
+    {{ py }} -m pip install --quiet "uv==0.12.0"
+    {{ py }} -m uv sync --locked --inexact {{ extras }}
 
 # Format sources in place
 fmt:

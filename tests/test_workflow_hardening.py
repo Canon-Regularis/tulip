@@ -60,7 +60,7 @@ def _workflow_id(path: Path) -> str:
 
 def test_the_workflows_are_found() -> None:
     names = {path.name for path in _WORKFLOWS}
-    assert {"ci.yml", "release.yml", "docs.yml", "extras.yml", "codeql.yml"} <= names
+    assert {"ci.yml", "release.yml", "docs.yml", "extras.yml", "codeql.yml", "canary.yml"} <= names
 
 
 @pytest.mark.parametrize("path", _WORKFLOWS, ids=_workflow_id)
@@ -122,8 +122,11 @@ def test_publishing_workflows_restore_no_cache(name: str) -> None:
     for step in _steps(path):
         uses = str(step.get("uses", ""))
         assert not uses.startswith("actions/cache"), f"{name}: {uses} restores a cache"
-        # setup-python's `cache`, setup-uv's `enable-cache`, and the like.
-        with_ = step.get("with") or {}
+        with_ = dict(step.get("with") or {})
+        if uses.startswith("astral-sh/setup-uv@"):
+            # Its cache is on unless a step turns it off.
+            assert with_.pop("enable-cache", None) is False, f"{name}: {uses} restores a cache"
+        # setup-python's `cache` and the like.
         cache_keys = [key for key in with_ if "cache" in str(key)]
         assert not cache_keys, f"{name}: {uses} sets {cache_keys}"
 
@@ -143,9 +146,10 @@ def test_only_the_pages_job_can_deploy_the_docs() -> None:
 def test_ci_audits_the_workflows_with_a_pinned_zizmor() -> None:
     lint = _jobs(_ROOT / ".github" / "workflows" / "ci.yml")["lint"]
     audit = next(step for step in lint["steps"] if "zizmor" in str(step.get("run", "")))
-    run = str(audit["run"])
-    assert re.search(r'pip install "zizmor==\d+\.\d+\.\d+"', run)
-    assert "zizmor --format=github .github/" in run
+    match = re.fullmatch(r"uvx zizmor@(\d+\.\d+\.\d+) --format=github \.github/", audit["run"])
+    assert match, audit["run"]
+    guide = (_ROOT / "docs" / "development.md").read_text(encoding="utf-8")
+    assert f"uvx zizmor@{match.group(1)} .github/" in guide
     assert audit["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 

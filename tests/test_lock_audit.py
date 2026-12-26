@@ -560,6 +560,7 @@ def test_ci_the_justfile_and_the_script_agree_on_the_uv_release() -> None:
     justfile = (_ROOT / "justfile").read_text(encoding="utf-8")
     assert _pin(release) == _pin(_WORKFLOW.read_text(encoding="utf-8")) == audit.EXPECTED_UV
     assert _pin(justfile.split("\naudit:\n", 1)[1]) == audit.EXPECTED_UV
+    assert _pin(justfile.split("\ninstall:\n", 1)[1]) == audit.EXPECTED_UV
 
 
 def test_the_workflow_installs_uv_and_then_runs_the_checker() -> None:

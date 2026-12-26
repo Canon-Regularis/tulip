@@ -274,7 +274,7 @@ def test_ci_repro_job_regenerates_the_tracked_suite_with_the_audio_extra() -> No
     )
     steps = workflow["jobs"]["repro"]["steps"]
     commands = "\n".join(str(step.get("run", "")) for step in steps)
-    assert 'pip install -e ".[audio]"' in commands
+    assert "uv sync --locked --extra audio" in commands
     assert commands.count("tulip leaderboard benchmarks/tracked_suite.yaml --tracks") == 2
     assert "diff -r -x leaderboard.json" in commands
 

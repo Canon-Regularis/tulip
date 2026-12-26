@@ -9,6 +9,20 @@ pip install -e ".[dev]"           # plus any extras you work on, e.g. .[viz,expl
 pre-commit install
 ```
 
+pip installs the newest releases that `pyproject.toml` allows. CI tests with the
+versions in `uv.lock`. To work with exactly those, use
+[uv](https://docs.astral.sh/uv/) instead of the pip line. It creates `.venv` if
+there is none:
+
+```bash
+uv sync --locked --extra dev --extra boosting --extra viz --extra explain --extra serve --extra hf --extra audio
+```
+
+This also removes packages from `.venv` that these extras do not need. Add
+`--inexact` to keep them. `just install` runs the same command with `--inexact`.
+It and some other `just` recipes need pip in `.venv`, so make that one with
+`python -m venv .venv` first. A `.venv` that `uv sync` created has no pip.
+
 ## Everyday commands
 
 ```bash
@@ -99,7 +113,10 @@ area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
 
 `pyproject.toml` holds the floors tulip supports, and `uv.lock` pins one tested
 resolution of them. CI's `lock` job fails a PR whose `pyproject.toml` changed
-without the lock.
+without the lock. Every CI job that installs tulip uses the locked versions, so a
+new release of a dependency cannot break an unrelated PR. The tools that build
+packages, such as hatchling, are not in the lock and still come at their newest.
+The weekly [canary](#the-canary) tests the newest releases instead.
 
 - **Weekly updates.** Dependabot's uv ecosystem opens PRs that update `uv.lock`
   only (`versioning-strategy: lockfile-only` in `.github/dependabot.yml`). Every
@@ -139,6 +156,28 @@ without the lock.
   has been out for a week. A compromised release is usually pulled within days,
   so a routine bump cannot bring one in before then. Security updates skip the
   cooldown and arrive at once.
+
+### The canary
+
+The Canary workflow (`.github/workflows/canary.yml`) installs the newest release
+of every dependency with pip, without the lock, and runs CI's lint, type, test
+and docs checks on Python 3.14. It runs every Monday, blocks nothing, and can be
+started by hand:
+
+```bash
+gh workflow run canary.yml
+```
+
+When it fails, a new release has broken something that the locked versions do not
+show yet. Its `List the installed versions` step says what it tested; compare
+that with `uv.lock` to find the release. Then either:
+
+- **Fix tulip**, if the new release changed something on purpose. The fix must
+  also pass with the locked version, since CI still uses it. Once it is in,
+  `uv lock --upgrade-package <name>` moves the lock.
+- **Exclude the release** in `pyproject.toml` (for example `!=1.10.0`) if it is
+  broken, and run `uv lock`. Anyone who installs tulip with pip gets the newest
+  release too, so they are affected until then.
 
 ### Vulnerability audit
 
@@ -191,7 +230,7 @@ The GitHub Actions workflows follow a few rules, and
   job pushes with git.
 - **Every job has a timeout**, so a hung step cannot run for six hours.
 - **Jobs that publish restore no cache.** The release build and the docs deploy
-  never read a pip cache that another run on main could have written.
+  never read a cache that another run on main could have written.
 - **Write permissions are granted job by job.** Each workflow's own
   permissions are read-only.
 
@@ -272,10 +311,10 @@ attestations signed through Sigstore:
 - SLSA build provenance, which ties each file to this repository, the
   `release.yml` workflow and the tagged commit;
 - a CycloneDX SBOM of the runtime dependencies: the core and every extra except
-  `dev` and `docs`, at the versions pinned in `uv.lock`. That is the
-  reproducible `uv sync` environment. CI installs with pip from the
-  `pyproject.toml` ranges, so the versions CI ran can differ. The SBOM is also
-  attached to the GitHub Release as `tulip_dialect-<version>.cdx.json`.
+  `dev` and `docs`, at the versions pinned in `uv.lock`. CI tests the core and the
+  `boosting`, `viz`, `explain`, `serve`, `hf` and `audio` extras at those
+  versions, but not the other extras. The SBOM is also attached to the GitHub
+  Release as `tulip_dialect-<version>.cdx.json`.
 
 A separate `attest` job signs them. It is the only job that can store
 attestations, and it runs nothing but GitHub's own actions; the build job,

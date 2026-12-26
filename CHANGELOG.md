@@ -89,6 +89,10 @@ Changelog, and the project follows Semantic Versioning.
   answers `429 Too Many Requests`, they fall back to Google's mirror of Docker
   Hub, then Docker Hub itself, and retry with backoff if all of them fail. One
   rate-limited registry no longer fails the job.
+- CI installs the exact versions in `uv.lock` instead of the newest releases, so a
+  new release of a dependency no longer breaks unrelated pull requests, and the
+  tested versions are the ones the committed boards record. A weekly Canary
+  workflow runs the lint, type, test and docs checks against the newest releases.
 
 ### Fixed
 
