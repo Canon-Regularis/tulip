@@ -14,7 +14,7 @@ Thanks for considering a contribution! Everyone taking part follows the
 4. Before opening a PR: `ruff format`, `ruff check`, `mypy`, `lint-imports`,
    and `pytest` must pass. `just check` runs most of them, and
    `pre-commit install` runs ruff on every commit, and mypy when files under
-   `src/` change. The pull request template
+   `src/` change, both at the versions CI uses. The pull request template
    lists the full checklist.
 5. Dataset contributions must respect source licences.
 

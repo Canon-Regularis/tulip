@@ -67,3 +67,15 @@ updates:
     # version comment together, a week after the release, as above.
     cooldown:
       default-days: 7
+
+  # Only the hooks that .pre-commit-config.yaml takes from another repository. The
+  # ruff and mypy hooks are local ones that run the versions in uv.lock, so the uv
+  # entry above moves them. If that file pinned them too, their updates would come
+  # in a separate PR from the lock's, and the two would disagree until both merged.
+  - package-ecosystem: pre-commit
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7

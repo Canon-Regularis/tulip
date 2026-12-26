@@ -99,6 +99,9 @@ Changelog, and the project follows Semantic Versioning.
   0.10.2, soundfile 0.12.1, praat-parselmouth 0.4.2, umap-learn 0.5.5 and
   mkdocstrings 0.27 or newer. With typer 0.12.0, for example, every `tulip`
   command crashed.
+- The ruff and mypy pre-commit hooks run the versions in `uv.lock` instead of their
+  own, which had fallen behind, so a commit that passes them no longer fails CI
+  over a version difference. Dependabot now updates the remaining hooks.
 
 ### Fixed
 

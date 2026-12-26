@@ -122,7 +122,9 @@ The weekly [canary](#the-canary) tests the newest releases instead.
 
 - **Weekly updates.** Dependabot's uv ecosystem opens PRs that update `uv.lock`
   only (`versioning-strategy: lockfile-only` in `.github/dependabot.yml`). Every
-  package in the `dev` extra arrives in one grouped `dev-tooling` PR.
+  package in the `dev` extra arrives in one grouped `dev-tooling` PR. The
+  [pre-commit hooks](#pre-commit-hooks) run ruff and mypy from the lock, so that PR
+  moves them too.
 - **Raising a floor** is a deliberate edit: change `pyproject.toml`, run
   `uv lock`, and commit both. CI [tests the floors](#minimum-versions).
 - **Packages locked twice are bumped by hand.** `uv.lock` holds numpy, scipy,
@@ -158,6 +160,28 @@ The weekly [canary](#the-canary) tests the newest releases instead.
   has been out for a week. A compromised release is usually pulled within days,
   so a routine bump cannot bring one in before then. Security updates skip the
   cooldown and arrive at once.
+
+### Pre-commit hooks
+
+The ruff and mypy hooks run the versions in `uv.lock`, the same as CI, whatever your
+`.venv` holds. pre-commit installs uv for them, so you do not need uv yourself. They
+run in an environment that pre-commit keeps for them, and leave `.venv` alone.
+
+- **Network.** The first run downloads every hook and can take a few minutes. After
+  that, the ruff and mypy hooks need the network when `uv.lock` moves one of tulip's
+  core or `dev` packages, and may need it when `pyproject.toml` changes. To commit
+  offline then, skip them with `SKIP=ruff-check,ruff-format,mypy git commit`. In
+  PowerShell, set `$env:SKIP` first. CI still runs the checks.
+- **Repair.** If you interrupt a run while it installs, or mypy reports missing
+  modules that CI does not, run `pre-commit clean` and commit again.
+- **Python.** pre-commit itself must run on Python 3.11 or newer, as it does when
+  installed in `.venv` as above.
+- **uv settings.** The hooks obey your `UV_*` variables. They need `UV_LOCKED` and
+  `UV_NO_SYNC` unset. A package mirror must be set up for uv, which does not read
+  pip's configuration.
+- **Updates.** Nothing pins ruff or mypy in `.pre-commit-config.yaml`. The uv
+  release there must match CI's, and `tests/test_precommit_hooks.py` checks it.
+  Dependabot updates the hooks that come from another repository.
 
 ### Minimum versions
 
