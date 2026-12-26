@@ -164,9 +164,9 @@ jobs:
           echo "version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_OUTPUT"
       - name: Write the SBOM from uv.lock
         # The locked runtime dependency set: the core plus every extra but the
-        # dev and docs tooling, at the versions uv.lock pins (the reproducible
-        # `uv sync` environment; CI installs with pip from the pyproject ranges,
-        # so its versions can differ). uv's CycloneDX export is a preview
+        # dev and docs tooling, at the versions uv.lock pins. CI tests the core
+        # and the light extras at those versions, but not transformers, speech,
+        # fasttext, umap or anthropic. uv's CycloneDX export is a preview
         # feature, so uv is pinned.
         env:
           VERSION: ${{ steps.built.outputs.version }}

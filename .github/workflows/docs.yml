@@ -5,7 +5,8 @@
 # in the repository settings with "GitHub Actions" as the source.
 #
 # Only the deploy job may write to Pages or mint an OIDC token, and it restores
-# no pip cache, because it publishes what it builds.
+# no cache, because it publishes what it builds. The tools come from uv.lock, as in
+# CI's docs job, so the site is built with the versions the pull request passed.
 name: Docs
 
 on:
@@ -41,7 +42,13 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -e ".[docs]"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          activate-environment: true
+          enable-cache: false
+      - run: uv sync --locked --extra docs
       - run: mkdocs build --strict
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

@@ -1,0 +1,59 @@
+name: Canary (latest dependencies)
+
+# CI installs the versions in uv.lock, so it cannot see a new release that breaks
+# tulip. This canary can: once a week it installs the newest release of every
+# dependency that pyproject.toml allows, with pip and without the lock, and runs
+# the same lint, type, test and docs checks.
+#
+# It blocks nothing. It has no push or pull_request trigger, and the Release
+# workflow does not call it. A failure here means that a coming dependency update
+# will need a fix, or that new installs of tulip are already affected;
+# docs/development.md ("The canary") says what to do. Run it by hand with
+# `gh workflow run canary.yml`.
+
+on:
+  schedule:
+    # Mondays, between the CodeQL scan and the Extras run.
+    - cron: "53 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: Canary (latest dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The newest Python tested, because new releases drop old Pythons first.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      # The CI test job's extras, plus docs for the site build.
+      - name: Install the newest releases
+        id: install
+        run: pip install -e ".[dev,boosting,viz,explain,serve,hf,audio,docs]"
+      - name: List the installed versions
+        run: pip list
+      # Each check runs even when an earlier one failed, so one run shows
+      # everything the new releases break.
+      - run: ruff format --check src tests .github/scripts
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: ruff check src tests .github/scripts
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: lint-imports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: mypy
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: pytest -q -m "not slow"
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+      - run: mkdocs build --strict
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}

@@ -24,6 +24,17 @@ concurrency:
 permissions:
   contents: read
 
+# The jobs install tulip with the versions uv.lock pins (`uv sync --locked`), so a
+# new release of a dependency cannot break an unrelated pull request, and what
+# passes here is what the lock describes. Only the tools that build packages
+# (hatchling, setuptools) are not in the lock. The Canary workflow (canary.yml)
+# runs the lint, type, test and docs checks against the newest releases weekly.
+#
+# setup-uv activates .venv, so later steps call its tools by name. Each job has
+# its own cache (cache-suffix), because a shared one would keep only what the
+# first job to finish had downloaded. setup-uv turns the cache off by itself when
+# a release tag runs this file.
+
 jobs:
   lint:
     # Besides the code, lint audits the workflows themselves with zizmor:
@@ -41,18 +52,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[dev]"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: lint
+      - run: uv sync --locked --extra dev
       - run: ruff format --check src tests .github/scripts
       - run: ruff check src tests .github/scripts
       - run: lint-imports
       - name: Audit the workflows with zizmor
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          pip install "zizmor==1.33.1"
-          zizmor --format=github .github/
+        run: uvx zizmor@1.33.1 --format=github .github/
 
   test:
     runs-on: ${{ matrix.os }}
@@ -83,15 +97,25 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: test
       # torch-backed extras (transformers/speech) are deliberately absent: their
       # tests skip via pytest.importorskip, and installing them costs multiple GB.
       #
-      # If the 3.14 entry ever fails to INSTALL, suspect `serve`: uvicorn[standard]
-      # pulls uvloop on Linux, which historically lags new CPython releases. Drop
-      # `serve` from that entry's extras rather than dropping the Python version.
-      - run: pip install -e ".[dev,boosting,viz,explain,serve,hf,audio]"
+      # If a newly added Python version ever fails to INSTALL, suspect `serve`:
+      # uvicorn[standard] pulls uvloop on Linux, which historically lags new
+      # CPython releases. Drop `serve` from that entry's extras rather than
+      # dropping the Python version.
+      #
+      # The canary installs the same extras (tests/test_ci_locked_installs.py).
+      - run: >-
+          uv sync --locked --extra dev --extra boosting --extra viz --extra explain
+          --extra serve --extra hf --extra audio
       # The coverage floor lives in [tool.coverage.report] fail_under; pytest-cov
       # honours it, so a coverage regression fails this job on its own.
       - run: pytest -q -m "not slow" --cov=tulip --cov-report=term --cov-report=xml
@@ -107,7 +131,8 @@ jobs:
   lock:
     # A lockfile nothing verifies is decoration. This fails when pyproject.toml
     # changed without re-running `uv lock`, so uv.lock cannot silently go stale.
-    # Installs still use pip; the lock exists for reproducible `uv sync`.
+    # `uv sync --locked` fails the other jobs on a stale lock too; this one says
+    # so by name, in seconds.
     # Dependabot's uv ecosystem commits uv.lock with each bump, so its PRs pass
     # this check as they are.
     runs-on: ubuntu-latest
@@ -119,9 +144,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install uv
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          enable-cache: false
       - run: uv lock --check
 
   repro:
@@ -148,9 +175,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[audio]"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: repro
+      - run: uv sync --locked --extra audio
       - name: Regenerate the suite twice and diff the deterministic artifacts
         run: |
           tulip leaderboard benchmarks/suite.yaml --out run-a >/dev/null
@@ -182,9 +214,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[dev]"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: typecheck
+      - run: uv sync --locked --extra dev
       - run: mypy
 
   docs:
@@ -210,9 +247,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[docs]"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: docs
+      - run: uv sync --locked --extra docs
       - run: mkdocs build --strict
 
   metadata:
@@ -228,14 +270,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install -e "."
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: metadata
+      - run: uv sync --locked
       - run: tulip cite --check
 
   build:
     # Catches packaging regressions that an editable install hides -- a missing
     # py.typed marker, or the dialect-marker lexicon not shipped as package data.
+    # The wheel is installed with uv.lock's versions as pip constraints, so a new
+    # release of a dependency cannot fail the check.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -247,13 +296,19 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.0"
+          python-version: "3.12"
+          enable-cache: false
       - run: pip install build twine
       - run: python -m build
       - run: twine check dist/*
       - name: Install the built wheel into a clean env and smoke it
         run: |
+          uv export --locked --quiet --no-hashes --no-emit-project --output-file /tmp/locked.txt
           python -m venv /tmp/wheelcheck
-          /tmp/wheelcheck/bin/python -m pip install --quiet dist/*.whl
+          /tmp/wheelcheck/bin/python -m pip install --quiet --constraint /tmp/locked.txt dist/*.whl
           /tmp/wheelcheck/bin/python -c "import importlib.resources as r, tulip; root = r.files('tulip'); lex = root / 'features' / 'text' / 'lexicons'; assert (root / 'py.typed').is_file(), 'py.typed missing from the wheel'; assert (lex / 'dialect_markers.yaml').is_file(), 'dialect lexicon not shipped as package data'; assert (lex / 'isoglosses.yaml').is_file(), 'isogloss lexicon not shipped as package data'; assert (root / 'viz' / 'outline.geojson').is_file(), 'map outline not shipped as package data'; print('wheel ok:', tulip.__version__)"
           /tmp/wheelcheck/bin/tulip --version
           # A wrong distribution name in the version lookup makes every install
