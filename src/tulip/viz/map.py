@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     import folium
+    from branca.element import Figure
 
     from tulip.core.types import Prediction
     from tulip.viz.basemap import Basemap
@@ -219,7 +220,7 @@ def _add_abstention_layer(
     )
     # folium 0.20 types get_root() as Element, which has no .html. At runtime
     # it is the root Figure, which does.
-    root = cast("Figure", fmap.get_root())
+    root: Figure = cast("Any", fmap.get_root())
     root.html.add_child(folium_mod.Element(note))
 
 
