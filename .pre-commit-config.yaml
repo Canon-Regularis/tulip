@@ -38,6 +38,6 @@ repos:
         additional_dependencies:
           - pydantic>=2.5
           - numpy>=1.24
-          - typer>=0.12
+          - typer>=0.15.4
           - rich>=13.0
           - types-PyYAML>=6.0.12.20260518

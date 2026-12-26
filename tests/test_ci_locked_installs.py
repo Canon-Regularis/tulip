@@ -3,8 +3,9 @@
 A blocking job that resolves dependencies on the day it runs can turn red on a
 pull request that changed nothing about them, and it tests versions the lock and
 the committed boards do not name. So every job that installs tulip takes its
-versions from uv.lock, and one scheduled canary installs the newest releases
-instead. These tests read the committed files, so a job that slips back to open
+versions from uv.lock, except the minimum job, which stops at a fixed date
+instead (tests/test_minimum_versions.py). One scheduled canary installs the
+newest releases. These tests read the committed files, so a job that slips back to open
 ranges fails here.
 """
 
@@ -90,6 +91,8 @@ def test_no_other_ci_job_installs_the_project() -> None:
             continue
         for line in "\n".join(_runs(job["steps"])).splitlines():
             if "pip install" in line or "uv sync" in line:
+                if name == "minimum" and line.startswith("uv pip install "):
+                    continue  # tests/test_minimum_versions.py checks these
                 allowed = line == "pip install build twine" or "--constraint" in line
                 assert allowed, f"{name}: {line}: list the job in _LOCKED_JOBS and use `uv sync`"
 

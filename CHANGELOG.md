@@ -93,6 +93,12 @@ Changelog, and the project follows Semantic Versioning.
   new release of a dependency no longer breaks unrelated pull requests, and the
   tested versions are the ones the committed boards record. A weekly Canary
   workflow runs the lint, type, test and docs checks against the newest releases.
+- A new CI job installs the oldest version of every dependency that
+  `pyproject.toml` allows and runs the tests on them. Seven did not work or could
+  not be installed, so tulip now needs typer 0.15.4, scikit-learn 1.5, librosa
+  0.10.2, soundfile 0.12.1, praat-parselmouth 0.4.2, umap-learn 0.5.5 and
+  mkdocstrings 0.27 or newer. With typer 0.12.0, for example, every `tulip`
+  command crashed.
 
 ### Fixed
 

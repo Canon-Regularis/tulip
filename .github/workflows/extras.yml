@@ -1,10 +1,11 @@
 name: Extras
 
 # The CI test job installs the light extras and runs `-m "not slow"`, so pull
-# requests stay fast. That leaves tests nothing else runs: the torch numerics,
-# the tiny-BERT attention explainer, fastText, UMAP, and every slow test (the
-# reproducibility gates and the synthetic-audio checks). This workflow runs the
-# whole suite with those extras installed, once a week and on demand
+# requests stay fast. That leaves out the torch numerics, the tiny-BERT attention
+# explainer, fastText and UMAP, which CI's minimum job runs only on their oldest
+# supported versions, and every slow test (the reproducibility gates and the
+# synthetic-audio checks), which nothing else runs. This workflow runs the whole
+# suite with the newest of those extras installed, once a week and on demand
 # (`gh workflow run extras.yml`). It has no push or pull_request trigger, and the
 # Release workflow does not call it, so neither waits on it.
 #

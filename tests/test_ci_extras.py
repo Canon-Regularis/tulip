@@ -1,10 +1,10 @@
-"""Pin the Extras workflow that runs the tests pull requests skip.
+"""Pin the Extras workflow, which runs the slow tests and the newest heavy extras.
 
-The CI test job leaves out the heavy extras and the slow tests to keep pull
-requests fast. The Extras workflow runs them weekly instead, and it fails on any
-import skip, so a green run proves they passed. These tests keep its install
-line in step with the optional modules the suite imports, and keep it off the
-pull request path.
+The CI test job leaves both out to keep pull requests fast, and the minimum job
+runs the heavy extras only at their oldest versions. The Extras workflow runs
+everything weekly, and it fails on any import skip, so a green run proves those
+tests passed. These tests keep its install line in step with the optional modules
+the suite imports, and keep it off the pull request path.
 """
 
 from __future__ import annotations
