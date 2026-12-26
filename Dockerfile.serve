@@ -23,18 +23,18 @@
 
 # Turn uv.lock into a pinned requirements file, with the serve extra. uv stays
 # in this stage only. The pin matches the SBOM step in release.yml.
-# Both stages use the official python image, pulled from AWS's public mirror of
-# Docker Hub's library: CI runners share IPs, and Docker Hub rate-limits them
-# (429) often enough to fail builds. Same image, no account needed. AWS can
-# answer 429 too, so CI pulls it first with .github/scripts/pull_base_images.py,
-# which retries and falls back to Google's mirror of the same image.
-FROM public.ecr.aws/docker/library/python:3.12-slim AS lock
+# Both stages use the official python image, pinned by digest so that every build
+# of a commit starts from the same one. Dependabot moves the digest. The FROM lines
+# use the image's Docker Hub name, because Dependabot cannot reliably list the tags
+# on AWS's mirror. CI takes the same digest from a mirror, with
+# .github/scripts/pull_base_images.py, because Docker Hub rate-limits its runners.
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS lock
 RUN pip install --no-cache-dir --disable-pip-version-check "uv==0.12.0"
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
 RUN uv export --frozen --no-dev --no-hashes --no-emit-project --extra serve -o /requirements.txt
 
-FROM public.ecr.aws/docker/library/python:3.12-slim
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

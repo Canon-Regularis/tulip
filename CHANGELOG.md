@@ -102,6 +102,8 @@ Changelog, and the project follows Semantic Versioning.
 - The ruff and mypy pre-commit hooks run the versions in `uv.lock` instead of their
   own, which had fallen behind, so a commit that passes them no longer fails CI
   over a version difference. Dependabot now updates the remaining hooks.
+- Both Docker images pin their Python base image by digest, so a commit always builds
+  on the same one. Dependabot proposes the newest rebuild of it after a week.
 
 ### Fixed
 

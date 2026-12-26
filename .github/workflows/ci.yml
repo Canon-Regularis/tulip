@@ -386,8 +386,8 @@ jobs:
     # `results` and the significance results, may move in late digits on Linux,
     # because BLAS builds differ and a model that stops at its iteration limit
     # carries that further. Drift confined to them is a warning, not a failure.
-    # The base image is pulled first, with retries and a mirror fallback, because
-    # runners share IPs and the registry sometimes answers 429.
+    # The base image is pulled first, from a mirror and with retries, because runners
+    # share IPs and a registry sometimes answers 429. The build then uses that copy.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -395,9 +395,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Pull the base images
+        id: base
         run: python3 .github/scripts/pull_base_images.py Dockerfile
       - name: Build the reproduce image
-        run: docker build -t tulip-repro .
+        env:
+          BUILD_FLAGS: ${{ steps.base.outputs.build-flags }}
+        run: docker build $BUILD_FLAGS -t tulip-repro .
       - name: Check the image runs the locked dependencies
         run: |
           docker run --rm -i tulip-repro python - <<'PY'
@@ -481,9 +484,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Pull the base images
+        id: base
         run: python3 .github/scripts/pull_base_images.py Dockerfile.serve
       - name: Build the serving image
-        run: docker build -f Dockerfile.serve -t tulip-serve .
+        env:
+          BUILD_FLAGS: ${{ steps.base.outputs.build-flags }}
+        run: docker build $BUILD_FLAGS -f Dockerfile.serve -t tulip-serve .
       - name: Check the image runs the locked dependencies
         run: |
           docker run --rm -i tulip-serve python - <<'PY'

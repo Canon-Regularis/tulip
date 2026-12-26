@@ -161,6 +161,27 @@ The weekly [canary](#the-canary) tests the newest releases instead.
   so a routine bump cannot bring one in before then. Security updates skip the
   cooldown and arrive at once.
 
+### Docker base image
+
+Both Dockerfiles build from `python:3.12-slim`, pinned by digest, so a commit always
+builds on the same image. The tag moves when the image is rebuilt, for example with
+Debian security fixes. Once the newest rebuild has been out for a week, Dependabot
+opens one PR that updates the digest in both files, and CI's docker jobs build and test
+the images on it. An open PR does not follow later rebuilds, so merge it soon, or
+comment `@dependabot recreate` on it to have it checked again.
+
+Dependabot does not propose a newer Python. To move to one, change the tag and the
+digest on all four `FROM` lines. Docker follows the digest and ignores the tag, so a
+new tag alone changes nothing. This prints the digest of a tag, for every platform:
+
+```bash
+docker buildx imagetools inspect python:3.13-slim --format '{{.Manifest.Digest}}'
+```
+
+CI gets the pinned image from AWS's or Google's mirror first, because Docker Hub limits
+how often GitHub's runners can pull (`.github/scripts/pull_base_images.py`). A local
+`docker build` pulls it from Docker Hub.
+
 ### Pre-commit hooks
 
 The ruff and mypy hooks run the versions in `uv.lock`, the same as CI, whatever your

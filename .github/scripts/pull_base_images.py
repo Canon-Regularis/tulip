@@ -1,19 +1,19 @@
-"""Pull a Dockerfile's base images before ``docker build``, retrying and falling back to mirrors.
+"""Pull a Dockerfile's base images before ``docker build``, from mirrors, with retries.
 
 GitHub's hosted runners share IP addresses, so anonymous pulls from a public
 registry sometimes get ``429 Too Many Requests`` and fail the build before any
-code runs. This script pulls every base image the Dockerfile names first. For
-an official library image (such as ``python``) it tries the image's own
-registry, then the same image on Google's Docker Hub mirror, then on Docker Hub
-itself. If every source fails, it waits and goes round again, with backoff. A
-fallback image is tagged with the name the Dockerfile uses, and ``docker build``
-(without ``--pull``) then takes it from the local image store without asking
-the registry again.
+code runs. This script pulls every base image the Dockerfile names first. An
+official library image (such as ``python``) comes from AWS's mirror of Docker
+Hub, then Google's, then Docker Hub itself. If every source fails, it waits and
+goes round again, with backoff. An image pinned by digest is the same one
+wherever it comes from, because Docker checks the digest.
 
-Some base images are left for ``docker build`` to pull: one written with an
-ARG (``FROM ${BASE}``), which only the build can resolve. A digest-pinned image
-(``image@sha256:...``) is retried but has no fallback, because Docker cannot
-tag a digest reference.
+The build has to be told where each image came from, or it asks the registry the
+Dockerfile names. The script prints the ``--build-context`` flags that do this,
+and in GitHub Actions also sets them as the step output ``build-flags``.
+
+A base image written with an ARG (``FROM ${BASE}``) is left for ``docker build``
+to pull, because only the build can resolve it.
 
 Exit codes: 0 every base image is present, 1 an image could not be pulled from
 any source, 2 the Dockerfile could not be read or names no base image, or
@@ -34,9 +34,12 @@ from pathlib import Path
 # Seconds to wait before each further round over the sources.
 BACKOFF = (10, 30, 60)
 
-# Registry prefixes that hold Docker Hub's official library images.
-_LIBRARY_PREFIXES = ("public.ecr.aws/docker/library/", "docker.io/library/")
-_MIRRORS = ("mirror.gcr.io/library/", "docker.io/library/")
+# Where Docker Hub's official library images can be pulled from, in order.
+_LIBRARY_REGISTRIES = (
+    "public.ecr.aws/docker/library/",
+    "mirror.gcr.io/library/",
+    "docker.io/library/",
+)
 
 # docker pull errors that another try of the same source will not fix.
 _PERMANENT = ("invalid reference format", "manifest unknown", "not found", "pull access denied")
@@ -104,19 +107,18 @@ def base_images(dockerfile_text: str) -> list[str]:
     return images
 
 
-def sources(image: str) -> list[str]:
-    """Where to pull ``image`` from, in order: itself, then any mirror of it.
-
-    A digest-pinned image has no mirrors, because a fallback could not be
-    tagged with its name.
-    """
-    if "@" in image:
-        return [image]
-    for prefix in _LIBRARY_PREFIXES:
+def _library_name(image: str) -> str | None:
+    """``image`` without its registry if it is an official library image, else None."""
+    for prefix in (*_LIBRARY_REGISTRIES, "library/"):
         if image.startswith(prefix):
-            name = image.removeprefix(prefix)
-            return [image, *(m + name for m in _MIRRORS if m + name != image)]
-    return [image]
+            return image.removeprefix(prefix)
+    return None if "/" in image else image
+
+
+def sources(image: str) -> list[str]:
+    """Where to pull ``image`` from, in order. Any tag and digest stay on every one."""
+    name = _library_name(image)
+    return [image] if name is None else [prefix + name for prefix in _LIBRARY_REGISTRIES]
 
 
 def pull(
@@ -125,17 +127,15 @@ def pull(
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
     annotate: bool = False,
-) -> bool:
-    """Pull ``image`` from its first reachable source, tagging a fallback with its name.
+) -> str | None:
+    """Pull ``image`` from its first reachable source and return that source, or None.
 
     Each round tries every source still worth trying, in order, so a rate-limited
-    registry falls back to a mirror at once. A source whose error is permanent
+    registry falls back to the next at once. A source whose error is permanent
     (a bad reference, an unknown image) is not tried again.
     """
-    if "$" in image:
-        log(f"leaving {image} for docker build to resolve")
-        return True
-    remaining = sources(image)
+    candidates = sources(image)
+    remaining = list(candidates)
     failures: list[str] = []
     for attempt, wait in enumerate((0, *BACKOFF)):
         if not remaining:
@@ -151,20 +151,25 @@ def pull(
                 if any(marker in reason.lower() for marker in _PERMANENT):
                     remaining.remove(source)
                 continue
-            if source == image:
-                log(f"pulled {image}")
-                return True
-            tagged = run(["docker", "tag", source, image])
-            if tagged.returncode != 0:
-                failures.append(f"docker tag {source} {image}: {_last_line(tagged)}")
-                remaining.remove(source)
-                continue
-            log(annotated("warning", f"{image} was unavailable; pulled {source} instead", annotate))
-            return True
+            if source == candidates[0]:
+                log(f"pulled {source}")
+            else:
+                message = f"{candidates[0]} was unavailable; pulled {source} instead"
+                log(annotated("warning", message, annotate))
+            return source
     counts = {failure: failures.count(failure) for failure in failures}
     tried = "; ".join(f"{f} (x{n})" if n > 1 else f for f, n in counts.items())
     log(annotated("error", f"could not pull {image} from any source ({tried})", annotate))
-    return False
+    return None
+
+
+def build_flags(pulled: dict[str, str]) -> str:
+    """The ``docker build`` flags that make each FROM image use the source it came from."""
+    return " ".join(
+        f"--build-context={image}=docker-image://{source}"
+        for image, source in pulled.items()
+        if source != image
+    )
 
 
 def annotated(level: str, message: str, annotate: bool) -> str:
@@ -202,11 +207,28 @@ def main(argv: list[str] | None = None) -> int:
         images = base_images(text)
         if not images:
             raise PullError(f"{args.dockerfile} names no base image to pull")
-        pulled = [pull(image, _docker, annotate=annotate) for image in images]
+        pulled: dict[str, str] = {}
+        failed = False
+        for image in images:
+            if "$" in image:
+                print(f"leaving {image} for docker build to resolve")
+                continue
+            source = pull(image, _docker, annotate=annotate)
+            if source is None:
+                failed = True
+            else:
+                pulled[image] = source
     except PullError as exc:
         print(annotated("error", str(exc), annotate))
         return 2
-    return 0 if all(pulled) else 1
+    if failed:
+        return 1
+    flags = build_flags(pulled)
+    print(f"docker build flags: {flags}")
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with Path(output).open("a", encoding="utf-8") as handle:
+            handle.write(f"build-flags={flags}\n")
+    return 0
 
 
 if __name__ == "__main__":
