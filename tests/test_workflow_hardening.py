@@ -125,7 +125,8 @@ def test_publishing_workflows_restore_no_cache(name: str) -> None:
         with_ = dict(step.get("with") or {})
         if uses.startswith("astral-sh/setup-uv@"):
             # Its cache is on unless a step turns it off.
-            assert with_.pop("enable-cache", None) is False, f"{name}: {uses} restores a cache"
+            enable_cache = with_.pop("enable-cache", None)
+            assert enable_cache is False, f"{name}: {uses} restores a cache"
         # setup-python's `cache` and the like.
         cache_keys = [key for key in with_ if "cache" in str(key)]
         assert not cache_keys, f"{name}: {uses} sets {cache_keys}"
