@@ -46,7 +46,6 @@ if TYPE_CHECKING:
     from types import ModuleType
 
     import folium
-    from branca.element import Figure
 
     from tulip.core.types import Prediction
     from tulip.viz.basemap import Basemap
