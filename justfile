@@ -4,7 +4,13 @@
 # so "it passed locally" means something.
 #
 #   just            # list recipes
-#   just check      # everything CI gates on
+#   just install    # set up .venv; run it again when uv.lock changes
+#   just check      # every CI job except `build` and those listed below
+#   just build      # CI's `build` job
+#
+# These CI jobs have no recipe, because they need repeated benchmark runs, another
+# Python environment or Docker: repro, minimum, docker, docker-serve.
+# tests/test_justfile.py fails when a CI job is neither run here nor listed above.
 #
 # Install: https://github.com/casey/just
 
@@ -13,6 +19,9 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 # The project is developed on Windows and tested on Linux in CI.
 py := if os_family() == "windows" { ".venv\\Scripts\\python.exe" } else { ".venv/bin/python" }
 
+# import-linter has no `python -m` form, so its command is called by path.
+lint-imports := if os_family() == "windows" { ".venv\\Scripts\\lint-imports.exe" } else { ".venv/bin/lint-imports" }
+
 # The extra set CI installs. torch-backed extras (transformers/speech) are
 # omitted deliberately: their tests skip via pytest.importorskip.
 extras := "--extra dev --extra boosting --extra viz --extra explain --extra serve --extra hf --extra audio"
@@ -20,11 +29,12 @@ extras := "--extra dev --extra boosting --extra viz --extra explain --extra serv
 _default:
     @just --list
 
-# Install the package and the CI extra set into ./.venv, at the versions uv.lock
-# pins (what CI tests with). --inexact keeps anything else installed there.
+# The versions are the ones uv.lock pins, which CI tests with. --inexact keeps
+# anything else installed there.
+# Install the package, the CI extra set and the docs tools into ./.venv
 install:
     {{ py }} -m pip install --quiet "uv==0.12.0"
-    {{ py }} -m uv sync --locked --inexact {{ extras }}
+    {{ py }} -m uv sync --locked --inexact {{ extras }} --extra docs
 
 # Format sources in place
 fmt:
@@ -37,6 +47,14 @@ fmt-check:
 # Lint
 lint:
     {{ py }} -m ruff check src tests .github/scripts
+
+# Fail if a module breaks the layered-import contracts in .importlinter
+imports:
+    {{ lint-imports }}
+
+# Audit the GitHub workflows. Set GH_TOKEN to include the online audits, as CI does
+workflows:
+    {{ py }} -m uv tool run zizmor@1.33.1 .github/
 
 # Type-check (blocking in CI)
 typecheck:
@@ -68,8 +86,16 @@ audit:
     {{ py }} -m pip install --quiet "uv==0.12.0"
     {{ py }} .github/scripts/audit_lock.py
 
-# Everything CI gates on, in CI's order
-check: fmt-check lint typecheck lock-check cov
+# Fail if CITATION.cff or .zenodo.json disagrees with pyproject.toml
+cite:
+    {{ py }} -m tulip.cli.app cite --check
+
+# Build the docs site into site/; fails on a broken link or API reference
+docs:
+    {{ py }} -m mkdocs build --strict
+
+# Every CI job except `build` and those the header lists, quick ones first
+check: fmt-check lint imports workflows typecheck lock-check cite docs cov
 
 # Write the generated synthetic corpus to data/raw/synthetic
 synth:
@@ -79,8 +105,9 @@ synth:
 bench:
     {{ py }} -m tulip.cli.app leaderboard benchmarks/suite.yaml --out benchmarks/results
 
-# Build a wheel and smoke-test it (what the CI `build` job does)
+# Build the package, then check the wheel in a clean environment (CI's `build` job)
 build:
     {{ py }} -m pip install --quiet build twine
     {{ py }} -m build
     {{ py }} -m twine check dist/*
+    {{ py }} .github/scripts/check_wheel.py

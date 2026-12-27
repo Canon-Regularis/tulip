@@ -84,8 +84,8 @@ def test_the_job_installs_exactly_the_locked_versions(workflow: str, job: str) -
 
 
 def test_no_other_ci_job_installs_the_project() -> None:
-    # Outside the locked jobs, pip may install only packaging tools and the wheel
-    # that the test below checks, whatever form the command takes.
+    # Outside the locked jobs, pip may install only packaging tools, whatever form
+    # the command takes. The build job's wheel is checked by the test below.
     for name, job in _load("ci.yml")["jobs"].items():
         if ("ci.yml", name) in _LOCKED_JOBS:
             continue
@@ -93,17 +93,14 @@ def test_no_other_ci_job_installs_the_project() -> None:
             if "pip install" in line or "uv sync" in line:
                 if name == "minimum" and line.startswith("uv pip install "):
                     continue  # tests/test_minimum_versions.py checks these
-                allowed = line == "pip install build twine" or "--constraint" in line
+                allowed = line == "pip install build twine"
                 assert allowed, f"{name}: {line}: list the job in _LOCKED_JOBS and use `uv sync`"
 
 
 def test_the_built_wheel_is_checked_with_the_locked_versions() -> None:
-    (smoke,) = (run for run in _runs(_steps("ci.yml", "build")) if "dist/*.whl" in run)
-    export = re.search(r"^uv export --locked .*--output-file (\S+)$", smoke, flags=re.MULTILINE)
-    assert export
-    install = next(line for line in smoke.splitlines() if "pip install" in line)
-    assert f"--constraint {export.group(1)} dist/*.whl" in install
-    assert smoke.index("uv export") < smoke.index(install)
+    # tests/test_check_wheel.py checks that the script installs them.
+    runs = _runs(_steps("ci.yml", "build"))
+    assert runs.index("python .github/scripts/check_wheel.py") > runs.index("python -m build")
 
 
 @pytest.mark.parametrize(("workflow", "job"), _uv_jobs())
@@ -160,7 +157,8 @@ def test_just_install_matches_the_ci_test_job() -> None:
     assert extras
     assert set(_EXTRA_FLAG.findall(extras.group(1))) == _LOCKED_JOBS["ci.yml", "test"]
     recipe = justfile.split("\ninstall:\n", 1)[1].split("\n\n", 1)[0]
-    assert "uv sync --locked --inexact {{ extras }}" in recipe
+    # `just docs` needs the docs tools, which the test job does not install.
+    assert "uv sync --locked --inexact {{ extras }} --extra docs\n" in f"{recipe}\n"
 
 
 def test_the_extras_exist() -> None:
