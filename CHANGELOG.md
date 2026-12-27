@@ -107,6 +107,12 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- `tulip robustness` measures only the dialect rewrites. Above level 0,
+  `dialect_intensity_dial` and `standardize` also lowercased the whole text and
+  dropped its punctuation, so the slope and breakdown level mixed the two effects.
+  They now change only the letters the rules cover. Scores for these two from
+  earlier runs are not comparable, and `augment_samples`, which uses the same code,
+  now keeps case and punctuation in its copies.
 - `tulip serve --registry` and `tulip registry push` hash the stored artifact
   first, and refuse it if its bytes no longer match the digest the registry
   recorded. Before, a model edited or damaged after it was added was unpickled

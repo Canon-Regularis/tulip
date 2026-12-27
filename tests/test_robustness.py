@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -10,8 +11,9 @@ import numpy as np
 import pytest
 
 from conftest import make_manifest_experiment_config, make_samples, write_manifest_corpus
+from tulip.config.schemas import ComponentConfig
 from tulip.data.augment import augment_samples
-from tulip.features.text._tokenize import word_tokens
+from tulip.features.text._tokenize import map_word_tokens, word_tokens
 from tulip.features.text.dialect_intensity import DialectIntensityExtractor
 from tulip.features.text.phonological_rules import (
     apply_rules,
@@ -38,6 +40,21 @@ if TYPE_CHECKING:
 # produces detectable dialectal reflexes and the intensity extractor sees them.
 _SOFT_LABIAL_TEXT = " ".join(["piwo wiosna miasto bialy pies"] * 20)
 _ALL_NAMES = ("asr_noise", "dialect_intensity_dial", "standardize", "typo_noise")
+_REWRITERS = ("dialect_intensity_dial", "standardize")
+
+# Case, punctuation, digits and spacing that a rewrite must leave alone, around
+# standard and dialectal words the rules cover and words they do not.
+_SURFACE_TEXT = ' "Pisać", MÓWIĆ!  Dom-w Dżungli; na nogach (2 psy)…\n\tPSIWO, Kobzieta? r2d2 OK. '
+
+# Digits never occur inside a word token, so this rule never applies.
+_NO_MATCH_RULES = """\
+version: 1
+rules:
+  - name: never
+    detectable: true
+    where: anywhere
+    map: {"1": "2"}
+"""
 
 
 def _overall_intensity(text: str) -> float:
@@ -76,6 +93,91 @@ def test_dial_level_one_equals_apply_rules() -> None:
     text = "piwo wiosna miasto bialy pies"
     result = dial.perturb(text, level=1.0, rng=np.random.default_rng(0))
     assert result == apply_rules(text)
+    # On a text with case and punctuation the words are the same ones.
+    result = dial.perturb(_SURFACE_TEXT, level=1.0, rng=np.random.default_rng(0))
+    assert word_tokens(result, lowercase=True) == apply_rules(_SURFACE_TEXT).split()
+
+
+def test_standardize_level_one_equals_normalize_to_standard() -> None:
+    standardize = PERTURBATIONS.create("standardize")
+    result = standardize.perturb(_SURFACE_TEXT, level=1.0, rng=np.random.default_rng(0))
+    assert word_tokens(result, lowercase=True) == normalize_to_standard(_SURFACE_TEXT).split()
+
+
+@pytest.mark.parametrize("name", _REWRITERS)
+@pytest.mark.parametrize("level", [0.25, 1.0])
+def test_a_rewrite_changes_only_what_the_rules_change(name: str, level: float) -> None:
+    # The gap between level 0 and any other level must come from the rules alone,
+    # so everything they do not cover comes back as it was.
+    text = _SURFACE_TEXT * 20
+    perturbed = PERTURBATIONS.create(name).perturb(text, level=level, rng=np.random.default_rng(0))
+    assert re.split(r"[^\W\d_]+", perturbed) == re.split(r"[^\W\d_]+", text)
+
+    canonical = apply_rules if name == "dialect_intensity_dial" else normalize_to_standard
+    changed = 0
+    for before, after in zip(word_tokens(text), word_tokens(perturbed), strict=True):
+        if after != before:
+            changed += 1
+            assert after.lower() == canonical(before) != before.lower()
+    assert changed, "the rules changed nothing, so this tested nothing"
+
+
+@pytest.mark.parametrize("name", _REWRITERS)
+def test_a_text_no_rule_covers_is_unchanged_at_every_level(name: str) -> None:
+    text = 'Dom, KOT!  "Rok" (2 osoby)…\n'
+    for level in (0.25, 0.5, 1.0):
+        perturbed = PERTURBATIONS.create(name).perturb(
+            text, level=level, rng=np.random.default_rng(0)
+        )
+        assert perturbed == text
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "expected"),
+    [
+        ("dialect_intensity_dial", "piwo Piwo PIWO", "psiwo Psiwo PSIWO"),
+        ("dialect_intensity_dial", "Żaba Ż Dżem DŻEM", "Zaba Z Dzem DZEM"),
+        ("dialect_intensity_dial", "Czego CZEGO", "Cego CEGO"),
+        ("dialect_intensity_dial", "McWiatr iPIsk", "McWziatr iPsIsk"),
+        ("standardize", "psiwo Psiwo PSIWO McWziatr", "piwo Piwo PIWO McWiatr"),
+        # The capital I with a dot lowercases to two characters.
+        ("dialect_intensity_dial", "İstanbul İpiwo", "İstanbul i\u0307psiwo"),
+    ],
+)
+def test_a_rewritten_token_keeps_its_case(name: str, text: str, expected: str) -> None:
+    perturbed = PERTURBATIONS.create(name).perturb(text, level=1.0, rng=np.random.default_rng(0))
+    assert perturbed == expected
+
+
+@pytest.mark.parametrize(
+    ("mapping", "text", "expected"),
+    [
+        ("ha: a", "Hala hala HALA", "Ala ala ALA"),
+        ("o: ło", "Okno okno OKNO O", "Łokno łokno ŁOKNO Ło"),
+    ],
+    ids=["dropped", "added"],
+)
+def test_a_rule_that_moves_the_first_letter_keeps_one_capital(
+    mapping: str, text: str, expected: str, tmp_path: Path
+) -> None:
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        f"version: 1\nrules:\n  - {{name: first, where: initial, map: {{{mapping}}}}}\n",
+        encoding="utf-8",
+    )
+    dial = PERTURBATIONS.create("dialect_intensity_dial", rules_path=rules)
+    assert dial.perturb(text, level=1.0, rng=np.random.default_rng(0)) == expected
+
+
+def test_map_word_tokens_replaces_the_tokens_word_tokens_returns() -> None:
+    seen: list[str] = []
+
+    def bracket(token: str) -> str:
+        seen.append(token)
+        return f"<{token}>"
+
+    assert map_word_tokens(" Zażółć, r2d2_x!\n", bracket) == " <Zażółć>, <r>2<d>2_<x>!\n"
+    assert seen == word_tokens(" Zażółć, r2d2_x!\n")
 
 
 @pytest.mark.parametrize("name", _ALL_NAMES)
@@ -236,6 +338,29 @@ def test_run_robustness_deterministic_and_degrades(
     # Clean is at least as good as the worst perturbed cell, within noise.
     worst = min(cell.f1_macro for cell in curve.cells)
     assert first.baseline.f1_macro >= worst - 0.1
+
+
+@pytest.mark.parametrize("name", _REWRITERS)
+def test_a_sweep_with_no_rewrites_is_flat(
+    name: str, sweep_config: ExperimentConfig, tmp_path: Path
+) -> None:
+    # The model reads case and punctuation, so losing either would move its score.
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(_NO_MATCH_RULES, encoding="utf-8")
+    texts = {"podhale": "Tak!", "silesia": "Tak?", "kurpie": "TAK?"}
+    samples = [
+        sample.model_copy(update={"text": texts.get(str(sample.labels.dialect), "Tak")})
+        for sample in make_samples(repeats=6)
+    ]
+    features = [ComponentConfig(name="char_tfidf", params={"lowercase": False, "min_df": 1})]
+    config = sweep_config.model_copy(update={"features": features})
+    spec = PerturbationConfig(name=name, params={"rules_path": str(rules)})
+    report = run_robustness(config, perturbations=[spec], samples=samples)
+    (curve,) = report.curves
+    assert report.baseline.f1_macro > 0.9, "the model must have learned the case and punctuation"
+    assert {cell.f1_macro for cell in curve.cells} == {report.baseline.f1_macro}
+    assert curve.degradation_slope == 0.0
+    assert curve.breakdown_level is None
 
 
 def test_perturbation_config_rejects_bad_levels() -> None:

@@ -5,17 +5,21 @@ Polish phonological rules, so they are real moves along the standard-to-dialect
 axis rather than generic noise:
 
 * ``dialect_intensity_dial`` rewrites a seeded fraction of tokens from standard
-  towards dialectal, using the forward rules. At level 1 it equals
+  towards dialectal, using the forward rules. At level 1 its words are those of
   :func:`~tulip.features.text.phonological_rules.apply_rules`.
 * ``standardize`` rewrites a seeded fraction back towards standard, using the
   reverse of the detectable rules.
 
-Two are channel stressors on the raw surface, which preserve case and
-punctuation:
+Two are channel stressors on the raw surface:
 
 * ``asr_noise`` drops or confuses Polish diacritics, mimicking a transcription
   channel.
 * ``typo_noise`` substitutes keyboard-adjacent letters.
+
+All four preserve case, punctuation and spacing, so a score that moves with the
+level moves because of the stressor and not because the text was also normalised.
+The one exception is a two-letter ``asr_noise`` variant, which is title-cased even
+in an all-capitals word (``MĄKA`` to ``MOmKA``).
 
 Every perturbation is deterministic given its ``rng``. Level 0 is identity for
 all of them, so a sweep's level-0 cell equals the clean baseline.
@@ -23,6 +27,7 @@ all of them, so a sweep's level-0 cell equals the clean baseline.
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from tulip.robustness.registry import PERTURBATIONS
@@ -60,16 +65,50 @@ def _rewrite_fraction(
     *,
     reverse: bool,
 ) -> str:
-    """Rewrite a seeded fraction of tokens through the rules, forward or reverse."""
-    from tulip.features.text._tokenize import word_tokens
+    """Rewrite a seeded fraction of tokens through the rules, forward or reverse.
 
-    rewritten = []
-    for token in word_tokens(text, lowercase=True):
-        if rng.random() < level:
-            for rule in rules:
-                token = rule.normalize_token(token) if reverse else rule.apply_token(token)
-        rewritten.append(token)
-    return " ".join(rewritten)
+    Only the letters a rule changes are touched. The rules match lowercase tokens,
+    so each token is lowercased for them and its case is put back afterwards.
+    """
+    from tulip.features.text._tokenize import map_word_tokens
+
+    def rewrite(token: str) -> str:
+        if rng.random() >= level:
+            return token
+        rewritten = lowered = token.lower()
+        for rule in rules:
+            rewritten = rule.normalize_token(rewritten) if reverse else rule.apply_token(rewritten)
+        return token if rewritten == lowered else _restore_case(rewritten, token)
+
+    return map_word_tokens(text, rewrite)
+
+
+def _restore_case(rewritten: str, token: str) -> str:
+    """Give ``rewritten``, made from the lowercase form of ``token``, the case of ``token``.
+
+    Letters the rewrite kept take their own case back. New letters are upper case in
+    an all-capitals token (``PIWO`` to ``PSIWO``) and lowercase in any other, except
+    that a token starting with a capital still does (``Żaba`` to ``Zaba``).
+    """
+    lowered = token.lower()
+    # A few letters, such as the Turkish dotted capital I, lowercase to two
+    # characters. The positions then no longer line up, so the result stays lowercase.
+    if token == lowered or len(token) != len(lowered):
+        return rewritten
+    all_capitals = token.isupper() and len(token) > 1
+    # The first capital belongs to the start of the word, whichever letter ends up
+    # there, so it is taken off here and put back on the result.
+    kept = token if all_capitals else lowered[0] + token[1:]
+    pieces = []
+    matcher = SequenceMatcher(None, lowered, rewritten, autojunk=False)
+    for tag, start, end, new_start, new_end in matcher.get_opcodes():
+        if tag == "equal":
+            pieces.append(kept[start:end])
+        else:
+            new = rewritten[new_start:new_end]
+            pieces.append(new.upper() if all_capitals else new)
+    restored = "".join(pieces)
+    return restored[:1].upper() + restored[1:] if token[0].isupper() else restored
 
 
 def _substitute(
@@ -101,8 +140,9 @@ class _RuleRewriter:
 
     Both directions load the phonological rules identically and rewrite a seeded
     fraction of tokens through them; a subclass sets :attr:`_reverse` to choose
-    the direction (forward towards dialectal, or reverse towards standard). Level 0
-    is identity.
+    the direction (forward towards dialectal, or reverse towards standard). Tokens
+    no rule changes, and everything between tokens, stay as they are at any level.
+    Level 0 is identity.
     """
 
     _reverse: bool = False
@@ -123,9 +163,9 @@ class DialectIntensityDial(_RuleRewriter):
     """Rewrite a seeded fraction of tokens standard towards dialectal.
 
     At ``level`` p each token is rewritten with probability p through every
-    forward rule. Level 0 is identity; level 1 rewrites every token, matching
-    :func:`~tulip.features.text.phonological_rules.apply_rules`. The rewrite
-    lowercases and drops punctuation, the same canonicalisation the rules use.
+    forward rule. Level 0 is identity; level 1 rewrites every token into the same
+    words as :func:`~tulip.features.text.phonological_rules.apply_rules`, which
+    also lowercases the text and drops its punctuation. This keeps both.
     """
 
 
@@ -135,8 +175,9 @@ class Standardize(_RuleRewriter):
 
     The reverse of :class:`DialectIntensityDial`, using the reverse of the
     detectable rules; mergers are left untouched because they cannot be
-    reversed. At level 1 it approaches
-    :func:`~tulip.features.text.phonological_rules.normalize_to_standard`.
+    reversed. At level 1 it gives the same words as
+    :func:`~tulip.features.text.phonological_rules.normalize_to_standard`, with the
+    text's case and punctuation kept.
     """
 
     _reverse = True
