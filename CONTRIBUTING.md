@@ -12,10 +12,10 @@ Thanks for considering a contribution! Everyone taking part follows the
 3. Every change ships with tests; optional-dependency tests must skip cleanly
    when the extra is absent.
 4. Before opening a PR: `ruff format`, `ruff check`, `mypy`, `lint-imports`,
-   and `pytest` must pass. `just check` runs most of them, and
-   `pre-commit install` runs ruff on every commit, and mypy when files under
-   `src/` change, both at the versions CI uses. The pull request template
-   lists the full checklist.
+   and `pytest` must pass. `just check` runs them all, with the docs build and
+   CI's other quick checks. `pre-commit install` runs ruff on every commit, and
+   mypy when files under `src/` change, both at the versions CI uses. The pull
+   request template lists the full checklist.
 5. Dataset contributions must respect source licences.
 
 Open an issue with one of the forms: a bug report (with the output of

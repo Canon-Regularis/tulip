@@ -10,8 +10,8 @@ Closes #
 
 ## Checklist
 
-`just check` runs the formatting, lint, type, lock and test checks in CI's
-order. `lint-imports` and the docs build run separately.
+`just check` runs every command below, and `just build` checks the package. A few
+CI jobs have no recipe; the justfile lists them.
 
 - [ ] `ruff format --check src tests .github/scripts` and
       `ruff check src tests .github/scripts` pass

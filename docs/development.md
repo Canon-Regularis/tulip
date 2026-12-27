@@ -19,9 +19,10 @@ uv sync --locked --extra dev --extra boosting --extra viz --extra explain --extr
 ```
 
 This also removes packages from `.venv` that these extras do not need. Add
-`--inexact` to keep them. `just install` runs the same command with `--inexact`.
-It and some other `just` recipes need pip in `.venv`, so make that one with
-`python -m venv .venv` first. A `.venv` that `uv sync` created has no pip.
+`--inexact` to keep them. `just install` runs the same command with `--inexact`, and
+adds `--extra docs` for the docs build. It and some other `just` recipes need pip in
+`.venv`, so make that one with `python -m venv .venv` first. A `.venv` that `uv sync`
+created has no pip.
 
 ## Everyday commands
 
@@ -32,6 +33,17 @@ python -m ruff format src tests     # format
 python -m ruff check src tests      # lint (--fix for autofixes)
 python -m mypy                      # type check (config in pyproject.toml)
 ```
+
+With [just](https://github.com/casey/just) installed, two recipes run what CI runs:
+
+- `just check` runs the formatting, lint, import contract, workflow, type, lock,
+  citation, docs and test checks. It stops at the first failure.
+- `just build` builds the package and checks the wheel in a clean environment.
+
+Run `just install` first, and again when `uv.lock` changes, so that `.venv` holds the
+versions CI uses. CI's `repro`, `minimum`, `docker` and `docker-serve` jobs have no
+recipe, because they need repeated benchmark runs, another Python environment or
+Docker.
 
 Pull requests skip the slow tests, and run the heavy extras only at their
 [minimum versions](#minimum-versions). The `Extras` workflow

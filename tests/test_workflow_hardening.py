@@ -151,6 +151,8 @@ def test_ci_audits_the_workflows_with_a_pinned_zizmor() -> None:
     assert match, audit["run"]
     guide = (_ROOT / "docs" / "development.md").read_text(encoding="utf-8")
     assert f"uvx zizmor@{match.group(1)} .github/" in guide
+    justfile = (_ROOT / "justfile").read_text(encoding="utf-8")
+    assert f"uv tool run zizmor@{match.group(1)} .github/\n" in justfile
     assert audit["env"] == {"GH_TOKEN": "${{ github.token }}"}
 
 
