@@ -619,9 +619,11 @@ test split perturbed at each level of each perturbation, returning a
 self-register in `PERTURBATIONS` (built from `core.registry.Registry`, so the
 frozen `features/registries.py` is untouched): `dialect_intensity_dial` and
 `standardize` rewrite a seeded fraction of tokens through the phonological rules
-(`apply_rules` / `normalize_to_standard`), so a level is a real move along the
-standard-to-dialect axis; `asr_noise` and `typo_noise` stress the surface. Level
-0 is identity for every perturbation, so a curve anchors at the clean baseline.
+(the ones behind `apply_rules` and `normalize_to_standard`), so a level is a real
+move along the standard-to-dialect axis; `asr_noise` and `typo_noise` stress the
+surface. Each changes only the letters it targets and leaves the rest of the text,
+with its case, punctuation and spacing, as it was. Level 0 is identity, so a curve
+anchors at the clean baseline and its slope measures the perturbation alone.
 Seeds derive from `(perturbation seed, level index)` and the report rounds to
 `ROBUSTNESS_FLOAT_DIGITS`, so `robustness-<name>.{md,json}` regenerate byte for
 byte. `data/augment.py` `augment_samples` reuses the same engine to grow a

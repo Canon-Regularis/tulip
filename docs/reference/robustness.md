@@ -34,6 +34,11 @@ Built-ins self-register in `PERTURBATIONS`: `dialect_intensity_dial` and
 `standardize` rewrite through the phonological rules; `asr_noise` and
 `typo_noise` stress the surface channel.
 
+A level is the share of tokens (for the rule rewrites) or letters (for the channel
+noise) that are drawn for a change. Everything else keeps its case, punctuation and
+spacing, so the gap between the clean score and any level is the effect of the
+perturbation alone. A token that is drawn but that no rule applies to stays as it is.
+
 ::: tulip.robustness.PERTURBATIONS
 
 ## Augmentation

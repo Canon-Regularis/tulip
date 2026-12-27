@@ -170,9 +170,9 @@ with a log-odds of
 Robustness asks how accuracy holds up as the dialect rewrite rules are applied to
 more of each text. On the untouched test texts the character model scores
 {{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].clean_f1 | f3 }}.
-Every rewritten level also lowercases the text and drops its punctuation, so the
-effect of the rewrites is read between rewritten levels rather than against the
-untouched texts. With a quarter of the eligible tokens rewritten the model scores
+The rewrites change only the letters the rules cover and keep each text's case,
+punctuation and spacing, so any difference from that score is their effect. With a
+quarter of the eligible tokens rewritten the model scores
 {{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=0.25].f1_macro | f3 }},
 and with every eligible token rewritten it scores
 {{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=1.0].f1_macro | f3 }}.
