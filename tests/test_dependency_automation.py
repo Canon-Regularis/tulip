@@ -8,9 +8,10 @@ against the committed boards: the repro job checks that two fresh runs agree,
 because matching the committed bytes depends on the platform. These tests read
 the committed files and catch it fast.
 
-They also keep ``dependabot.yml`` honest about two things Dependabot cannot
-handle on its own: packages ``uv.lock`` holds at more than one version, and dev
-tools that would otherwise arrive one PR each.
+They also keep ``dependabot.yml`` honest about what Dependabot cannot handle on
+its own: packages ``uv.lock`` holds at more than one version, dev tools that would
+otherwise arrive one PR each, and a Docker base image that should be refreshed
+without moving to a newer Python.
 """
 
 from __future__ import annotations
@@ -167,6 +168,20 @@ def test_every_dev_tool_is_grouped(uv_entry: dict[str, Any]) -> None:
     dev = [Requirement(spec).name for spec in _project()["optional-dependencies"]["dev"]]
     loose = [name for name in dev if not any(_matches(name, pattern) for pattern in patterns)]
     assert not loose, f"the dev-tooling group does not cover {loose}"
+
+
+def test_docker_updates_refresh_the_base_image_but_keep_its_python(
+    updates: list[dict[str, Any]],
+) -> None:
+    (entry,) = (entry for entry in updates if entry["package-ecosystem"] == "docker")
+    assert entry["directory"] == "/"
+    # Without this, Dependabot would move 3.12-slim to the newest Python's tag.
+    assert entry["ignore"] == [
+        {
+            "dependency-name": "python",
+            "update-types": ["version-update:semver-major", "version-update:semver-minor"],
+        }
+    ]
 
 
 def test_no_workflow_needs_the_old_lock_sync_token() -> None:

@@ -134,10 +134,16 @@ def test_the_lock_ships_in_the_image_and_uv_does_not(dockerfile: str) -> None:
     assert not any("uv==" in step or "uv export" in step for step in steps)
 
 
-def test_both_stages_use_the_same_base_image() -> None:
-    for dockerfile in _IMAGES:
-        bases = {stage.split("\n", 1)[0].split()[1] for stage in _stages(dockerfile)}
-        assert bases == {"public.ecr.aws/docker/library/python:3.12-slim"}
+def test_every_stage_uses_one_base_image_pinned_by_digest() -> None:
+    # The Docker Hub name, because Dependabot cannot list the tags on AWS's mirror
+    # reliably: https://github.com/dependabot/dependabot-core/issues/11921
+    bases = {
+        stage.split("\n", 1)[0].split()[1]
+        for dockerfile in _IMAGES
+        for stage in _stages(dockerfile)
+    }
+    (base,) = bases
+    assert re.fullmatch(r"python:3\.\d+-slim@sha256:[0-9a-f]{64}", base), base
 
 
 def test_the_reproduce_image_still_reproduces_by_default() -> None:
@@ -367,8 +373,14 @@ def test_each_job_pulls_its_base_images_right_before_building(
     assert len(builds) == 1
     build = _step_position(ci_jobs, job, builds[0]["name"])
     assert _step_position(ci_jobs, job, pull) == build - 1
-    # The build must take the pulled image from the local store: --pull would ask
-    # the registry again, and a buildx builder has its own store that lacks it.
+    # The build asks the registry in the Dockerfile unless these flags name the copy
+    # the pull step got.
+    (puller,) = (step for step in _steps(ci_jobs, job) if step.get("name") == pull)
+    output = f"${{{{ steps.{puller['id']}.outputs.build-flags }}}}"
+    assert builds[0]["env"] == {"BUILD_FLAGS": output}
+    assert str(builds[0]["run"]).startswith("docker build $BUILD_FLAGS ")
+    # That copy is in the local store: --pull would ask the registry again, and a
+    # buildx builder has its own store that lacks it.
     assert "--pull" not in str(builds[0]["run"])
     for step in _steps(ci_jobs, job):
         assert "buildx" not in str(step.get("run", "")) + str(step.get("uses", ""))

@@ -79,3 +79,20 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+
+  # The base image both Dockerfiles pin by digest. Its tag stays the same when it is
+  # rebuilt with security fixes, so only the digest shows that there is a new one.
+  # Moving to a newer Python is a deliberate edit, so those tags are ignored;
+  # without that, Dependabot would propose one instead of the rebuilt 3.12 image.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
