@@ -134,6 +134,15 @@ def test_pytest_runs_everything_and_fails_on_import_skips(steps: list[dict[str, 
     assert step.get("env", {}).get(FORBID_IMPORT_SKIPS_ENV) == "1"
 
 
+def test_the_run_records_shows_and_uploads_its_coverage(steps: list[dict[str, Any]]) -> None:
+    runs = _runs(steps)
+    (tests,) = (run for run in runs if run.startswith("pytest"))
+    assert "--cov=tulip" in tests and "--cov-report=xml" in tests
+    assert any("coverage report" in run and "$GITHUB_STEP_SUMMARY" in run for run in runs)
+    (upload,) = (s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact@"))
+    assert upload["with"]["path"] == "coverage.xml"
+
+
 def test_pull_requests_still_skip_the_slow_tests() -> None:
     steps = _load("ci.yml")["jobs"]["test"]["steps"]
     (pytest_run,) = (

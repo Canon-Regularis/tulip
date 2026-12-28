@@ -29,6 +29,7 @@ _LOCKED_JOBS: dict[tuple[str, str], set[str]] = {
     ("ci.yml", "lint"): {"dev"},
     ("ci.yml", "typecheck"): {"dev"},
     ("ci.yml", "test"): {"dev", "boosting", "viz", "explain", "serve", "hf", "audio"},
+    ("ci.yml", "coverage"): {"dev"},
     ("ci.yml", "repro"): {"audio"},
     ("ci.yml", "docs"): {"docs"},
     ("ci.yml", "metadata"): set(),

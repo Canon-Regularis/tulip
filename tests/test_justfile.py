@@ -20,7 +20,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _JUSTFILE = (_ROOT / "justfile").read_text(encoding="utf-8")
 
 #: The CI jobs with no recipe. The justfile's header lists them and says why.
-_NO_RECIPE = {"repro", "minimum", "docker", "docker-serve"}
+_NO_RECIPE = {"repro", "minimum", "docker", "docker-serve", "coverage"}
 
 #: How a recipe spells a command that CI calls by name, because CI activates the
 #: environment and a recipe does not. The first match applies.
@@ -33,7 +33,7 @@ _SPELLINGS = (
 )
 
 #: Options that change what a command prints or writes, never whether it passes.
-_OUTPUT_OPTIONS = (" --quiet", " --format=github", " --cov-report=xml")
+_OUTPUT_OPTIONS = (" --quiet", " --format=github")
 
 
 def _without_output_options(command: str) -> str:
