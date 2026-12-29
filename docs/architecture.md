@@ -459,6 +459,12 @@ any day but the tag's.
 - `cards.py`: `dataset_card` / `model_card` render byte-stable markdown from
   artifacts the toolkit already writes (`build_manifest.json`, `metadata.json`,
   `report_<split>.json`).
+- `model_card_spec.py`: `ModelCardSpec`, the YAML fields of a model card that no
+  artifact records (licence, intended use, data, limitations, ethics). Its fixed
+  notices rule out identifying or profiling people on every card, and
+  `require_publishable` refuses a spec that is not ready for the Hub.
+- `_prose_spec.py`: what the model-card spec and the datasheet spec share: the
+  YAML loader, the refusal of `TODO` placeholders, and the draft banner.
 
 ### tulip.pipeline (semi-supervised)
 
@@ -599,12 +605,14 @@ hashes to its digest, replacing a stored copy that no longer does.
 mismatch; `tulip serve --registry` and `push_to_hub` load or upload only through
 it.
 
-`hub.py`: `push_to_hub(registry, reference, repo_id=...)` publishes a resolved
+`hub.py`: `push_to_hub(registry, reference, repo_id=..., spec=...)` publishes a resolved
 entry to the Hugging Face Hub as one commit: the artifact directory unchanged
 (so a `snapshot_download` loads with `DialectClassifier.load`), a README
 rendered from the model card with the registry provenance (version, stage,
 digest, tag) and a warning that the model is a pickle to load only from a
-trusted publisher, and deletions of every other file but `.gitattributes`. It tags
+trusted publisher, and deletions of every other file but `.gitattributes`. The
+`ModelCardSpec` gives the README its licence and its hand-written sections, and an
+incomplete one is refused before the first Hub call. It tags
 that commit `<name>-<version>` (`hub_tag`), pins the README's usage snippet to
 the tag, refuses to move an existing tag unless forced, and records the push as
 a `HubPublication` on the registry entry. Credentials are resolved by

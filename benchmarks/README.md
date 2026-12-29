@@ -23,6 +23,8 @@ only someone holding the real corpora can produce them.
 | `suite.yaml` | The `LeaderboardSuite`: which configs to run, and which models to apply to each. |
 | `tracked_suite.yaml` | A `TrackedSuite`: one ranking per input modality (synthetic text and synthetic audio). See [The tracked board](#the-tracked-board-one-ranking-per-modality). |
 | `configs/*.yaml` | Runnable `ExperimentConfig`s (feature "tracks"), one benchmark run each. |
+| `datasheets/*.yaml` | The hand-written part of each corpus's datasheet (`tulip card datasheet --spec`). |
+| `model-cards/*.yaml` | The hand-written part of a model card: licence, intended use, data, limitations (`tulip card model --spec`, `tulip registry push --spec`). |
 | `results/<suite>/` | The committed artifacts (see below). |
 
 The competitor set is classical only (`naive_bayes`, `logistic_regression`,
