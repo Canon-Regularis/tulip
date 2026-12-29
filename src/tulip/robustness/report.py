@@ -2,7 +2,8 @@
 
 A robustness sweep trains one model, then scores it as the test inputs are
 perturbed along an intensity axis. The result is a grid of macro-F1 by
-perturbation and level, plus a clean baseline. These models own that grid.
+perturbation and level, plus a clean baseline. Every cell carries bootstrap
+intervals over the test texts. These models own that grid.
 
 Every config is a module-owned pydantic model, so nothing here is bolted onto
 the frozen ``ExperimentConfig``. The report serialises through
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from tulip._intervals import BootstrapSpec, IntervalScores, format_interval
 from tulip._serialize import round_floats, write_sorted_json
 
 if TYPE_CHECKING:
@@ -62,16 +64,12 @@ class PerturbationConfig(BaseModel):
         return levels
 
 
-class RobustnessCell(BaseModel):
+class RobustnessCell(IntervalScores):
     """One model score at one perturbation and one intensity level."""
-
-    model_config = ConfigDict(frozen=True)
 
     perturbation: str
     level: float = Field(ge=0.0, le=1.0)
     n: int = Field(ge=1)
-    accuracy: float = Field(ge=0.0, le=1.0)
-    f1_macro: float = Field(ge=0.0, le=1.0)
 
 
 class RobustnessCurve(BaseModel):
@@ -116,6 +114,7 @@ class RobustnessReport(BaseModel):
 
     model: str
     target: str
+    bootstrap: BootstrapSpec
     baseline: RobustnessCell
     curves: tuple[RobustnessCurve, ...]
 
@@ -125,20 +124,14 @@ class RobustnessReport(BaseModel):
 
         levels = sorted({level for curve in self.curves for level in curve.levels})
         headers = ("perturbation \\ level", *(format_metric(level, digits=2) for level in levels))
-        rows = [
-            (
-                curve.perturbation,
-                *(
-                    format_metric({cell.level: cell.f1_macro for cell in curve.cells}.get(level))
-                    for level in levels
-                ),
-            )
-            for curve in self.curves
-        ]
+        rows = []
+        for curve in self.curves:
+            shown = {cell.level: format_interval(cell.interval()) for cell in curve.cells}
+            rows.append((curve.perturbation, *(shown.get(level, "n/a") for level in levels)))
         title = f"# Robustness - {self.model} ({self.target})"
         note = (
-            f"Clean macro-F1: {format_metric(self.baseline.f1_macro)} "
-            f"over {self.baseline.n} samples"
+            f"Clean macro-F1: {format_interval(self.baseline.interval())} "
+            f"over {self.baseline.n} samples\n\n{self.bootstrap.describe()}"
         )
         return f"{title}\n\n{note}\n\n{markdown_table(headers, rows)}"
 
@@ -147,6 +140,7 @@ class RobustnessReport(BaseModel):
         payload = {
             "model": self.model,
             "target": self.target,
+            "bootstrap": self.bootstrap.model_dump(mode="json"),
             "baseline": self.baseline.model_dump(mode="json"),
             "curves": [
                 {

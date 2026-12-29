@@ -78,6 +78,12 @@ locks, model sidecars, and the registry index. It sits at the root, not in the f
 `utils/`, so `data`, `models`, `evaluation`, and `deploy` can all share it
 without a dependency cycle.
 
+`_intervals.py`, also at the root, is the one place a score gets its bootstrap
+interval. The significance report, the learning curve, the robustness sweep, and
+the cross-corpus reports share it, so an interval means the same thing in each,
+and the same predictions get the same interval as on the board. It needs only
+numpy and pydantic, so `robustness/report.py` stays light to import.
+
 `_distribution.py`, also at the root, is the one place that names the PyPI
 distribution, `tulip-dialect`. The import package stays `tulip`. `__version__`
 is read through that name, and the install hints are built from it.
@@ -332,9 +338,9 @@ marker lexicon. The lexicon-key to family reconciliation lives once in
 - `learning_curve.py`: `learning_curve(config, fractions=...)` trains the
   experiment's model on nested, stratified prefixes of the training split and
   scores each on the identical held-out test split, isolating training-set size
-  as the only moving part. One seeded per-class shuffle makes the fractions
-  nested and the `LearningCurveReport` deterministic and byte-stable. Surfaced
-  as `tulip learning-curve`.
+  as the only moving part. Every point carries bootstrap intervals. One seeded
+  per-class shuffle makes the fractions nested and the `LearningCurveReport`
+  deterministic and byte-stable. Surfaced as `tulip learning-curve`.
 - `active_loop.py`: `active_learning_loop(config, strategy=...)` closes the loop
   `active.py` only opens. It treats the training split as the pool and its gold
   labels as the oracle: a stratified seed set is labeled, then each round labels
@@ -453,7 +459,8 @@ any day but the tag's.
 - `error_analysis.py`: `error_report`: most-confused pairs, hard exemplars, and
   per-slice (source/speaker/length/modality) fairness metrics.
 - `cross_corpus.py`: `run_loco` (leave-one-corpus-out) and `transfer_matrix`
-  (full train-by-test grid), partitioned by `Sample.source`. This measures
+  (full train-by-test grid), partitioned by `Sample.source`, with a bootstrap
+  interval on every score and on the mean across corpora. This measures
   whether a model learned dialect or corpus artifacts. The pipeline imports are
   lazy, so there is no import cycle.
 - `cards.py`: `dataset_card` / `model_card` render byte-stable markdown from
@@ -519,7 +526,9 @@ adapter.
   truly novel, so the ground truth is built in, and reports known coverage,
   false-novelty and detection rates, and the novelty AUROC.
 - `crossval.py`: `run_cross_validation` runs grouped, stratified K-fold CV over
-  several seeds and aggregates each metric to a mean and a confidence interval.
+  several seeds and aggregates each metric to a mean and the range holding the
+  middle 95% of the fold scores. `cross_validate_models` compares several models
+  on the same folds, which `tulip crossval --model ... --out` saves as JSON.
   Folds are speaker-disjoint. The folding reuses sklearn's
   `StratifiedGroupKFold`.
 - `fusion/`: `MultimodalClassifier` fuses a text and an audio classifier via a
@@ -623,9 +632,9 @@ a `HubPublication` on the registry entry. Credentials are resolved by
 
 `run_robustness(config, *, perturbations)` trains one model, then re-scores the
 test split perturbed at each level of each perturbation, returning a
-`RobustnessReport` grid of macro-F1 by perturbation and level. Perturbations
-self-register in `PERTURBATIONS` (built from `core.registry.Registry`, so the
-frozen `features/registries.py` is untouched): `dialect_intensity_dial` and
+`RobustnessReport` grid of macro-F1, with bootstrap intervals, by perturbation and
+level. Perturbations self-register in `PERTURBATIONS` (built from
+`core.registry.Registry`, so the frozen `features/registries.py` is untouched): `dialect_intensity_dial` and
 `standardize` rewrite a seeded fraction of tokens through the phonological rules
 (the ones behind `apply_rules` and `normalize_to_standard`), so a level is a real
 move along the standard-to-dialect axis; `asr_noise` and `typo_noise` stress the

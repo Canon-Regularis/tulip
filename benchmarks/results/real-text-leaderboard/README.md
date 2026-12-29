@@ -41,19 +41,26 @@ here.
 ## The analyses (`analyses/`)
 
 The technical report quotes more than the board: learning curves, cross-corpus
-transfer, robustness, dialect contrasts, and subgroup fairness. Their aggregate
-JSON lives in `analyses/`, written by steps (g) to (k) of the runbook in
-`docs/guide/real-corpus.md`:
+transfer, robustness, dialect contrasts, subgroup fairness, and cross-validation.
+Their aggregate JSON lives in `analyses/`, written by steps (g) to (l) of the
+runbook in `docs/guide/real-corpus.md`:
 
-- `learning-curve-<config name>.json`: accuracy and macro F1 per training fraction.
-- `transfer-<config name>.json`: the train-corpus by test-corpus macro F1 matrix.
-- `robustness-<config name>.json`: accuracy and macro F1 per perturbation and level.
+- `learning-curve-<config name>.json`: accuracy and macro F1 per training fraction,
+  with their bootstrap intervals.
+- `transfer-<config name>.json`: the train-corpus by test-corpus macro F1 matrix,
+  with the interval of each cell and of the mean transfer score.
+- `robustness-<config name>.json`: accuracy and macro F1 per perturbation and level,
+  with their bootstrap intervals.
 - `contrast-<dialect>-<dialect>.json`: per-feature rates and log-odds for a dialect
   pair.
 - `fairness-<config name>.json`: written with `tulip analyze --aggregates-only`, so it
   holds the subgroup gaps, hierarchical credit, power, and per-slice metrics, and
   none of the per-sample examples, the risk-coverage curve, or a per-speaker slice.
   The disparity across speakers keeps its gap but not who was best or worst.
+- `crossval-<config name>.json`: each model's scores per fold and seed, with their
+  mean and range. Besides the two text configs there is one for the neural
+  experiment, `crossval-real-text-neural.json`, written by the GPU section of the
+  runbook.
 
 Every value is rounded to six decimals, and none of these files names a sample or
 a speaker.

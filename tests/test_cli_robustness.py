@@ -47,6 +47,15 @@ def test_robustness_command_runs_and_writes(config_path: Path, tmp_path: Path) -
     assert (out / "robustness-cli-robust.json").is_file()
 
 
+def test_a_long_row_is_printed_on_one_line(config_path: Path) -> None:
+    # Five levels with their intervals are wider than a terminal, and a wrapped row
+    # is no longer a markdown table once the output is redirected to a file.
+    result = runner.invoke(app, ["robustness", str(config_path)])
+    assert result.exit_code == 0, result.output
+    (row,) = (line for line in result.output.splitlines() if "| dialect_intensity_dial" in line)
+    assert row.count("[") == 5 and row.endswith("] |")
+
+
 def test_robustness_rejects_out_of_range_levels(config_path: Path) -> None:
     result = runner.invoke(app, ["robustness", str(config_path), "--levels", "0,2.0"])
     assert result.exit_code == 1

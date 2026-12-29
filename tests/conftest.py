@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import importlib
 import os
 import re
@@ -14,7 +15,7 @@ from tulip.config.schemas import ComponentConfig, DataConfig, ExperimentConfig, 
 from tulip.core.types import DialectLabels, Sample
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Sequence
     from pathlib import Path
 
     from _pytest.reports import CollectReport, TestReport
@@ -301,6 +302,54 @@ def make_samples(*, repeats: int = 3) -> list[Sample]:
                     )
                 )
     return samples
+
+
+def make_noisy_samples(
+    *, speakers: int = 8, texts: int = 3, sources: Sequence[str] = ("corpus_a", "corpus_b")
+) -> list[Sample]:
+    """A corpus no model gets fully right, its speakers dealt out over ``sources``.
+
+    Each word comes from the text's own dialect about half the time and from any
+    dialect otherwise, so scores land strictly between 0 and 1 and their intervals
+    have some width.
+    """
+    words = {
+        dialect: sorted({word for sentence in sentences for word in sentence.lower().split()})
+        for dialect, sentences in _DIALECT_SENTENCES.items()
+        if dialect != "standard"
+    }
+    everything = sorted({word for own in words.values() for word in own})
+    rng = np.random.default_rng(7)
+    samples = []
+    for dialect, own in words.items():
+        for speaker in range(speakers):
+            for index in range(texts):
+                chosen = [
+                    str(rng.choice(own if rng.random() < 0.35 else everything)) for _ in range(5)
+                ]
+                samples.append(
+                    Sample(
+                        id=f"{dialect}-{speaker}-{index}",
+                        text=" ".join(chosen),
+                        speaker_id=f"{dialect}-{speaker}",
+                        labels=DialectLabels(dialect=dialect),
+                        source=sources[speaker % len(sources)],
+                    )
+                )
+    return samples
+
+
+def write_noisy_corpus(directory: Path) -> Path:
+    """Write :func:`make_noisy_samples` as a manifest corpus, for code that loads its own."""
+    directory.mkdir(parents=True)
+    with (directory / "manifest.csv").open("w", encoding="utf-8", newline="") as handle:
+        rows = csv.writer(handle)
+        rows.writerow(["id", "text", "speaker_id", "dialect"])
+        rows.writerows(
+            (sample.id, sample.text, sample.speaker_id, sample.labels.dialect)
+            for sample in make_noisy_samples()
+        )
+    return directory
 
 
 @pytest.fixture
