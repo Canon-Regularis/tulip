@@ -29,6 +29,9 @@ Changelog, and the project follows Semantic Versioning.
   reads a committed aggregate, and refuses a number typed into the prose. The
   technical report template, `reports/technical-report.md`, drafts the corpora,
   protocol, and limitations, and quotes every result through such markers.
+- The technical report states its ethics, intended use, and data and code availability,
+  and the README and docs home page say what tulip is for and what it must not be used
+  for.
 - Committed analysis aggregates: `tulip transfer --out` saves the transfer scores
   as JSON, `tulip analyze --aggregates-only` writes subgroup fairness, hierarchical
   credit, and power without any per-sample field or speaker name, `tulip card

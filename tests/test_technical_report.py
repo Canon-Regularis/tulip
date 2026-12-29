@@ -9,6 +9,7 @@ that does not exist, fails here long before the real run.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -17,7 +18,12 @@ import yaml
 
 from test_real_text_commit_policy import _CONTRAST, _allowed_files
 from tulip.config import load_experiment_config
-from tulip.evaluation.report_refs import _MARKER, _split_front_matter, find_bare_numbers
+from tulip.evaluation.report_refs import (
+    _MARKER,
+    _split_front_matter,
+    find_bare_numbers,
+    render_report,
+)
 from tulip.evaluation.tracks import load_tracked_suite
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -110,7 +116,53 @@ def test_the_report_cites_every_section_it_promises() -> None:
         "Text, audio, and transcribed speech",
         "Contrast, robustness, and fairness",
         "Limitations",
+        "Ethics and intended use",
+        "Data and code availability",
     } <= headings
+
+
+def _section(heading: str) -> str:
+    """One second-level section of the template, with its line breaks folded."""
+    body = _template()[1]
+    _, _, rest = body.partition(f"\n## {heading}\n")
+    assert rest, f"the report has no {heading!r} section"
+    return " ".join(rest.split("\n## ")[0].split())
+
+
+@pytest.mark.parametrize(
+    ("heading", "statement"),
+    [
+        ("Ethics and intended use", "holds no record of what the speakers agreed to"),
+        ("Ethics and intended use", "That does not make anyone anonymous"),
+        ("Ethics and intended use", "The models are for research on Polish dialects"),
+        ("Ethics and intended use", "must not be used to identify, track, or profile people"),
+        ("Ethics and intended use", "or to guess where someone is from"),
+        ("Ethics and intended use", "make or support a decision about a person"),
+        ("Ethics and intended use", "never a judgement of how well someone speaks"),
+        ("Data and code availability", "needs written permission from the publishers"),
+        ("Data and code availability", "No model trained on these corpora is released"),
+        ("Data and code availability", "`tulip repro verify-lock`"),
+        ("Data and code availability", "The corpora alone are not enough"),
+    ],
+)
+def test_the_ethics_and_availability_sections_keep_their_key_statements(
+    heading: str, statement: str
+) -> None:
+    assert statement in _section(heading)
+
+
+def test_the_availability_section_quotes_the_recorded_version() -> None:
+    # Every board records its version under the same key, so the committed synthetic
+    # one shows that the marker resolves before the real board exists.
+    board = _ROOT / "benchmarks" / "results" / "synthetic-leaderboard"
+    version = json.loads((board / "provenance.json").read_text(encoding="utf-8"))["tulip_version"]
+    front = "---\nsources:\n  text_board: benchmarks/results/real-text-leaderboard\n---\n"
+    rendered = render_report(
+        front + _section("Data and code availability"),
+        root=_ROOT,
+        overrides={"text_board": board},
+    )
+    assert f"was produced with version {version}, and" in rendered.markdown
 
 
 def test_the_front_matter_is_plain_yaml() -> None:

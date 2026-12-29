@@ -80,8 +80,9 @@ cp artifacts/benchmarks/real-text-lexical/splits/split_lock.json \
     benchmarks/results/real-text-leaderboard/split_lock-real-text-lexical.json
 
 # (f) The reproducibility check: rebuild each split from your local data and
-#     confirm it matches the committed lock. Anyone else holding the corpora
-#     runs the same commands.
+#     confirm it matches the committed lock. Anyone else holding the same
+#     manifests runs the same commands. The lock covers the sample and speaker
+#     ids too, so a manifest assembled again from the sources will not match.
 tulip repro verify-lock benchmarks/configs/real_text_char.yaml \
     benchmarks/results/real-text-leaderboard/split_lock-real-text-char.json
 tulip repro verify-lock benchmarks/configs/real_text_lexical.yaml \

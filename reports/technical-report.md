@@ -81,8 +81,8 @@ texts, and the training split
 Every model in a comparison sees the same split. The split is built once from the
 corpus, after cleaning and deduplication, by assigning whole speakers to training,
 validation, or test. Its content is fingerprinted with a BLAKE2b digest per split,
-and that fingerprint is committed, so anyone holding the corpora can rebuild the
-split and confirm it is identical.
+and that fingerprint is committed, so anyone holding the same manifests can rebuild
+the split and confirm it is identical.
 
 Models are compared on macro-averaged F1, which weights every dialect equally, so
 a high score cannot come from the most common dialect alone. Accuracy, weighted
@@ -290,3 +290,87 @@ Finally, a speaker-disjoint split guards against recognising voices, not against
 every shortcut. A model may still pick up how a particular field worker
 transcribed speech, and the contrast analysis above is the first place to look for
 such signals.
+
+## Ethics and intended use
+
+**Speakers and consent.** The texts come from people who were recorded talking to
+researchers. This project recorded nobody, and it holds no record of what the
+speakers agreed to. The recordings were made to document the dialects, so
+training models on them is a new use of that speech. Permission from a publisher
+covers the rights to the texts. It is not the same as consent from the speaker.
+
+**Pseudonyms.** Names are left out of the data, and each speaker gets a made-up
+identifier. That does not make anyone anonymous. The sources publish details such
+as informants' names, birth years, and villages, and in a small village a birth
+year alone can point to one person. For this reason the texts stay private, and
+neither this report nor any file it quotes names a speaker or gives a prediction for
+a single text.
+
+**Intended use.** The models are for research on Polish dialects: sorting and
+exploring transcriptions, studying which features set the dialects apart,
+comparing methods, and testing how well speech and language tools cope with
+regional Polish. A person should check any label before relying on it.
+
+**Out of scope.** A dialect hints at where a person comes from, and so at their
+background. The models must not be used to identify, track, or profile people, or
+to guess where someone is from. They must not be used to make or support a
+decision about a person, for example in hiring, policing, border control, housing,
+or credit. The scores in this report say nothing about whether such a use would
+work. They measure texts, not people: someone may speak several dialects, change
+how they speak with the listener, or speak the dialect of a place they never lived
+in.
+
+**Errors may not be shared equally.** The fairness analysis above measures how far
+accuracy differs between regions. In any use beyond research, the speakers of the
+worst served region would carry more than their share of the mistakes.
+
+**Effect on dialect communities.** Speakers of dialects have often been told that
+their speech is wrong. A label from these models is a guess about where a way of
+speaking belongs, never a judgement of how well someone speaks. The label set also
+draws sharp borders where real speech changes gradually, and it should not be
+quoted as evidence of where a dialect begins or ends. It lists Kashubian and
+Silesian beside the dialects of Polish because it follows the traditional
+classification of Polish dialectology. Kashubian is recognised in Polish law as a
+regional language, and whether Silesian is a language or a dialect is debated. The
+labels take no side.
+
+## Data and code availability
+
+**The corpora.** The corpora cannot be shared with this report, because neither
+publisher offers a licence that allows it. A reader who wants to use them needs
+written permission from the publishers. The
+[dataset guide](https://canon-regularis.github.io/tulip/datasets/#tier-1-dialect-corpora-with-fine-grained-geography)
+lists what each site says about its terms, whom to ask, and how to lay out the
+files.
+
+**The models.** No model trained on these corpora is released with this report. A
+trained model can hold pieces of its training texts, such as the character
+sequences a TF-IDF model stores, so sharing one would need permission too.
+
+**The results.** Every aggregate this report quotes is committed in the
+[code repository](https://github.com/Canon-Regularis/tulip) under
+`benchmarks/results/`: the ranked tables, the significance tests, and the analysis
+files. The provenance file of every board records a digest of the data split behind
+each experiment, and the full fingerprints of the written-text splits are committed
+too. None of these files holds a whole text, a speaker's name, or a prediction for a
+single text.
+
+**Checking a written-text split.** Anyone who holds the same manifest files can
+rebuild the split and run `tulip repro verify-lock` with the committed fingerprint,
+which confirms that it is the split behind the results. The corpora alone are not
+enough. The fingerprint also covers the sample identifiers and the speaker
+pseudonyms, so a manifest put together again from the same sources will not match.
+The [benchmark guide](https://canon-regularis.github.io/tulip/guide/real-corpus/)
+gives every step, from the manifests to the files this report quotes.
+
+**The code.** tulip is open source under the Apache {{ lit 2.0 }} licence and is
+published on PyPI as `tulip-dialect`. The classical text board was produced with
+version {{ num text_board/provenance.json :: tulip_version | raw }}, and the
+provenance file of every board records its version of tulip and of the main
+libraries.
+
+**Without the corpora.** The repository also holds a benchmark on generated text.
+It needs no download, and anyone can compare their own run with the committed
+results by using `tulip repro verify benchmarks/suite.yaml`. An exact match is only
+expected on the kind of system that produced them, since a score can differ slightly
+on another. The scores say nothing about real dialects.
