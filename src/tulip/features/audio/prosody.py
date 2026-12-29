@@ -334,6 +334,11 @@ class FormantExtractor(PooledFrameExtractor):
         parselmouth = optional.optional_import(
             "parselmouth", extra="audio", purpose="Praat (Burg) formant estimation"
         )
+        # Praat corrupts memory, and can kill the process, on a clip that its own
+        # resampling leaves with a single sample. So a short clip is padded to one
+        # window, as in lpc_formant_frames.
+        if signal.size < self.frame_length:
+            signal = np.pad(signal, (0, self.frame_length - signal.size))
         sound = parselmouth.Sound(signal.astype(np.float64), sampling_frequency=sample_rate)
         formant = sound.to_formant_burg(
             time_step=self.hop_length / sample_rate,
