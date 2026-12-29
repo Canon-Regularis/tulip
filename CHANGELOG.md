@@ -107,6 +107,11 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- `tulip card report` also refuses a hand-typed number in underscore emphasis, such as
+  `_0.83_` or `__0.83__`. Before, only the asterisk form was caught. A number between
+  two code spans is now listed once in the error, not twice.
+- The LLM baseline treats a reply nested too deeply to decode as JSON, such as thousands
+  of opening brackets, as unreadable. It raised `RecursionError` before.
 - The `formants` audio feature no longer crashes Python on a clip of only one or two
   samples, such as a damaged file. Clips shorter than one analysis window (25 ms by
   default) are now padded before they reach Praat, so their formant values are not

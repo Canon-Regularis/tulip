@@ -77,6 +77,10 @@ _LINK_TARGET = re.compile(r"\]\([^)\s]*\)|<https?://[^>]*>|https?://\S+")
 # Markdown structure that holds digits but quotes no result: an ordered list
 # marker, a footnote label, and an HTML tag's attributes.
 _STRUCTURE = re.compile(r"^\s*\d+[.)](?=\s)|\[\^[^\]]*\]|</?[A-Za-z][^>\n]*>")
+# Underscores that open or close emphasis (_0.83_, __5%__). An underscore counts as
+# part of a word, so left in place they would hide the number they surround. One
+# inside a name (f1_macro_5), escaped (f1\_5), or after a brace (\mathrm{F}_1) stays.
+_EMPHASIS = re.compile(r"(?<![\w\\}])_+(?=[^\s_])|(?<=[^\s_\\])_+(?!\w)")
 _NUMBER = r"[-+\u2212]?(?:\d+(?:[.,]\d+)*|\.\d+)(?:[eE][-+\u2212]?\d+)?"
 _UNIT = r"(?:%|pp|ms|[kKmMbBx])"
 # A standalone number: signed or not, in plain or scientific notation, with an
@@ -186,10 +190,11 @@ def find_bare_numbers(markdown: str) -> list[tuple[str, str]]:
     """
     found = []
     for line in _prose_lines(markdown):
-        coded = _NUMERIC_CODE.finditer(line)
-        found += [(match.group(0).strip("` "), line.strip()) for match in coded]
+        coded = [span for span in _INLINE_CODE.findall(line) if _NUMERIC_CODE.fullmatch(span)]
+        found += [(span.strip("` "), line.strip()) for span in coded]
         prose = _without_code_and_markers(line)
         prose = _STRUCTURE.sub(" ", _LINK_TARGET.sub(" ", prose))
+        prose = _EMPHASIS.sub("*", prose)  # the other spelling, which hides nothing
         found += [(match.group(0), line.strip()) for match in _BARE_NUMBER.finditer(prose)]
     return found
 
