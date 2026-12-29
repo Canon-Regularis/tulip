@@ -104,18 +104,18 @@ tulip benchmark configs/text_baseline.yaml \
 tulip serve artifacts/text-baseline/model    # POST /predict/text, /predict/audio
 ```
 
-Or from Python:
+Or train and predict from Python, in a clone, on the synthetic corpus:
 
 ```python
 from tulip import DialectClassifier
 from tulip.data import DatasetBuilder
 from tulip.config import load_experiment_config
 
-config = load_experiment_config("configs/text_baseline.yaml")
+config = load_experiment_config("configs/synthetic_text.yaml")
 splits = DatasetBuilder(config.data).build(config.split, target=config.target)
 
 clf = DialectClassifier(model="logistic_regression",
-                        features=["char_tfidf", "word_tfidf", "stylometry"])
+                        features=["char_tfidf", "word_tfidf"])
 clf.fit(splits.train)
 
 text = "Jo żech je z Katowic i godom po naszymu."

@@ -112,7 +112,7 @@ def test_top_tfidf_explains_a_model_using_each_text_feature(name: str) -> None:
     assert explanation.top_attributions(5)
 
 
-def test_the_readme_feature_set_explains_with_top_tfidf_and_nearest_examples() -> None:
+def test_stylometry_beside_tfidf_explains_with_top_tfidf_and_nearest_examples() -> None:
     classifier = DialectClassifier(
         model="logistic_regression",
         features=["char_tfidf", "word_tfidf", "stylometry"],

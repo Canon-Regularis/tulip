@@ -111,6 +111,8 @@ Changelog, and the project follows Semantic Versioning.
   samples, such as a damaged file. Clips shorter than one analysis window (25 ms by
   default) are now padded before they reach Praat, so their formant values are not
   comparable with those from earlier runs. Longer clips give the same values.
+- The README's Python example runs on a fresh clone. It loaded a config that needs
+  corpora you have to acquire first, and now uses the synthetic one.
 - `tulip robustness` measures only the dialect rewrites. Above level 0,
   `dialect_intensity_dial` and `standardize` also lowercased the whole text and
   dropped its punctuation, so the slope and breakdown level mixed the two effects.
@@ -146,11 +148,10 @@ Changelog, and the project follows Semantic Versioning.
   and fails if `provenance.json` or a significance file drifts in anything but
   its metrics, or if either image runs a version the lock does not pin.
 - `top_tfidf` and `nearest_examples` explanations, and the ensemble uncertainty
-  report, work on a model that uses the `stylometry` feature, as the README's
-  examples do. They raised `NotFittedError` because sklearn took the stateless
-  extractor for unfitted. The stateless audio extractors (pitch, and the pooled
-  frame features such as mfcc and formants) had the same gap in the uncertainty
-  report.
+  report, work on a model that uses the `stylometry` feature. They raised
+  `NotFittedError` because sklearn took the stateless extractor for unfitted. The
+  stateless audio extractors (pitch, and the pooled frame features such as mfcc and
+  formants) had the same gap in the uncertainty report.
 - Logistic regression no longer passes `C` to scikit-learn 1.10 and later, which
   deprecated it for `alpha` and will remove it in 1.14. Configs keep writing `C`
   (or may write `alpha`), and tulip passes `alpha = 1 / C` where scikit-learn

@@ -274,6 +274,7 @@ Each push is tagged `<name>-<version>` (for example `dialect-3`), and the
 README's usage snippet downloads that tag, so a copied snippet keeps loading
 the same version after newer ones are pushed:
 
+<!-- not run: needs a published repository on the Hub -->
 ```python
 from huggingface_hub import snapshot_download
 
