@@ -107,6 +107,10 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- The `formants` audio feature no longer crashes Python on a clip of only one or two
+  samples, such as a damaged file. Clips shorter than one analysis window (25 ms by
+  default) are now padded before they reach Praat, so their formant values are not
+  comparable with those from earlier runs. Longer clips give the same values.
 - `tulip robustness` measures only the dialect rewrites. Above level 0,
   `dialect_intensity_dial` and `standardize` also lowercased the whole text and
   dropped its punctuation, so the slope and breakdown level mixed the two effects.
