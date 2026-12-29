@@ -96,6 +96,10 @@ never touches the byte-stable leaderboard or provenance.
 
 ::: tulip.evaluation.model_card
 
+::: tulip.evaluation.ModelCardSpec
+
+::: tulip.evaluation.load_model_card_spec
+
 ## Per-sample predictions
 
 The rigor analyses below share this substrate. `collect_predictions` (in the

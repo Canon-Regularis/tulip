@@ -267,8 +267,39 @@ the `huggingface_hub` login or the `HF_TOKEN` environment variable; tulip never
 stores a token. Needs the `hf` extra.
 
 ```bash
-tulip registry push dialect@production --repo-id someone/tulip-dialect
+tulip registry push dialect@production --repo-id someone/tulip-dialect \
+  --spec model-card.yaml
 ```
+
+### The model-card spec
+
+`--spec` names a YAML file with the facts no artifact records: the licence, what the
+model is for, what it was trained and tested on, and where it fails. Start from
+`benchmarks/model-cards/real-text.yaml`, or see `synthetic.yaml` beside it for a
+complete one. Preview the card before you push:
+
+```bash
+tulip card model artifacts/run/model --spec model-card.yaml --allow-placeholders
+```
+
+| Field | Needed for a push | Content |
+| :--- | :--- | :--- |
+| `license` | Yes | A [Hub licence id](https://huggingface.co/docs/hub/repositories-licenses) such as `apache-2.0`, or `other`. `unknown` does not count. |
+| `license_name`, `license_link` | With `license: other` | The licence's name and an `https://` link to its text. |
+| `intended_use`, `training_data`, `evaluation_data`, `limitations` | Yes | Prose. |
+| `out_of_scope_uses`, `ethical_considerations` | No | Prose, added after tulip's own warning. |
+| `datasets` | No | Hub dataset ids (`owner/name`). Describe other corpora in `training_data`. |
+
+A push without a licence, with a blank section, or with a `TODO` left in the file is
+refused before anything reaches the Hub. A dialect hints at where a person comes from,
+so every card also says that the model must not be used to identify or profile people.
+No field removes that warning, and text that could hide it on the page, raw HTML or
+a code block left open, is refused.
+
+If your corpora may not be redistributed, check that your permission covers
+publishing a model trained on them before you choose a licence.
+
+### Versions and tags
 
 Each push is tagged `<name>-<version>` (for example `dialect-3`), and the
 README's usage snippet downloads that tag, so a copied snippet keeps loading

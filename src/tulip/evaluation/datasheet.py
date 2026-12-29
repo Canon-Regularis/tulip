@@ -24,13 +24,18 @@ import ``evaluation``.
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict
-
 from tulip._serialize import markdown_table, nest_markdown
+from tulip.evaluation._prose_spec import (
+    DRAFT_MARKER,
+    ProseSpec,
+    draft_banner,
+    is_draft,
+    load_prose_spec,
+    prose_section,
+)
 from tulip.evaluation.slicing import record_slice_keys
 from tulip.labels.geo import region_centroid, voivodeship_centroid
 from tulip.labels.taxonomy import LabelLevel, display_name, family_for
@@ -45,21 +50,12 @@ if TYPE_CHECKING:
 __all__ = ["DRAFT_MARKER", "DatasheetSpec", "datasheet", "is_draft", "load_datasheet_spec"]
 
 _NA = "n/a"
-_UNDOCUMENTED = "_Not documented._"
-#: The marker the shipped specs put in fields only the corpus author can fill.
-#: Case-sensitive, so ordinary prose ("a todo list") is not mistaken for one, and
-#: bounded by letters and digits only, so Markdown emphasis (``_TODO_``) still counts.
-_PLACEHOLDER = re.compile(r"(?<![A-Za-z0-9])TODO(?![A-Za-z0-9])")
-#: How a datasheet rendered with placeholders opens, so a later step can spot one.
-DRAFT_MARKER = "> **Draft.**"
 #: Every taxonomy level, tabulated in coarse-to-fine order.
 _ALL_LEVELS: tuple[LabelLevel, ...] = tuple(LabelLevel)
 
 
-class DatasheetSpec(BaseModel):
+class DatasheetSpec(ProseSpec):
     """The prose Gebru fields the static catalog cannot carry (all optional)."""
-
-    model_config = ConfigDict(frozen=True)
 
     motivation: str = ""
     funding: str = ""
@@ -71,41 +67,10 @@ class DatasheetSpec(BaseModel):
     maintenance_contact: str = ""
     ethical_legal: str = ""
 
-    def placeholder_fields(self) -> tuple[str, ...]:
-        """Name the fields whose text still holds a ``TODO`` marker, in field order."""
-        return tuple(
-            name
-            for name in type(self).model_fields
-            if _PLACEHOLDER.search(str(getattr(self, name)))
-        )
-
-
-def is_draft(markdown: str) -> bool:
-    """Whether a rendered datasheet carries the draft banner of unfilled placeholders."""
-    return any(line.startswith(DRAFT_MARKER) for line in markdown.split("\n"))
-
 
 def load_datasheet_spec(path: Path | str) -> DatasheetSpec:
     """Load a :class:`DatasheetSpec` from a YAML sidecar (an empty file is valid)."""
-    from pathlib import Path
-
-    from tulip.core.exceptions import ConfigurationError
-    from tulip.utils.io import read_yaml
-
-    try:
-        raw = read_yaml(Path(path))
-    except Exception as exc:  # missing / unparsable
-        raise ConfigurationError(f"could not read datasheet spec {path}: {exc}") from exc
-    if raw is None:
-        raw = {}
-    if not isinstance(raw, dict):
-        raise ConfigurationError(f"datasheet spec {path} must be a YAML mapping")
-    from pydantic import ValidationError
-
-    try:
-        return DatasheetSpec.model_validate(raw)
-    except ValidationError as exc:
-        raise ConfigurationError(f"invalid datasheet spec {path}: {exc}") from exc
+    return load_prose_spec(path, DatasheetSpec, what="datasheet")
 
 
 def datasheet(
@@ -134,31 +99,25 @@ def datasheet(
         ConfigurationError: if a spec field still holds a ``TODO`` placeholder and
             ``allow_placeholders`` is false. The message lists every such field.
     """
-    unfilled = spec.placeholder_fields()
-    if unfilled and not allow_placeholders:
-        from tulip.core.exceptions import ConfigurationError
-
-        raise ConfigurationError(
-            f"the datasheet spec still has TODO placeholders in: {', '.join(unfilled)}; "
-            "fill them in, or pass --allow-placeholders (allow_placeholders=True) to "
-            "render a marked draft"
-        )
+    banner = draft_banner(spec, what="datasheet", allow_placeholders=allow_placeholders)
     samples = [sample for group in splits.as_dict().values() for sample in group]
     parts = [f"# Datasheet: {_text(info.name)}"]
-    if unfilled:
-        parts.append(_draft_banner(unfilled))
+    if banner is not None:
+        parts.append(banner)
     if str(info.description).strip():
         parts.append(str(info.description).strip())
-    parts.append(_prose("Motivation", spec.motivation, spec.funding))
+    parts.append(prose_section("Motivation", spec.motivation, spec.funding))
     parts.append(_composition_section(splits, samples, levels))
     parts.append(_geographic_section(samples))
     parts.append(_demographic_section(samples))
-    parts.append(_prose("Collection process", spec.collection_process, spec.sampling_strategy))
-    parts.append(_prose("Preprocessing", spec.preprocessing))
-    parts.append(_prose("Uses", spec.uses))
+    parts.append(
+        prose_section("Collection process", spec.collection_process, spec.sampling_strategy)
+    )
+    parts.append(prose_section("Preprocessing", spec.preprocessing))
+    parts.append(prose_section("Uses", spec.uses))
     parts.append(_distribution_section(info, spec))
-    parts.append(_prose("Maintenance", spec.maintenance_contact))
-    parts.append(_prose("Ethical and legal considerations", spec.ethical_legal))
+    parts.append(prose_section("Maintenance", spec.maintenance_contact))
+    parts.append(prose_section("Ethical and legal considerations", spec.ethical_legal))
     if conformance and conformance.strip():
         # The validation report is a document with its own H1; nest it under
         # this section so the datasheet keeps a single top heading.
@@ -285,20 +244,6 @@ def _distribution_section(info: DatasetInfo, spec: DatasheetSpec) -> str:
 
 
 # ---------------------------------------------------------------------- helpers
-
-
-def _draft_banner(fields: Sequence[str]) -> str:
-    """The notice that opens a datasheet rendered with placeholders still in it."""
-    return (
-        f"{DRAFT_MARKER} These spec fields still hold placeholder text: {', '.join(fields)}. "
-        "Fill them in and render again before publishing."
-    )
-
-
-def _prose(heading: str, *paragraphs: str) -> str:
-    """A prose section, or an explicit not-documented note when every field is blank."""
-    body = "\n\n".join(paragraph.strip() for paragraph in paragraphs if paragraph.strip())
-    return f"## {heading}\n\n{body or _UNDOCUMENTED}"
 
 
 def _distinct_speakers(samples: Sequence[Sample]) -> int:

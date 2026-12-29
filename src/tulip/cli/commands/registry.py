@@ -144,6 +144,12 @@ def registry_push(
     repo_id: str = typer.Option(
         ..., "--repo-id", help="Target Hub repository, e.g. someone/tulip-dialect."
     ),
+    spec: Path | None = typer.Option(
+        None,
+        "--spec",
+        help="Model-card spec YAML with the licence, intended use, data and limitations "
+        "(required; see benchmarks/model-cards/).",
+    ),
     private: bool = typer.Option(
         True, "--private/--public", help="Visibility when the repository is first created."
     ),
@@ -157,16 +163,31 @@ def registry_push(
     Commits the content-addressed artifact directory unchanged, plus a README
     rendered from the model card, as one commit that leaves only this version in
     the repository. The commit is tagged <name>-<version>, and the README's
-    usage snippet downloads that tag. Credentials come from the huggingface_hub
+    usage snippet downloads that tag. ``--spec`` gives the README its licence,
+    intended use, data and limitations, and a push without a licence, with a
+    blank section, or with a TODO placeholder is refused. Credentials come from the huggingface_hub
     login or the HF_TOKEN environment variable; tulip never stores a token.
     Needs the ``hf`` extra.
     """
     from rich.markup import escape
 
+    from tulip.core.exceptions import ConfigurationError
     from tulip.deploy import ModelRegistry, push_to_hub
+    from tulip.evaluation.model_card_spec import load_model_card_spec
 
+    if spec is None:
+        raise ConfigurationError(
+            "a push needs a model-card spec that states the licence and the intended use; "
+            "copy benchmarks/model-cards/real-text.yaml from the tulip repository, fill it "
+            "in, and pass it with --spec FILE"
+        )
     publication = push_to_hub(
-        ModelRegistry(registry), reference, repo_id=repo_id, private=private, force=force
+        ModelRegistry(registry),
+        reference,
+        repo_id=repo_id,
+        spec=load_model_card_spec(spec),
+        private=private,
+        force=force,
     )
     _console.print(
         f"[green]pushed {escape(reference)} to {escape(publication.url)} as tag "

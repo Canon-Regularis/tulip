@@ -306,9 +306,25 @@ def card_model(
     report: list[Path] = typer.Option(
         [], "--report", help="Evaluation report JSON (repeatable); default: auto-discovered."
     ),
+    spec: Path | None = typer.Option(
+        None,
+        "--spec",
+        help="Model-card spec YAML with the licence, intended use and limitations "
+        "(see benchmarks/model-cards/).",
+    ),
+    allow_placeholders: bool = typer.Option(
+        False,
+        "--allow-placeholders",
+        help="Render a spec that still has TODO placeholders, marked as a draft.",
+    ),
     out: Path | None = typer.Option(None, "--out", help="Write the card here instead of stdout."),
 ) -> None:
     """Render a model card from a saved model's metadata and its evaluation reports.
+
+    ``--spec`` adds what no artifact records: the licence, the intended use, the
+    training and evaluation data, and the limitations. Without it the card says
+    that they are not documented. A spec that still has TODO placeholders is
+    refused; ``--allow-placeholders`` renders it as a marked draft.
 
     Reports are read from disk rather than from the model artifact: `save_model`
     deliberately does not embed metrics, so the card pairs `metadata.json` with
@@ -318,9 +334,11 @@ def card_model(
 
     from tulip.core.exceptions import DataError
     from tulip.evaluation.cards import model_card
+    from tulip.evaluation.model_card_spec import load_model_card_spec
     from tulip.evaluation.report import EvaluationReport
     from tulip.models.persistence import METADATA_FILENAME
 
+    spec_model = load_model_card_spec(spec) if spec is not None else None
     sidecar = _read_json_mapping(model_path / METADATA_FILENAME, what="model metadata")
     paths = list(report) or sorted(model_path.parent.glob("report_*.json"))
     reports = {}
@@ -333,7 +351,7 @@ def card_model(
                 f"{path} is not a valid evaluation report ({exc.error_count()} schema error(s)); "
                 "expected a file written by `tulip train`"
             ) from exc
-    _emit(model_card(sidecar, reports), out)
+    _emit(model_card(sidecar, reports, spec_model, allow_placeholders=allow_placeholders), out)
 
 
 @cards_app.command("report")

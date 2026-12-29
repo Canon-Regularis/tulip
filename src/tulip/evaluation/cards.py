@@ -4,7 +4,8 @@ These helpers render human-readable *cards* from the artifacts the toolkit
 already writes: the ``build_manifest.json`` of a dataset build and the
 ``metadata.json`` sidecar of a saved model, so a published benchmark ships
 with committable, diff-friendly documentation of exactly what was built and
-trained.
+trained. What no artifact records, such as the intended use and the licence of a
+model, comes from a :class:`~tulip.evaluation.ModelCardSpec`.
 
 Two properties are load-bearing and deliberately enforced:
 
@@ -19,7 +20,8 @@ Two properties are load-bearing and deliberately enforced:
   and must diff cleanly.
 
 Missing or absent optional fields degrade to ``"n/a"`` and never raise: a
-partial artifact still produces a usable card.
+partial artifact still produces a usable card. ``TODO`` text left in a spec is
+different: it would read as fact, so it is refused unless a draft is asked for.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tulip.evaluation._format import format_metric, markdown_table
+from tulip.evaluation._prose_spec import draft_banner, prose_section
+from tulip.evaluation.model_card_spec import ETHICS_NOTICE, PROFILING_NOTICE, ModelCardSpec
 from tulip.labels.taxonomy import LabelLevel, display_name
 
 if TYPE_CHECKING:
@@ -286,8 +290,15 @@ def _sources_section(sources: Mapping[str, Any] | None) -> str:
 # ----------------------------------------------------------------- model card
 
 
-def model_card(sidecar: Mapping[str, Any], reports: Mapping[str, EvaluationReport]) -> str:
-    """Render a model card from a saved-model sidecar and its evaluation reports.
+def model_card(
+    sidecar: Mapping[str, Any],
+    reports: Mapping[str, EvaluationReport],
+    spec: ModelCardSpec | None = None,
+    *,
+    recorded_metrics: Mapping[str, float] | None = None,
+    allow_placeholders: bool = False,
+) -> str:
+    """Render a model card from a saved model, its reports, and its author's spec.
 
     The sidecar is the parsed ``metadata.json`` written by
     :func:`tulip.models.persistence.save_model` (environment versions, model
@@ -299,26 +310,51 @@ def model_card(sidecar: Mapping[str, Any], reports: Mapping[str, EvaluationRepor
         sidecar: The parsed ``metadata.json`` mapping.
         reports: Evaluation reports keyed by split name (e.g. ``{"validation":
             ..., "test": ...}``). May be empty.
+        spec: The intended use, data, limitations, and licence. Without one, those
+            sections say that they are not documented.
+        recorded_metrics: Headline metrics recorded elsewhere, such as on a registry
+            entry, for a card rendered without the reports themselves.
+        allow_placeholders: Render a spec that still has ``TODO`` placeholders, as a
+            draft that opens with a banner naming the unfilled fields.
 
     Returns:
         A byte-stable markdown document (no trailing newline).
+
+    Raises:
+        ConfigurationError: if the spec still holds a ``TODO`` placeholder and
+            ``allow_placeholders`` is false.
     """
+    spec = ModelCardSpec() if spec is None else spec
+    banner = draft_banner(spec, what="model-card", allow_placeholders=allow_placeholders)
     meta = _as_mapping(sidecar.get("metadata"))
     model_cfg = _as_mapping(meta.get("model"))
     title = model_cfg.get("name") or sidecar.get("model_class") or meta.get("kind") or "model"
 
     parts = [f"# Model card: {_na(title)}"]
-    parts.append(_model_overview(sidecar, meta))
+    if banner is not None:
+        parts.append(banner)
+    parts.append(_model_overview(sidecar, meta, spec))
+    parts.append(prose_section("Intended use", spec.intended_use))
+    parts.append(prose_section("Out-of-scope uses", PROFILING_NOTICE, spec.out_of_scope_uses))
     parts.append(_components_section(meta, model_cfg))
     parts.append(_classes_section(sidecar.get("classes")))
-    parts.append(_metrics_section(reports))
+    parts.append(prose_section("Training data", spec.training_data, _hub_datasets(spec)))
+    parts.append(prose_section("Evaluation data", spec.evaluation_data))
+    parts.append(_metrics_section(reports, recorded_metrics))
+    parts.append(prose_section("Limitations", spec.limitations))
+    parts.append(
+        prose_section("Ethical considerations", ETHICS_NOTICE, spec.ethical_considerations)
+    )
     return "\n\n".join(parts)
 
 
-def _model_overview(sidecar: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
-    """Render the model-card header bullets (identity, environment, task setup)."""
+def _model_overview(
+    sidecar: Mapping[str, Any], meta: Mapping[str, Any], spec: ModelCardSpec
+) -> str:
+    """Render the model-card header bullets (identity, licence, environment, task setup)."""
     bullets = [
         ("Kind", meta.get("kind")),
+        ("Licence", spec.license_text()),
         ("Model class", sidecar.get("model_class")),
         ("tulip version", sidecar.get("tulip_version")),
         ("Python version", sidecar.get("python_version")),
@@ -328,6 +364,13 @@ def _model_overview(sidecar: Mapping[str, Any], meta: Mapping[str, Any]) -> str:
         ("Seed", meta.get("seed")),
     ]
     return "\n".join(f"- **{key}:** {_na(value)}" for key, value in bullets)
+
+
+def _hub_datasets(spec: ModelCardSpec) -> str:
+    """Name the Hugging Face Hub datasets the model was trained on, if any."""
+    if not spec.datasets:
+        return ""
+    return "Hugging Face Hub datasets: " + ", ".join(f"`{name}`" for name in spec.datasets) + "."
 
 
 def _components_section(meta: Mapping[str, Any], model_cfg: Mapping[str, Any]) -> str:
@@ -370,9 +413,19 @@ def _classes_section(classes: Any) -> str:
     return "## Classes\n\n" + "\n".join(lines)
 
 
-def _metrics_section(reports: Mapping[str, EvaluationReport]) -> str:
-    """Render a headline metrics table (splits as columns) plus summary lines."""
+def _metrics_section(
+    reports: Mapping[str, EvaluationReport], recorded: Mapping[str, float] | None = None
+) -> str:
+    """Render a headline metrics table (splits as columns) plus summary lines.
+
+    Without reports, the metrics ``recorded`` with the model are tabulated instead.
+    """
     reports = _as_mapping(reports)
+    if not reports and recorded:
+        recorded_rows = [(f"`{key}`", format_metric(recorded[key])) for key in sorted(recorded)]
+        return "## Metrics\n\nRecorded when this version was registered:\n\n" + markdown_table(
+            ("Metric", "Value"), recorded_rows
+        )
     if not reports:
         return "## Metrics\n\nNo evaluation reports available."
 

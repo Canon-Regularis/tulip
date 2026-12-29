@@ -53,6 +53,11 @@ Changelog, and the project follows Semantic Versioning.
   with uvicorn's `FORWARDED_ALLOW_IPS`. Without it, every client behind a proxy on
   another machine shares one limit. It also says why `*` lets a client avoid the
   limit, and covers Docker and Hugging Face Spaces.
+- Model cards say what a model is for: `tulip card model --spec` takes a YAML file with
+  the licence, intended use, training and evaluation data, and limitations, and refuses
+  one with `TODO` text unless `--allow-placeholders` is given. Every card also says that
+  the model must not be used to identify or profile people. `benchmarks/model-cards/`
+  holds a complete spec and one to fill in.
 - Intervals on the analyses: every point of the learning curve, every level of the
   robustness sweep, every cross-corpus score, and the mean transfer score now carry
   a 95% bootstrap interval, in the printed tables and in the saved JSON. They are
@@ -66,6 +71,11 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Changed
 
+- `tulip registry push` now needs `--spec`, a model-card spec, and `push_to_hub` and
+  `hub_readme` need its `ModelCardSpec`. The Hub README gains the licence, the training
+  datasets, the new sections, and a table of the recorded metrics. A spec without a
+  licence, with a blank section, or with `TODO` text is refused before anything reaches
+  the Hub, and a licence the Hub does not know gives a clear error.
 - `majority` accepts raw input, so it can be the floor of a `features: []`
   experiment.
 - A transformer or speech model given a feature matrix now fails with a clear

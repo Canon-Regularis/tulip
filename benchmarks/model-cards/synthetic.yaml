@@ -1,0 +1,34 @@
+# Model-card prose for a model trained on the synthetic reference corpus, such as
+# benchmarks/configs/char_baseline.yaml. It has no TODO left, so it can be published:
+#
+#   tulip card model artifacts/benchmarks/synthetic-char-baseline/model \
+#       --spec benchmarks/model-cards/synthetic.yaml
+
+license: apache-2.0
+
+intended_use: >-
+  Demonstrations, tutorials and tests of the tulip toolkit. The model shows how
+  training, evaluation, serving and publishing fit together, without any corpus to
+  acquire.
+
+out_of_scope_uses: >-
+  Classifying real Polish text. The model has never seen any, so its answers about
+  real text mean nothing.
+
+training_data: >-
+  The synthetic corpus of tulip.data.synthetic: text generated in process from a
+  fixed seed, with real dialect marker words and spelling rules mixed in. No person
+  wrote or spoke any of it. See benchmarks/datasheets/synthetic.yaml.
+
+evaluation_data: >-
+  Held-out samples of the same generated corpus. No generated speaker appears in
+  more than one split.
+
+limitations: >-
+  The scores measure how well the model finds the rules the generator put in. They
+  say nothing about real dialects. The generator exaggerates each dialect, and it
+  makes every class the same size, which real data never is.
+
+ethical_considerations: >-
+  The training data holds no personal data. It is a stylised picture of each dialect
+  and does not represent any community.

@@ -15,17 +15,29 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+import yaml
 from sklearn.linear_model import LogisticRegression
 from typer.testing import CliRunner
 
 from conftest import block_imports
-from tulip.core.exceptions import DataError, MissingDependencyError
+from tulip.core.exceptions import ConfigurationError, DataError, MissingDependencyError
 from tulip.deploy import HubPublication, ModelRegistry, hub_readme, hub_tag, push_to_hub
+from tulip.evaluation import ModelCardSpec
+from tulip.evaluation.model_card_spec import ETHICS_NOTICE, PROFILING_NOTICE
 from tulip.models.persistence import save_model
 
 runner = CliRunner()
 
 _REPO = "someone/tulip-dia"
+
+#: A spec that is complete enough to publish.
+_SPEC = ModelCardSpec(
+    license="cc-by-nc-4.0",
+    intended_use="Research on dialect texts.",
+    training_data="Forty made-up texts.",
+    evaluation_data="Ten made-up texts by other speakers.",
+    limitations="It knows two classes.",
+)
 
 
 @dataclass(frozen=True)
@@ -171,7 +183,7 @@ def _add_second_version(registry: ModelRegistry, tmp_path: Path) -> None:
 def test_push_is_one_commit_tagged_with_the_version(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    publication = push_to_hub(registry, "dia@1", repo_id=_REPO)
+    publication = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
 
     entry = registry.resolve("dia@1")
     assert fake_hub.call_names().count("create_commit") == 1
@@ -202,7 +214,7 @@ def test_push_is_one_commit_tagged_with_the_version(
 def test_the_readme_pins_the_snippet_to_the_tag(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
 
     entry = registry.resolve("dia@1")
     readme = fake_hub.tree("dia-1")["README.md"].decode("utf-8")
@@ -210,7 +222,8 @@ def test_the_readme_pins_the_snippet_to_the_tag(
     assert entry.digest in readme
     assert "## Registry provenance" in readme
     assert "- Hub tag: `dia-1`" in readme
-    assert "f1_macro=0.9123" in readme
+    assert "| `f1_macro` | 0.9123 |" in readme
+    assert "No evaluation reports available." not in readme
     # This artifact was saved with save_model, so it loads through load_model,
     # and the download is pinned to this version's tag, not the moving head.
     assert f'snapshot_download("{_REPO}", revision="dia-1")' in readme
@@ -229,7 +242,7 @@ def _assert_warned_before_the_snippet(readme: str) -> None:
 def test_the_pushed_readme_warns_about_pickles_before_the_snippet(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     readme = fake_hub.tree("dia-1")["README.md"].decode("utf-8")
     assert "load_model(path)" in readme
     _assert_warned_before_the_snippet(readme)
@@ -244,7 +257,7 @@ def test_a_classifier_snippet_is_pinned_to_the_tag_too(tmp_path: Path) -> None:
     )
     store = ModelRegistry(tmp_path / "registry")
     entry = store.add(model_dir, name="dia", version="1")
-    readme = hub_readme(entry, store.path_for(entry), repo_id=_REPO, revision="dia-1")
+    readme = hub_readme(entry, store.path_for(entry), _SPEC, repo_id=_REPO, revision="dia-1")
     assert "DialectClassifier.load(path)" in readme
     assert f'snapshot_download("{_REPO}", revision="dia-1")' in readme
     assert f'snapshot_download("{_REPO}")' not in readme
@@ -255,8 +268,8 @@ def test_two_versions_leave_two_tags_each_holding_only_its_own_files(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi], tmp_path: Path
 ) -> None:
     _add_second_version(registry, tmp_path)
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
-    push_to_hub(registry, "dia@2", repo_id=_REPO)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
+    push_to_hub(registry, "dia@2", repo_id=_REPO, spec=_SPEC)
 
     assert set(fake_hub.tags) == {"dia-1", "dia-2"}
     assert fake_hub.tags["dia-1"] != fake_hub.tags["dia-2"]
@@ -281,7 +294,7 @@ def test_a_push_deletes_every_file_the_version_does_not_hold(
     fake_hub.commit_to_main(head | {"old_weights.bin": b"stale", "notes/extra.txt": b"by hand"})
     fake_hub.calls.clear()
 
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
 
     tree = fake_hub.tree("dia-1")
     assert set(tree) == {".gitattributes", "model.joblib", "metadata.json", "README.md"}
@@ -294,11 +307,11 @@ def test_a_push_deletes_every_file_the_version_does_not_hold(
 def test_an_existing_tag_is_refused_before_anything_changes(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     head, tags = fake_hub.main, dict(fake_hub.tags)
 
     with pytest.raises(DataError, match=r"already has tag 'dia-1'.*--force"):
-        push_to_hub(registry, "dia@1", repo_id=_REPO)
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
 
     assert fake_hub.call_names().count("create_commit") == 1
     assert (fake_hub.main, fake_hub.tags) == (head, tags)
@@ -308,10 +321,10 @@ def test_an_existing_tag_is_refused_before_anything_changes(
 def test_force_moves_the_tag_to_the_new_commit(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    first = push_to_hub(registry, "dia@1", repo_id=_REPO)
+    first = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     # Something else moves the head, so the forced push makes a new commit.
     fake_hub.commit_to_main(fake_hub.tree(first.commit) | {"extra.txt": b"later"})
-    second = push_to_hub(registry, "dia@1", repo_id=_REPO, force=True)
+    second = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC, force=True)
 
     assert second.commit not in (first.commit, None)
     assert fake_hub.tags == {"dia-1": second.commit}
@@ -327,8 +340,8 @@ def test_force_moves_the_tag_to_the_new_commit(
 def test_an_unchanged_forced_push_keeps_one_commit_and_one_record(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    first = push_to_hub(registry, "dia@1", repo_id=_REPO)
-    again = push_to_hub(registry, "dia@1", repo_id=_REPO, force=True)
+    first = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
+    again = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC, force=True)
     # The Hub skips an empty commit, so the tag is recreated on the same one.
     assert again.commit == first.commit
     assert fake_hub.tags == {"dia-1": first.commit}
@@ -342,12 +355,12 @@ def test_a_tag_holding_another_version_is_refused_even_with_force(
     store = ModelRegistry(tmp_path / "registry")
     store.add(_model_dir(tmp_path, "m1", ("a", "b")), name="dia-x", version="1")
     store.add(_model_dir(tmp_path, "m2", ("a", "c")), name="dia", version="x-1")
-    push_to_hub(store, "dia-x@1", repo_id=_REPO)
+    push_to_hub(store, "dia-x@1", repo_id=_REPO, spec=_SPEC)
     tags = dict(fake_hub.tags)
 
     for force in (False, True):
         with pytest.raises(DataError, match=r"tag 'dia-x-1' holds dia-x@1, not dia@x-1"):
-            push_to_hub(store, "dia@x-1", repo_id=_REPO, force=force)
+            push_to_hub(store, "dia@x-1", repo_id=_REPO, spec=_SPEC, force=force)
     assert fake_hub.tags == tags
     assert fake_hub.call_names().count("create_commit") == 1
 
@@ -358,8 +371,8 @@ def test_a_tag_made_by_hand_needs_force(
     fake_hub().create_repo(_REPO)
     fake_hub.tags["dia-1"] = fake_hub.main or ""
     with pytest.raises(DataError, match=r"has a tag not made by tulip.*--force"):
-        push_to_hub(registry, "dia@1", repo_id=_REPO)
-    moved = push_to_hub(registry, "dia@1", repo_id=_REPO, force=True)
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
+    moved = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC, force=True)
     assert fake_hub.tags == {"dia-1": moved.commit}
 
 
@@ -375,13 +388,13 @@ def test_a_dropped_connection_while_tagging_still_names_the_commit(
 
     monkeypatch.setattr(_FakeHfApi, "create_tag", drop)
     with pytest.raises(DataError, match=r"as [0-9a-f]{12}, but could not tag it 'dia-1'"):
-        push_to_hub(registry, "dia@1", repo_id=_REPO)
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
 
 
 def test_a_forced_push_that_loses_the_tag_says_so(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
 
     def refuse(self: _FakeHfApi, repo_id: str, **kwargs: Any) -> None:
         raise OSError("500 Server Error")
@@ -389,11 +402,11 @@ def test_a_forced_push_that_loses_the_tag_says_so(
     working = _FakeHfApi.create_tag
     monkeypatch.setattr(_FakeHfApi, "create_tag", refuse)
     with pytest.raises(DataError, match=r"previous tag 'dia-1' was already removed.*again"):
-        push_to_hub(registry, "dia@1", repo_id=_REPO, force=True)
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC, force=True)
     assert fake_hub.tags == {}
     # A plain re-run, with tagging working again, tags the commit.
     monkeypatch.setattr(_FakeHfApi, "create_tag", working)
-    retried = push_to_hub(registry, "dia@1", repo_id=_REPO)
+    retried = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     assert fake_hub.tags == {"dia-1": retried.commit}
 
 
@@ -405,7 +418,7 @@ def test_a_tag_failure_after_the_commit_names_the_commit(
 
     monkeypatch.setattr(_FakeHfApi, "create_tag", refuse)
     with pytest.raises(DataError, match=r"committed dia@1 .* as [0-9a-f]{12}, but could not tag"):
-        push_to_hub(registry, "dia@1", repo_id=_REPO)
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     # Nothing is recorded for a version that has no tag.
     assert registry.resolve("dia@1").publications == ()
 
@@ -416,7 +429,7 @@ def test_a_version_that_cannot_be_a_tag_is_refused_before_any_hub_call(
 ) -> None:
     registry.add(_model_dir(tmp_path, "odd", ("a", "d")), name="dia", version=version)
     with pytest.raises(DataError, match="is not a valid tag"):
-        push_to_hub(registry, f"dia@{version}", repo_id=_REPO)
+        push_to_hub(registry, f"dia@{version}", repo_id=_REPO, spec=_SPEC)
     assert fake_hub.calls == []
 
 
@@ -427,7 +440,7 @@ def test_a_tampered_artifact_is_refused_before_any_hub_call(
     stored = registry.path_for(entry) / "model.joblib"
     stored.write_bytes(stored.read_bytes() + b"tampered")
     with pytest.raises(DataError, match="not the registered digest"):
-        push_to_hub(registry, "dia@1", repo_id=_REPO)
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     assert fake_hub.calls == []
     assert registry.resolve("dia@1").publications == ()
 
@@ -438,14 +451,14 @@ def test_hub_tag_joins_the_name_and_version(registry: ModelRegistry) -> None:
 
 def test_the_readme_defaults_to_the_version_tag(registry: ModelRegistry) -> None:
     entry = registry.resolve("dia@1")
-    readme = hub_readme(entry, registry.path_for(entry), repo_id=_REPO)
+    readme = hub_readme(entry, registry.path_for(entry), _SPEC, repo_id=_REPO)
     assert f'snapshot_download("{_REPO}", revision="dia-1")' in readme
 
 
 def test_the_push_is_recorded_on_the_registry_entry(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi], tmp_path: Path
 ) -> None:
-    publication = push_to_hub(registry, "dia@1", repo_id=_REPO)
+    publication = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     # Read back through a fresh store, so the record is on disk, not in memory.
     reloaded = ModelRegistry(tmp_path / "registry").resolve("dia@1")
     assert reloaded.publications == (publication,)
@@ -454,23 +467,122 @@ def test_the_push_is_recorded_on_the_registry_entry(
 def test_public_flag_creates_a_public_repo(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    push_to_hub(registry, "dia@1", repo_id=_REPO, private=False)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC, private=False)
     assert dict(fake_hub.calls)["create_repo"]["private"] is False
 
 
 def test_readme_front_matter_carries_the_text_pipeline_tag(registry: ModelRegistry) -> None:
     entry = registry.resolve("dia@1")
-    readme = hub_readme(entry, registry.path_for(entry), repo_id=_REPO, revision="dia-1")
+    readme = hub_readme(entry, registry.path_for(entry), _SPEC, repo_id=_REPO, revision="dia-1")
     assert readme.startswith("---\n")
     assert "pipeline_tag: text-classification" in readme
     assert "language:" in readme
+
+
+def _front_matter(readme: str) -> dict[str, Any]:
+    _, block, _ = readme.split("---\n", 2)
+    parsed = yaml.safe_load(block)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_the_readme_front_matter_holds_the_licence(registry: ModelRegistry) -> None:
+    entry = registry.resolve("dia@1")
+    readme = hub_readme(entry, registry.path_for(entry), _SPEC, repo_id=_REPO)
+    assert _front_matter(readme) == {
+        "library_name": "tulip",
+        "language": ["pl"],
+        "license": "cc-by-nc-4.0",
+        "tags": ["dialect-identification", "polish"],
+        "pipeline_tag": "text-classification",
+    }
+
+
+def test_a_custom_licence_and_the_datasets_reach_the_front_matter(
+    registry: ModelRegistry,
+) -> None:
+    entry = registry.resolve("dia@1")
+    spec = ModelCardSpec(
+        **{
+            **_SPEC.model_dump(),
+            "license": "other",
+            "license_name": "Corpus terms: źródło",
+            "license_link": "https://example.org/terms",
+            "datasets": ("someone/dialects", "someone/more"),
+        }
+    )
+    readme = hub_readme(entry, registry.path_for(entry), spec, repo_id=_REPO)
+    metadata = _front_matter(readme)
+    assert metadata["license"] == "other"
+    assert metadata["license_name"] == "Corpus terms: źródło"
+    assert metadata["license_link"] == "https://example.org/terms"
+    assert metadata["datasets"] == ["someone/dialects", "someone/more"]
+    assert "- **Licence:** [Corpus terms: źródło](https://example.org/terms)" in readme
+
+
+def test_the_readme_has_the_written_sections_and_the_profiling_warning(
+    registry: ModelRegistry, fake_hub: type[_FakeHfApi]
+) -> None:
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
+    readme = fake_hub.tree("dia-1")["README.md"].decode("utf-8")
+    assert "- **Licence:** cc-by-nc-4.0" in readme
+    assert "## Intended use\n\nResearch on dialect texts." in readme
+    assert "## Training data\n\nForty made-up texts." in readme
+    assert "## Evaluation data\n\nTen made-up texts by other speakers." in readme
+    assert "## Limitations\n\nIt knows two classes." in readme
+    assert PROFILING_NOTICE in readme
+    assert ETHICS_NOTICE in readme
+
+
+@pytest.mark.parametrize(
+    ("changes", "named"),
+    [
+        ({"license": ""}, "set license to the licence"),
+        ({"license": "unknown"}, "set license to the licence"),
+        ({"license": "TODO: choose"}, "replace the TODO placeholders in: license"),
+        ({"limitations": "TODO: say"}, "replace the TODO placeholders in: limitations"),
+        (
+            {"ethical_considerations": "TODO"},
+            "replace the TODO placeholders in: ethical_considerations",
+        ),
+        ({"intended_use": ""}, "blank sections: intended_use"),
+        ({"training_data": " "}, "blank sections: training_data"),
+        ({"evaluation_data": ""}, "blank sections: evaluation_data"),
+        ({"limitations": "\n"}, "blank sections: limitations"),
+    ],
+)
+def test_an_incomplete_spec_is_refused_before_any_hub_call(
+    registry: ModelRegistry,
+    fake_hub: type[_FakeHfApi],
+    changes: dict[str, str],
+    named: str,
+) -> None:
+    spec = ModelCardSpec(**{**_SPEC.model_dump(), **changes})
+    with pytest.raises(ConfigurationError, match=named):
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=spec)
+    assert fake_hub.calls == []
+    assert registry.resolve("dia@1").publications == ()
+
+
+def test_metadata_the_hub_rejects_is_a_clean_error(
+    registry: ModelRegistry, fake_hub: type[_FakeHfApi], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _reject(self: _FakeHfApi, repo_id: str, **kwargs: Any) -> Any:
+        raise ValueError('Invalid metadata in README.md.\n- "license" must be one of [...]')
+
+    monkeypatch.setattr(fake_hub, "create_commit", _reject)
+    with pytest.raises(DataError, match=r"license.*must be one of") as caught:
+        push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
+    assert "https://huggingface.co/docs/hub/repositories-licenses" in str(caught.value)
+    assert fake_hub.tags == {}
+    assert registry.resolve("dia@1").publications == ()
 
 
 def test_unknown_reference_raises_cleanly(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
     with pytest.raises(DataError, match="no registered model"):
-        push_to_hub(registry, "nope@9", repo_id="someone/x")
+        push_to_hub(registry, "nope@9", repo_id="someone/x", spec=_SPEC)
 
 
 def test_missing_dependency_names_the_hf_extra(
@@ -480,10 +592,21 @@ def test_missing_dependency_names_the_hf_extra(
     block_imports(monkeypatch, "huggingface_hub")
     # Match the install hint, not just "hf", which the module name also contains.
     with pytest.raises(MissingDependencyError, match=r"tulip-dialect\[hf\]"):
-        push_to_hub(registry, "dia@1", repo_id="someone/x")
+        push_to_hub(registry, "dia@1", repo_id="someone/x", spec=_SPEC)
 
 
-def _cli_push(tmp_path: Path, *extra: str) -> Any:
+def _spec_file(tmp_path: Path, **changes: Any) -> Path:
+    """Write ``_SPEC`` as YAML, with some fields changed (``None`` drops one)."""
+    fields = {**_SPEC.model_dump(mode="json", exclude_defaults=True), **changes}
+    path = tmp_path / "model-card.yaml"
+    path.write_text(
+        yaml.safe_dump({key: value for key, value in fields.items() if value is not None}),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _cli_push(tmp_path: Path, *extra: str, spec: Path | None = None) -> Any:
     from tulip.cli.app import app
 
     return runner.invoke(
@@ -496,6 +619,8 @@ def _cli_push(tmp_path: Path, *extra: str) -> Any:
             _REPO,
             "--registry",
             str(tmp_path / "registry"),
+            "--spec",
+            str(spec or _spec_file(tmp_path)),
             *extra,
         ],
     )
@@ -508,6 +633,44 @@ def test_cli_registry_push_prints_the_tag(
     assert result.exit_code == 0, result.output
     assert "pushed dia@1" in result.output
     assert "as tag dia-1" in result.output
+
+
+def test_cli_registry_push_without_a_spec_says_how_to_make_one(
+    registry: ModelRegistry, fake_hub: type[_FakeHfApi], tmp_path: Path
+) -> None:
+    from tulip.cli.app import app
+
+    result = runner.invoke(
+        app,
+        ["registry", "push", "dia@1", "--repo-id", _REPO, "--registry", str(tmp_path / "registry")],
+    )
+    assert result.exit_code == 1
+    assert "Traceback" not in result.output
+    text = " ".join(result.output.split())
+    assert "states the licence" in text
+    assert "benchmarks/model-cards/real-text.yaml" in text
+    assert "--spec FILE" in text
+    assert fake_hub.calls == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "named"),
+    [
+        ({"license": None}, "set license to the licence"),
+        ({"limitations": "TODO: say"}, "replace the TODO placeholders in: limitations"),
+    ],
+)
+def test_cli_registry_push_refuses_an_incomplete_spec(
+    registry: ModelRegistry,
+    fake_hub: type[_FakeHfApi],
+    tmp_path: Path,
+    changes: dict[str, Any],
+    named: str,
+) -> None:
+    result = _cli_push(tmp_path, spec=_spec_file(tmp_path, **changes))
+    assert result.exit_code == 1
+    assert named in " ".join(result.output.split())
+    assert fake_hub.calls == []
 
 
 def test_cli_registry_push_needs_force_to_move_a_tag(
@@ -527,7 +690,7 @@ def test_cli_registry_resolve_lists_the_hub_publication(
 ) -> None:
     from tulip.cli.app import app
 
-    publication = push_to_hub(registry, "dia@1", repo_id=_REPO)
+    publication = push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
     result = runner.invoke(
         app, ["registry", "resolve", "dia@1", "--registry", str(tmp_path / "registry")]
     )
@@ -563,8 +726,8 @@ _HUB_CALLS: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = [
 def test_the_fake_records_the_calls_the_contract_checks(
     registry: ModelRegistry, fake_hub: type[_FakeHfApi]
 ) -> None:
-    push_to_hub(registry, "dia@1", repo_id=_REPO)
-    push_to_hub(registry, "dia@1", repo_id=_REPO, force=True)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC)
+    push_to_hub(registry, "dia@1", repo_id=_REPO, spec=_SPEC, force=True)
     made = {(name, tuple(sorted(kwargs))) for name, kwargs in fake_hub.calls}
     pinned = {(name, tuple(sorted(["repo_id", *kwargs]))) for name, _, kwargs in _HUB_CALLS}
     assert made == pinned
