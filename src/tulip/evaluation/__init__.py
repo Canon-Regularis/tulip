@@ -73,6 +73,7 @@ from tulip.evaluation.leaderboard import (
     write_significance,
 )
 from tulip.evaluation.metrics import compute_metrics
+from tulip.evaluation.model_card_spec import ModelCardSpec, load_model_card_spec
 from tulip.evaluation.power import PowerReport, minimum_detectable_effect
 from tulip.evaluation.predictions import PredictionRecord, SplitPredictions
 from tulip.evaluation.report import ClassMetrics, EvaluationReport
@@ -133,6 +134,7 @@ __all__ = [
     "LeaderboardSuite",
     "LocoResult",
     "MetricCI",
+    "ModelCardSpec",
     "ModelSignificance",
     "PairwiseTest",
     "PowerReport",
@@ -162,6 +164,7 @@ __all__ = [
     "fairness_report",
     "hierarchical_metrics",
     "load_benchmark",
+    "load_model_card_spec",
     "load_suite",
     "load_tracked_suite",
     "mcnemar_exact",

@@ -92,6 +92,37 @@ def test_card_model_to_file(prepared, tmp_path: Path) -> None:
     assert out.is_file() and out.read_text(encoding="utf-8").strip()
 
 
+def test_card_model_with_a_spec(prepared, tmp_path: Path) -> None:
+    model_dir, _ = prepared
+    spec = tmp_path / "model-card.yaml"
+    spec.write_text("license: MIT\nintended_use: Teaching.\n", encoding="utf-8")
+    result = runner.invoke(app, ["card", "model", str(model_dir), "--spec", str(spec)])
+    assert result.exit_code == 0, result.output
+    assert "- **Licence:** mit" in result.output
+    assert "## Intended use\n\nTeaching." in result.output
+
+
+def test_card_model_refuses_placeholders_unless_a_draft_is_asked_for(
+    prepared, tmp_path: Path
+) -> None:
+    model_dir, _ = prepared
+    spec = tmp_path / "model-card.yaml"
+    spec.write_text("license: 'TODO: choose'\n", encoding="utf-8")
+    out = tmp_path / "card.md"
+    argv = ["card", "model", str(model_dir), "--spec", str(spec), "--out", str(out)]
+
+    refused = runner.invoke(app, argv)
+    assert refused.exit_code == 1
+    assert "TODO placeholders in: license" in " ".join(refused.output.split())
+    assert "--allow-placeholders" in refused.output
+    assert not out.exists()
+
+    draft = runner.invoke(app, [*argv, "--allow-placeholders"])
+    assert draft.exit_code == 0, draft.output
+    text = out.read_text(encoding="utf-8")
+    assert "> **Draft.** These spec fields still hold placeholder text: license." in text
+
+
 def test_card_dataset(prepared) -> None:
     _, build_manifest = prepared
     assert build_manifest.is_file(), "data build should have written a build manifest"

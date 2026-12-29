@@ -1,0 +1,54 @@
+# Model-card prose for a text model trained on the real corpora (dialektarium and
+# dgp), such as benchmarks/configs/real_text_char.yaml. Preview it as a draft:
+#
+#   tulip card model artifacts/benchmarks/real-text-char/model \
+#       --spec benchmarks/model-cards/real-text.yaml --allow-placeholders
+#
+# Fields marked TODO are facts only you can supply. `tulip registry push` refuses
+# the spec until every one of them is filled.
+#
+# The licence decides who may use the model, and the corpora may limit your choice:
+# neither may be redistributed, and a model can hold pieces of its training text (a
+# TF-IDF model stores the character sequences or words it saw). Check that your
+# permission covers publishing a trained model before you choose. Use an id from
+# https://huggingface.co/docs/hub/repositories-licenses, or for any other licence:
+#
+#   license: other
+#   license_name: my-licence
+#   license_link: https://example.org/my-licence
+
+license: "TODO: a Hub licence id your corpus permissions allow, such as cc-by-nc-4.0"
+
+intended_use: >-
+  Research on Polish dialects: guessing the dialect of a written transcription of
+  dialect speech, studying which features set the dialects apart, and comparing
+  methods. TODO: name the users you publish this model for.
+
+out_of_scope_uses: >-
+  Standard Polish, other languages, and social media or other informal writing. The
+  model always answers with one of the dialects it knows, even when none fits.
+
+training_data: >-
+  Transcribed dialect texts from dialektarium.pl and from the compendium "Dialekty i
+  gwary polskie" (dgp). The two overlap, because dialektarium.pl republishes dgp
+  recordings. Neither corpus may be redistributed, so this repository does not
+  contain them. TODO: say which of the two you used and, if both, how you removed
+  shared recordings and speakers; how many speakers and samples they hold; and what
+  permission you have to publish a model trained on them.
+
+evaluation_data: >-
+  Held-out speakers from the training corpora, split by speaker ID. TODO: confirm
+  that no person appears in more than one split, also under a second speaker ID, and
+  give the number of test speakers and samples.
+
+limitations: >-
+  The corpora are small and come from one research tradition, so the model may learn
+  how a field worker transcribed speech and not only the dialect. Most speakers of
+  dialect in such corpora are older people from villages. The model has not been
+  tested on younger or urban speakers. Dialects blend into each other, and the model
+  picks one. TODO: name the dialects it confuses most, from the evaluation report.
+
+ethical_considerations: >-
+  The texts come from real people who spoke to researchers. TODO: describe their
+  consent and how names and places were removed, and give a contact for corrections
+  and removal requests.
