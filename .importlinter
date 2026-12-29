@@ -87,6 +87,7 @@ type = forbidden
 source_modules =
     tulip._serialize
     tulip._stats
+    tulip._intervals
     tulip._jsonio
     tulip._distribution
 forbidden_modules =

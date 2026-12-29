@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -10,7 +11,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from conftest import make_manifest_experiment_config, make_samples, write_manifest_corpus
+from conftest import (
+    make_manifest_experiment_config,
+    make_noisy_samples,
+    make_samples,
+    write_manifest_corpus,
+)
+from tulip._intervals import BootstrapSpec, MetricCI
 from tulip.config.schemas import ComponentConfig
 from tulip.data.augment import augment_samples
 from tulip.features.text._tokenize import map_word_tokens, word_tokens
@@ -270,17 +277,26 @@ def test_negative_seed_is_rejected_at_config_construction() -> None:
 
 
 def _tiny_report() -> RobustnessReport:
-    baseline = RobustnessCell(perturbation="clean", level=0.0, n=10, accuracy=0.9, f1_macro=0.88)
+    def cell(perturbation: str, level: float, f1: float) -> RobustnessCell:
+        ci = MetricCI(metric="f1_macro", point=f1, low=f1 - 0.1, high=f1 + 0.1)
+        return RobustnessCell(
+            perturbation=perturbation, level=level, n=10, accuracy=0.9, f1_macro=f1, intervals=(ci,)
+        )
+
     curve = RobustnessCurve(
         perturbation="asr_noise",
         clean_f1=0.88,
         cells=(
-            RobustnessCell(perturbation="asr_noise", level=0.0, n=10, accuracy=0.9, f1_macro=0.88),
-            RobustnessCell(perturbation="asr_noise", level=1.0, n=10, accuracy=0.5, f1_macro=0.5),
+            cell("asr_noise", 0.0, 0.88),
+            cell("asr_noise", 1.0, 0.5),
         ),
     )
     return RobustnessReport(
-        model="logistic_regression", target="dialect", baseline=baseline, curves=(curve,)
+        model="logistic_regression",
+        target="dialect",
+        bootstrap=BootstrapSpec(),
+        baseline=cell("clean", 0.0, 0.88),
+        curves=(curve,),
     )
 
 
@@ -294,7 +310,9 @@ def test_report_markdown_and_save_is_byte_stable(tmp_path: Path) -> None:
     report = _tiny_report()
     markdown = report.to_markdown()
     assert "# Robustness - logistic_regression (dialect)" in markdown
-    assert "asr_noise" in markdown
+    assert "Clean macro-F1: 0.8800 [0.7800, 0.9800] over 10 samples" in markdown
+    assert "| asr_noise | 0.8800 [0.7800, 0.9800] | 0.5000 [0.4000, 0.6000] |" in markdown
+    assert "95% percentile bootstrap" in markdown
     report.save(tmp_path / "a.json")
     report.save(tmp_path / "b.json")
     assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
@@ -317,6 +335,35 @@ def test_report_import_is_light() -> None:
 def sweep_config(tmp_path: Path) -> ExperimentConfig:
     corpus = write_manifest_corpus(tmp_path / "corpus", speakers=6, variants=2)
     return make_manifest_experiment_config(corpus, tmp_path / "artifacts", name="robust")
+
+
+def test_an_untouched_text_keeps_the_board_interval(
+    sweep_config: ExperimentConfig, tmp_path: Path
+) -> None:
+    from tulip.data.splitting import speaker_disjoint_split
+    from tulip.pipeline.experiment import build_classifier, collect_predictions
+
+    samples = make_noisy_samples(speakers=20)
+    spec = PerturbationConfig(name="typo_noise", levels=(0.0, 1.0))
+    report = run_robustness(sweep_config, perturbations=[spec], samples=samples)
+
+    splits = speaker_disjoint_split(samples, sweep_config.split)
+    classifier = build_classifier(sweep_config)
+    classifier.fit(splits.train)
+    board = collect_predictions(classifier, splits.test).scores()
+    clean, noisy = report.curves[0].cells
+    assert board.interval().low < board.interval().high
+    assert report.baseline.intervals == clean.intervals == board.intervals
+    assert noisy.intervals != clean.intervals
+
+    report.save(tmp_path / "robustness.json")
+    saved = json.loads((tmp_path / "robustness.json").read_text(encoding="utf-8"))
+    assert saved["bootstrap"] == {"alpha": 0.05, "n_resamples": 2000, "seed": 0}
+    assert {entry["metric"] for entry in saved["curves"][0]["cells"][0]["intervals"]} == {
+        "accuracy",
+        "f1_macro",
+        "f1_weighted",
+    }
 
 
 def test_run_robustness_deterministic_and_degrades(

@@ -13,12 +13,15 @@ partitioned by :attr:`~tulip.core.types.Sample.source`.
   full train-by-test grid. The off-diagonal cells show where a model transfers
   and where it does not; the diagonal is in-sample and optimistic.
 
-Both reuse the training and evaluation machinery (``DialectClassifier``,
-``evaluate_samples``, ``compute_metrics``); the pipeline imports are lazy, matching
-:mod:`tulip.evaluation.leaderboard`, so there is no import cycle. Label-space
-mismatch is handled by ``compute_metrics``: a dialect the training corpus never
-saw degrades the score honestly instead of raising. Everything is seeded, so a
-report is reproducible.
+Every score carries a bootstrap interval over the texts it was tested on, and so
+does the mean across corpora. Each test corpus is resampled on its own, and models
+tested on the same corpus share its resamples.
+
+Both reuse the training and scoring machinery (``DialectClassifier``,
+``collect_predictions``); the pipeline imports are lazy, matching
+:mod:`tulip.evaluation.leaderboard`, so there is no import cycle. A dialect the
+training corpus never saw degrades the score honestly instead of raising.
+Everything is seeded, so a report is reproducible.
 """
 
 from __future__ import annotations
@@ -26,11 +29,21 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+from tulip._intervals import (
+    DEFAULT_BOOTSTRAP,
+    BootstrapSpec,
+    IntervalScores,
+    MetricCI,
+    format_interval,
+    metric_draws,
+    percentile_interval,
+)
 from tulip._serialize import round_floats, write_sorted_json
 from tulip.core.exceptions import DataError
-from tulip.evaluation._format import format_metric, markdown_table
+from tulip.evaluation._format import markdown_table
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -38,6 +51,7 @@ if TYPE_CHECKING:
 
     from tulip.config.schemas import ExperimentConfig
     from tulip.core.types import Sample
+    from tulip.evaluation.predictions import SplitPredictions
 
 __all__ = [
     "CrossCorpusReport",
@@ -51,16 +65,12 @@ __all__ = [
 _logger = get_logger(__name__)
 
 
-class LocoResult(BaseModel):
+class LocoResult(IntervalScores):
     """One held-out corpus: train on the rest, test on it."""
-
-    model_config = ConfigDict(frozen=True)
 
     held_out: str
     n_train: int = Field(ge=1)
     n_test: int = Field(ge=1)
-    accuracy: float = Field(ge=0.0, le=1.0)
-    f1_macro: float = Field(ge=0.0, le=1.0)
 
 
 class CrossCorpusReport(BaseModel):
@@ -70,6 +80,9 @@ class CrossCorpusReport(BaseModel):
 
     model: str
     target: str
+    bootstrap: BootstrapSpec
+    #: The interval of :attr:`macro_f1`.
+    mean_interval: MetricCI
     results: tuple[LocoResult, ...]
 
     @property
@@ -86,13 +99,16 @@ class CrossCorpusReport(BaseModel):
                 result.held_out,
                 str(result.n_train),
                 str(result.n_test),
-                format_metric(result.accuracy),
-                format_metric(result.f1_macro),
+                format_interval(result.interval("accuracy")),
+                format_interval(result.interval("f1_macro")),
             )
             for result in self.results
         ]
         title = f"# Leave-one-corpus-out - {self.model} ({self.target})"
-        summary = f"Mean held-out macro-F1: {format_metric(self.macro_f1)}"
+        summary = (
+            f"Mean held-out macro-F1: {format_interval(self.mean_interval)}\n\n"
+            f"{self.bootstrap.describe()}"
+        )
         table = markdown_table(("Held-out corpus", "Train", "Test", "Accuracy", "F1 (macro)"), rows)
         return f"{title}\n\n{summary}\n\n{table}"
 
@@ -109,8 +125,13 @@ class TransferMatrix(BaseModel):
     model: str
     target: str
     sources: tuple[str, ...]
+    bootstrap: BootstrapSpec
     #: ``f1[train_source][test_source]`` macro-F1.
     f1: dict[str, dict[str, float]]
+    #: The interval of each macro-F1 in :attr:`f1`, under the same keys.
+    f1_intervals: dict[str, dict[str, MetricCI]]
+    #: The interval of :attr:`mean_off_diagonal`.
+    mean_off_diagonal_interval: MetricCI
 
     def score(self, train_source: str, test_source: str) -> float:
         """Macro-F1 of training on ``train_source`` and testing on ``test_source``."""
@@ -128,11 +149,14 @@ class TransferMatrix(BaseModel):
         """Render the matrix (rows = train corpus, columns = test corpus)."""
         headers = ("train \\ test", *self.sources)
         rows = [
-            (train, *(format_metric(self.f1[train][test]) for test in self.sources))
+            (train, *(format_interval(self.f1_intervals[train][test]) for test in self.sources))
             for train in self.sources
         ]
         title = f"# Cross-corpus transfer matrix - {self.model} ({self.target})"
-        note = f"Mean off-diagonal (transfer) macro-F1: {format_metric(self.mean_off_diagonal)}"
+        note = (
+            f"Mean off-diagonal (transfer) macro-F1: "
+            f"{format_interval(self.mean_off_diagonal_interval)}\n\n{self.bootstrap.describe()}"
+        )
         return f"{title}\n\n{note}\n\n{markdown_table(headers, rows)}"
 
     def save(self, path: Path | str) -> None:
@@ -165,7 +189,10 @@ def partition_by_source(samples: Sequence[Sample], target: str) -> dict[str, lis
 
 
 def run_loco(
-    config: ExperimentConfig, *, samples: Sequence[Sample] | None = None
+    config: ExperimentConfig,
+    *,
+    samples: Sequence[Sample] | None = None,
+    bootstrap: BootstrapSpec = DEFAULT_BOOTSTRAP,
 ) -> CrossCorpusReport:
     """Run leave-one-corpus-out evaluation over the sources in the data.
 
@@ -174,6 +201,7 @@ def run_loco(
             ``split`` is ignored; the corpus partition defines the folds.
         samples: Pre-loaded samples to partition; loaded from ``config.data`` when
             omitted.
+        bootstrap: How the intervals are drawn.
 
     Returns:
         A :class:`CrossCorpusReport`, one entry per held-out corpus.
@@ -181,34 +209,46 @@ def run_loco(
     Raises:
         DataError: if fewer than two source corpora carry a target-level label.
     """
-    from tulip.pipeline.experiment import build_classifier, evaluate_samples
+    from tulip.pipeline.experiment import build_classifier, collect_predictions
 
     by_source = _require_multi_source(config, samples)
     sources = sorted(by_source)
     results: list[LocoResult] = []
-    for held_out in sources:
-        test = by_source[held_out]
+    draws: list[np.ndarray] = []
+    for index, held_out in enumerate(sources):
         train = [sample for source in sources if source != held_out for sample in by_source[source]]
         classifier = build_classifier(config)
         classifier.fit(train)
-        report = evaluate_samples(classifier, test, name=held_out)
+        predictions = collect_predictions(classifier, by_source[held_out], name=held_out)
+        scores = predictions.scores(bootstrap, stream=index)
+        draws.append(_f1_draws(predictions, bootstrap, index))
         results.append(
             LocoResult(
                 held_out=held_out,
                 n_train=len(train),
-                n_test=report.n_samples,
-                accuracy=report.accuracy,
-                f1_macro=report.f1_macro,
+                n_test=len(predictions),
+                accuracy=scores.accuracy,
+                f1_macro=scores.f1_macro,
+                intervals=scores.intervals,
             )
         )
     _logger.info("LOCO %r: evaluated %d held-out corpora", config.model.name, len(results))
     return CrossCorpusReport(
-        model=config.model.name, target=config.target.value, results=tuple(results)
+        model=config.model.name,
+        target=config.target.value,
+        bootstrap=bootstrap,
+        mean_interval=_mean_f1_interval(
+            [result.f1_macro for result in results], draws, bootstrap.alpha
+        ),
+        results=tuple(results),
     )
 
 
 def transfer_matrix(
-    config: ExperimentConfig, *, samples: Sequence[Sample] | None = None
+    config: ExperimentConfig,
+    *,
+    samples: Sequence[Sample] | None = None,
+    bootstrap: BootstrapSpec = DEFAULT_BOOTSTRAP,
 ) -> TransferMatrix:
     """Fill the full train-corpus by test-corpus macro-F1 matrix.
 
@@ -218,6 +258,7 @@ def transfer_matrix(
     Args:
         config: The experiment declaration.
         samples: Pre-loaded samples; loaded from ``config.data`` when omitted.
+        bootstrap: How the intervals are drawn.
 
     Returns:
         A :class:`TransferMatrix`.
@@ -225,27 +266,53 @@ def transfer_matrix(
     Raises:
         DataError: if fewer than two source corpora carry a target-level label.
     """
-    from tulip.pipeline.experiment import build_classifier, evaluate_samples
+    from tulip.pipeline.experiment import build_classifier, collect_predictions
 
     by_source = _require_multi_source(config, samples)
     sources = sorted(by_source)
-    grid: dict[str, dict[str, float]] = {}
+    f1: dict[str, dict[str, float]] = {}
+    intervals: dict[str, dict[str, MetricCI]] = {}
+    draws: list[np.ndarray] = []
     for train_source in sources:
         classifier = build_classifier(config)
         classifier.fit(by_source[train_source])
-        grid[train_source] = {
-            test_source: evaluate_samples(
+        intervals[train_source] = {}
+        for index, test_source in enumerate(sources):
+            predictions = collect_predictions(
                 classifier, by_source[test_source], name=f"{train_source}->{test_source}"
-            ).f1_macro
-            for test_source in sources
-        }
+            )
+            # The stream belongs to the test corpus, so every model tested on it is
+            # scored on the same resamples.
+            scores = predictions.scores(bootstrap, stream=index)
+            intervals[train_source][test_source] = scores.interval("f1_macro")
+            if test_source != train_source:
+                draws.append(_f1_draws(predictions, bootstrap, index))
+        f1[train_source] = {test: ci.point for test, ci in intervals[train_source].items()}
     _logger.info("transfer matrix %r: %dx%d", config.model.name, len(sources), len(sources))
+    off_diagonal = [f1[train][test] for train in sources for test in sources if train != test]
     return TransferMatrix(
         model=config.model.name,
         target=config.target.value,
         sources=tuple(sources),
-        f1=grid,
+        bootstrap=bootstrap,
+        f1=f1,
+        f1_intervals=intervals,
+        mean_off_diagonal_interval=_mean_f1_interval(off_diagonal, draws, bootstrap.alpha),
     )
+
+
+def _f1_draws(predictions: SplitPredictions, bootstrap: BootstrapSpec, stream: int) -> np.ndarray:
+    """The macro-F1 of every redraw of one test corpus."""
+    y_true, y_pred = predictions.true_labels(), predictions.pred_labels()
+    return metric_draws(y_true, y_pred, bootstrap, stream=stream)["f1_macro"]
+
+
+def _mean_f1_interval(
+    scores: Sequence[float], draws: Sequence[np.ndarray], alpha: float
+) -> MetricCI:
+    """The interval of a mean macro-F1: each redraw scores every corpus, then averages."""
+    mean = sum(scores) / len(scores)
+    return percentile_interval("f1_macro", mean, np.mean(draws, axis=0), alpha)
 
 
 def _require_multi_source(

@@ -32,6 +32,12 @@ from typing import Any
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from tulip._intervals import (
+    DEFAULT_BOOTSTRAP,
+    BootstrapSpec,
+    IntervalScores,
+    score_with_intervals,
+)
 from tulip.core.exceptions import ConfigurationError
 from tulip.evaluation._format import write_sorted_json
 from tulip.utils.io import read_json
@@ -174,6 +180,25 @@ class SplitPredictions(BaseModel):
     def correct(self) -> np.ndarray:
         """Per-record correctness (``y_true == y_pred``), as a boolean array."""
         return np.asarray([record.correct for record in self.records], dtype=bool)
+
+    # ---------------------------------------------------------------- scores
+
+    def scores(
+        self, bootstrap: BootstrapSpec = DEFAULT_BOOTSTRAP, *, stream: int | None = None
+    ) -> IntervalScores:
+        """Accuracy and F1 over the records, each with a bootstrap interval.
+
+        With the default settings a model gets the same interval here as in the
+        significance report of its board.
+
+        Args:
+            bootstrap: How the intervals are drawn.
+            stream: Set it when several test sets enter one estimate, so that each
+                is resampled on its own (see :func:`tulip._intervals.metric_draws`).
+        """
+        return score_with_intervals(
+            self.true_labels(), self.pred_labels(), bootstrap, stream=stream
+        )
 
     # ------------------------------------------------------------ persistence
 
