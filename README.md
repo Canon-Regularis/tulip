@@ -32,6 +32,14 @@ runs on locally acquired corpora (see the
 - **Uncertainty.** Every prediction carries the full probability distribution,
   top-k, and optional abstention.
 
+## Intended use
+
+tulip is for research on Polish dialects. Do not use it to identify, track, or profile
+people, or to make or support a decision about a person: a dialect hints at where
+someone comes from, and a prediction can be wrong. See
+[Intended use](https://canon-regularis.github.io/tulip/#intended-use) for the full
+note.
+
 ## Install
 
 You need Python 3.11 or newer. The core install is light: sklearn pipelines, the

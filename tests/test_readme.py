@@ -54,6 +54,56 @@ def test_quickstart_lists_every_extra(extra: str) -> None:
     assert f"`{extra}`" in _QUICKSTART
 
 
+def _headings(path: Path) -> set[str]:
+    """The anchors of a page's headings, as GitHub gives them.
+
+    MkDocs gives the same ones for plain ASCII headings like those linked here.
+    """
+    lines = path.read_text(encoding="utf-8").splitlines()
+    titles = [line.lstrip("#").strip() for line in lines if re.match(r"#+ ", line)]
+    return {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles}
+
+
+@pytest.mark.parametrize(
+    ("page", "link", "target"),
+    [
+        ("README.md", "https://canon-regularis.github.io/tulip/#intended-use", "docs/index.md"),
+        (
+            "docs/index.md",
+            "https://github.com/Canon-Regularis/tulip/blob/main/"
+            "reports/technical-report.md#ethics-and-intended-use",
+            "reports/technical-report.md",
+        ),
+        (
+            "docs/index.md",
+            "https://github.com/Canon-Regularis/tulip/blob/main/"
+            "reports/technical-report.md#data-and-code-availability",
+            "reports/technical-report.md",
+        ),
+        (
+            "reports/technical-report.md",
+            "https://canon-regularis.github.io/tulip/datasets/"
+            "#tier-1-dialect-corpora-with-fine-grained-geography",
+            "docs/datasets.md",
+        ),
+    ],
+)
+def test_the_intended_use_note_leads_to_the_full_statement(
+    page: str, link: str, target: str
+) -> None:
+    assert link in _LINK_TARGET.findall((_ROOT / page).read_text(encoding="utf-8"))
+    assert link.partition("#")[2] in _headings(_ROOT / target)
+
+
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_the_intended_use_note_rules_out_profiling_and_decisions(page: str) -> None:
+    text = (_ROOT / page).read_text(encoding="utf-8")
+    note = text.partition("\n## Intended use\n")[2].split("\n## ")[0]
+    folded = " ".join(note.split())
+    assert "identify, track, or profile people" in folded
+    assert "make or support a decision about a person" in folded
+
+
 def test_readme_install_commands_use_double_quotes() -> None:
     # Single quotes break the brackets of an extra in Windows cmd.exe.
     assert re.search(r"pip install[^\n]*'[^'\n]*\[", _README) is None
