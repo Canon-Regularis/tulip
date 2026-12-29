@@ -154,36 +154,54 @@ def crossval(
         help="Fold runs to execute in parallel (-1 for all cores); "
         "the aggregate is identical to the sequential run.",
     ),
+    model: list[str] | None = typer.Option(
+        None,
+        "--model",
+        "-m",
+        help="Model registry name (repeatable), all on the same folds; default: config's model.",
+    ),
+    out: Path | None = typer.Option(
+        None, "--out", help="Also write the scores as rounded JSON (aggregates only)."
+    ),
 ) -> None:
     """Grouped, stratified K-fold cross-validation with multi-seed aggregation.
 
-    Reports each metric's mean and 95% confidence interval across all folds, so a
-    single lucky split cannot flatter the model. Folds are speaker-disjoint.
+    Reports each metric's mean and the range holding the middle 95% of its fold
+    scores, so a single lucky split cannot flatter the model. Folds are
+    speaker-disjoint. Repeat ``--model`` to compare models on the same folds.
+    ``--out`` also saves the scores as JSON, the committed aggregate a report quotes.
     """
     from tulip.config import load_experiment_config
     from tulip.core.exceptions import ConfigurationError
-    from tulip.pipeline import CVConfig, run_cross_validation
+    from tulip.pipeline import CVConfig, cross_validate_models
 
     config = load_experiment_config(config_path)
     seed_tuple = _parse_number_csv(seeds, int, name="seeds")
     if not seed_tuple:
         raise ConfigurationError("--seeds must list at least one integer seed")
-    report = run_cross_validation(config, CVConfig(k=k, seeds=seed_tuple), n_jobs=jobs)
-
-    table = Table(title=f"cross-validation {config.model.name!r} ({report.target})")
-    for column in ("metric", "mean", "std", "95% CI"):
-        table.add_column(column)
-    for metric in report.metrics:
-        table.add_row(
-            metric.metric,
-            f"{metric.mean:.4f}",
-            f"{metric.std:.4f}",
-            f"[{metric.low:.4f}, {metric.high:.4f}]",
-        )
-    _console.print(table)
-    _console.print(
-        f"[dim]{len(report.folds)} fold runs ({k}-fold x {len(seed_tuple)} seed(s))[/dim]"
+    comparison = cross_validate_models(
+        config, CVConfig(k=k, seeds=seed_tuple), model or None, n_jobs=jobs
     )
+
+    for report in comparison.models:
+        table = Table(title=f"cross-validation {report.model!r} ({report.target})")
+        for column in ("metric", "mean", "std", "95% range"):
+            table.add_column(column)
+        for metric in report.metrics:
+            table.add_row(
+                metric.metric,
+                f"{metric.mean:.4f}",
+                f"{metric.std:.4f}",
+                f"[{metric.low:.4f}, {metric.high:.4f}]",
+            )
+        _console.print(table)
+    _console.print(
+        f"[dim]{k * len(seed_tuple)} fold runs per model "
+        f"({k}-fold x {len(seed_tuple)} seed(s))[/dim]"
+    )
+    if out is not None:
+        comparison.save(out)
+        _console.print(f"[green]cross-validation report written to {out}[/green]")
 
 
 @app.command()
@@ -209,7 +227,7 @@ def transfer(
 
     config = load_experiment_config(config_path)
     report = transfer_matrix(config) if matrix else run_loco(config)
-    _console.print(report.to_markdown())
+    _console.print(report.to_markdown(), markup=False, soft_wrap=True)
     if out is not None:
         report.save(out)
         _console.print(f"[green]transfer report written to {out}[/green]")
@@ -256,7 +274,7 @@ def robustness(
 
     config = load_experiment_config(config_path)
     report = run_robustness(config, perturbations=specs)
-    _console.print(report.to_markdown())
+    _console.print(report.to_markdown(), markup=False, soft_wrap=True)
     if out is not None:
         write_markdown(out / f"robustness-{config.name}.md", report.to_markdown())
         report.save(out / f"robustness-{config.name}.json")
