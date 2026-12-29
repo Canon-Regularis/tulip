@@ -104,23 +104,28 @@ tulip benchmark configs/text_baseline.yaml \
 tulip serve artifacts/text-baseline/model    # POST /predict/text, /predict/audio
 ```
 
-Or from Python:
+Try the Python API on synthetic data from the repository root. This example
+uses the core install and generates its own training samples.
 
 ```python
+from threadpoolctl import threadpool_limits
+
 from tulip import DialectClassifier
 from tulip.data import DatasetBuilder
 from tulip.config import load_experiment_config
 
-config = load_experiment_config("configs/text_baseline.yaml")
+config = load_experiment_config("configs/synthetic_text.yaml")
 splits = DatasetBuilder(config.data).build(config.split, target=config.target)
 
 clf = DialectClassifier(model="logistic_regression",
                         features=["char_tfidf", "word_tfidf", "stylometry"])
-clf.fit(splits.train)
+# Use one BLAS thread for this small training set.
+with threadpool_limits(limits=1, user_api="blas"):
+    clf.fit(splits.train)
 
 text = "Jo żech je z Katowic i godom po naszymu."
 prediction = clf.predict(text)
-print(prediction.label, prediction.top_k(3))          # silesia, ...
+print(prediction.label, prediction.top_k(3))
 print(clf.explain(text, method="top_tfidf").top_attributions(5))
 ```
 

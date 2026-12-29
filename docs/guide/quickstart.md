@@ -78,6 +78,8 @@ The same flow is available as a library. `DialectClassifier` composes features
 and a model into one object.
 
 ```python
+from threadpoolctl import threadpool_limits
+
 from tulip import DialectClassifier
 from tulip.data import DatasetBuilder
 from tulip.config import load_experiment_config
@@ -87,7 +89,9 @@ splits = DatasetBuilder(config.data).build(config.split, target=config.target)
 
 clf = DialectClassifier(model="logistic_regression",
                         features=["char_tfidf", "word_tfidf", "stylometry"])
-clf.fit(splits.train)
+# Use one BLAS thread for this small training set.
+with threadpool_limits(limits=1, user_api="blas"):
+    clf.fit(splits.train)
 
 prediction = clf.predict("Jo żech je z Katowic i godom po naszymu.")
 print(prediction.label, prediction.top_k(3))

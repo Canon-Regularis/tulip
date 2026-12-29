@@ -107,6 +107,8 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- The README Python example runs on synthetic data with the core install.
+  Tests now run the README, the Python quickstart and the tutorial notebook.
 - The `formants` audio feature no longer crashes Python on a clip of only one or two
   samples, such as a damaged file. Clips shorter than one analysis window (25 ms by
   default) are now padded before they reach Praat, so their formant values are not

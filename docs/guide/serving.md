@@ -274,6 +274,7 @@ Each push is tagged `<name>-<version>` (for example `dialect-3`), and the
 README's usage snippet downloads that tag, so a copied snippet keeps loading
 the same version after newer ones are pushed:
 
+<!-- skip-test: requires a published Hub snapshot and network access -->
 ```python
 from huggingface_hub import snapshot_download
 
@@ -352,6 +353,7 @@ run the check with the made-up address.
 `create_app` returns a plain `fastapi.FastAPI` instance. You can mount it in a
 larger app or drive it with `TestClient`:
 
+<!-- skip-test: requires the serve extra and a trained model on disk -->
 ```python
 from tulip.serve import create_app
 
