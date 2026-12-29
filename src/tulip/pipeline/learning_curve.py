@@ -8,7 +8,9 @@ split, so the curve isolates training-set size as the only moving part.
 The fractions are nested: the samples in a smaller fraction are always a subset
 of every larger one. A fresh per-class order is drawn once from the seed and
 each fraction takes a prefix, which removes subset lottery noise from the curve
-and makes the whole report deterministic and byte-stable.
+and makes the whole report deterministic and byte-stable. Every point carries
+bootstrap intervals over the test split, drawn the way the leaderboard draws its
+own, so a reader can see which steps of the curve are larger than the noise.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
+from tulip._intervals import DEFAULT_BOOTSTRAP, BootstrapSpec, IntervalScores, format_interval
 from tulip._serialize import save_report
 from tulip.core.exceptions import ConfigurationError
 from tulip.utils.logging import get_logger
@@ -48,15 +51,11 @@ DEFAULT_FRACTIONS = (0.1, 0.25, 0.5, 0.75, 1.0)
 LEARNING_CURVE_FLOAT_DIGITS = 6
 
 
-class LearningCurvePoint(BaseModel):
+class LearningCurvePoint(IntervalScores):
     """One training-set size and the test metrics it reaches."""
-
-    model_config = ConfigDict(frozen=True)
 
     fraction: float = Field(gt=0.0, le=1.0)
     n_train: int = Field(ge=1)
-    accuracy: float = Field(ge=0.0, le=1.0)
-    f1_macro: float = Field(ge=0.0, le=1.0)
 
 
 class LearningCurveReport(BaseModel):
@@ -67,24 +66,25 @@ class LearningCurveReport(BaseModel):
     model: str
     target: str
     seed: int
+    bootstrap: BootstrapSpec
     points: tuple[LearningCurvePoint, ...]
 
     def to_markdown(self) -> str:
         """Render the curve as a markdown table."""
-        from tulip.evaluation._format import format_metric, markdown_table
+        from tulip.evaluation._format import markdown_table
 
         rows = [
             (
                 f"{point.fraction:.2f}",
                 str(point.n_train),
-                format_metric(point.accuracy),
-                format_metric(point.f1_macro),
+                format_interval(point.interval("accuracy")),
+                format_interval(point.interval("f1_macro")),
             )
             for point in self.points
         ]
         title = f"# Learning curve: {self.model} ({self.target})"
         headers = ("Fraction", "Train", "Accuracy", "F1 (macro)")
-        return f"{title}\n\n{markdown_table(headers, rows)}"
+        return f"{title}\n\n{self.bootstrap.describe()}\n\n{markdown_table(headers, rows)}"
 
     def save(self, path: Path | str) -> None:
         """Write the report as deterministic JSON (sorted keys, rounded floats)."""
@@ -96,6 +96,7 @@ def learning_curve(
     *,
     fractions: Sequence[float] = DEFAULT_FRACTIONS,
     seed: int | None = None,
+    bootstrap: BootstrapSpec = DEFAULT_BOOTSTRAP,
 ) -> LearningCurveReport:
     """Train on nested fractions of the training split and score each on test.
 
@@ -103,6 +104,7 @@ def learning_curve(
         config: The experiment declaration (data, features, model, target).
         fractions: Training fractions to evaluate; each in ``(0, 1]``.
         seed: Subsampling seed; defaults to the config's seed.
+        bootstrap: How each point's intervals are drawn.
 
     Returns:
         A :class:`LearningCurveReport`, smallest fraction first.
@@ -117,7 +119,7 @@ def learning_curve(
     subsample_seed = config.seed if seed is None else seed
 
     from tulip.data.builder import DatasetBuilder
-    from tulip.pipeline.experiment import build_classifier, evaluate_samples
+    from tulip.pipeline.experiment import build_classifier, collect_predictions
 
     splits = DatasetBuilder(config.data).build(config.split, target=config.target)
     by_class = _class_orders(splits.train, config, subsample_seed)
@@ -128,26 +130,29 @@ def learning_curve(
         set_global_seed(config.seed)
         classifier = build_classifier(config)
         classifier.fit(subset)
-        report = evaluate_samples(classifier, splits.test, name=f"fraction-{fraction}")
+        predictions = collect_predictions(classifier, splits.test, name=f"fraction-{fraction}")
+        scores = predictions.scores(bootstrap)
         points.append(
             LearningCurvePoint(
                 fraction=fraction,
                 n_train=len(subset),
-                accuracy=report.accuracy,
-                f1_macro=report.f1_macro,
+                accuracy=scores.accuracy,
+                f1_macro=scores.f1_macro,
+                intervals=scores.intervals,
             )
         )
         _logger.info(
             "learning curve: fraction %.2f -> %d train samples, f1_macro %.4f",
             fraction,
             len(subset),
-            report.f1_macro,
+            scores.f1_macro,
         )
 
     return LearningCurveReport(
         model=config.model.name,
         target=config.target.value,
         seed=subsample_seed,
+        bootstrap=bootstrap,
         points=tuple(points),
     )
 

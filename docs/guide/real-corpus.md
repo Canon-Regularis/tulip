@@ -119,12 +119,23 @@ tulip contrast artifacts/benchmarks/real-text-char/splits/train.jsonl podhale si
 tulip analyze artifacts/benchmarks/real-text-char/predictions_test.json \
     --fairness --hierarchical --power --json --aggregates-only \
     --out $A/fairness-real-text-char.json
+
+# (l) How far do the scores move with the split? Retrain every model of the suite
+#     on 5 speaker-disjoint folds and 3 seeds: 15 runs per model. --jobs trains
+#     several folds at once.
+for name in char lexical; do
+    tulip crossval "benchmarks/configs/real_text_$name.yaml" --k 5 --seeds 0,1,2 \
+        --model majority --model naive_bayes --model logistic_regression \
+        --model linear_svm --model random_forest \
+        --out "$A/crossval-real-text-$name.json"
+done
 ```
 
-Steps (g) to (k) write only aggregate JSON into
+Steps (g) to (l) write only aggregate JSON into
 `benchmarks/results/real-text-leaderboard/analyses/`: numbers per curve point,
-matrix cell, perturbation level, feature, or subgroup, never per sample. Those
-files are what the technical report quotes (see `reports/technical-report.md`).
+matrix cell, perturbation level, feature, subgroup, or cross-validation fold,
+never per sample. Those files are what the technical report quotes (see
+`reports/technical-report.md`).
 
 ## 3. What to commit
 
@@ -132,8 +143,9 @@ Commit only the digests and aggregates under
 `benchmarks/results/real-text-leaderboard/`: one split lock per config
 (`split_lock-real-text-char.json`, `split_lock-real-text-lexical.json`),
 `provenance.json`, `leaderboard.md`, `significance-*`, and the aggregate JSON that
-steps (g) to (k) write under `analyses/`. Once the neural rows exist, also commit
-the track aggregates that section 5 step (f) copies into
+steps (g) to (l) write under `analyses/`. Once the neural rows exist, also commit
+`analyses/crossval-real-text-neural.json` from section 5 step (g), and the track
+aggregates that section 5 step (f) copies into
 `benchmarks/results/real-text-neural/` and
 `benchmarks/results/real-tracked-leaderboard/`. Also commit the
 assembled `docs/benchmark.md` and the filled-in datasheets. Never commit the corpus
@@ -194,6 +206,14 @@ for board in real-text/real-text-neural real-tracked/real-tracked-leaderboard; d
             "$dest/$(basename "$track")/"
     done
 done
+
+# (g) The spread of the HerBERT score over 5 folds and 3 seeds. This fine-tunes
+#     HerBERT 15 times. --seeds 0 cuts that to 5 runs, and the report still
+#     renders. Leave --jobs at 1, so the runs do not compete for the GPU.
+A=benchmarks/results/real-text-leaderboard/analyses
+mkdir -p $A
+tulip crossval benchmarks/configs/real_text_neural.yaml --k 5 --seeds 0,1,2 \
+    --out $A/crossval-real-text-neural.json
 ```
 
 Each neural board's `provenance.json` records the pinned competitors with their

@@ -122,9 +122,14 @@ the reflex fired in the text and accuracy is compared across the split.
 ## Cross-validation
 
 Grouped, stratified K-fold cross-validation. Folds are speaker-disjoint. Each
-metric gets a mean and a 95% confidence interval across all folds and seeds.
+metric gets a mean and the range holding the middle 95% of its scores across all
+folds and seeds. Several models can be compared on the same folds.
 
 ::: tulip.pipeline.run_cross_validation
+
+::: tulip.pipeline.cross_validate_models
+
+::: tulip.pipeline.CVComparison
 
 ::: tulip.pipeline.CVConfig
 

@@ -23,6 +23,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _RESULTS_DIR = "benchmarks/results/real-text-leaderboard"
 _POLICY = _ROOT / _RESULTS_DIR / "README.md"
 _SUITE = _ROOT / "benchmarks" / "real_text_suite.yaml"
+_NEURAL_CONFIG = _ROOT / "benchmarks" / "configs" / "real_text_neural.yaml"
 
 #: Every place that describes what the real-text board commits.
 _DOCUMENTS = (
@@ -165,9 +166,24 @@ def _allowed_files() -> set[str]:
         allowed |= {_lock_name(name), f"significance-{name}.md", f"significance-{name}.json"}
         allowed |= {
             f"analyses/{kind}-{name}.json"
-            for kind in ("learning-curve", "transfer", "robustness", "fairness")
+            for kind in ("learning-curve", "transfer", "robustness", "fairness", "crossval")
         }
+    # The neural experiment's board lives elsewhere; only its spread is an analysis.
+    allowed.add(f"analyses/crossval-{load_experiment_config(_NEURAL_CONFIG).name}.json")
     return allowed
+
+
+_CROSSVAL_STEP = re.compile(r"tulip crossval (?:[^\n\\]|\\\n)*")
+
+
+def test_the_runbook_cross_validates_every_model_of_the_suite() -> None:
+    # The report calls one model the best of the suite, so the step that decides
+    # it must run them all, and the neural step must run its config's own model.
+    text = (_ROOT / "docs/guide/real-corpus.md").read_text(encoding="utf-8")
+    classical, neural = _CROSSVAL_STEP.findall(text)
+    models = yaml.safe_load(_SUITE.read_text(encoding="utf-8"))["models"]
+    assert re.findall(r"--model (\w+)", classical) == models
+    assert "real_text_neural.yaml" in neural and "--model" not in neural
 
 
 #: A dialect-pair contrast in ``analyses/``; the dialects are taxonomy keys.
@@ -265,8 +281,9 @@ def test_the_analyses_named_in_the_policy_are_allowed(tmp_path: Path) -> None:
     name = _suite_config_names()[0]
     analyses = tmp_path / "analyses"
     analyses.mkdir()
-    for kind in ("learning-curve", "transfer", "robustness", "fairness"):
+    for kind in ("learning-curve", "transfer", "robustness", "fairness", "crossval"):
         (analyses / f"{kind}-{name}.json").write_text('{"points": []}', encoding="utf-8")
+    (analyses / "crossval-real-text-neural.json").write_text('{"models": []}', encoding="utf-8")
     (analyses / "contrast-podhale-silesia.json").write_text('{"features": []}', encoding="utf-8")
     assert _violations(tmp_path) == []
 

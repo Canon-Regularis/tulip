@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from conftest import make_manifest_experiment_config, write_manifest_corpus
+from conftest import make_manifest_experiment_config, write_manifest_corpus, write_noisy_corpus
+from tulip._intervals import BootstrapSpec, format_interval
 from tulip.core.exceptions import ConfigurationError
 from tulip.pipeline import learning_curve
 
@@ -45,6 +46,35 @@ def test_curve_is_deterministic(config: ExperimentConfig, tmp_path: Path) -> Non
     assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
 
 
+def test_every_point_has_the_interval_of_its_own_predictions(tmp_path: Path) -> None:
+    from tulip.data.builder import DatasetBuilder
+    from tulip.pipeline.experiment import build_classifier, collect_predictions
+
+    config = make_manifest_experiment_config(
+        write_noisy_corpus(tmp_path / "corpus"), tmp_path / "artifacts"
+    )
+    spec = BootstrapSpec(n_resamples=200, seed=3)
+    report = learning_curve(config, fractions=(0.3, 1.0), bootstrap=spec)
+    small, full = report.points
+    assert small.intervals != full.intervals
+    for point in report.points:
+        assert point.interval("accuracy").point == point.accuracy
+        assert point.interval().point == point.f1_macro
+        assert point.interval().low < point.interval().high
+
+    splits = DatasetBuilder(config.data).build(config.split, target=config.target)
+    classifier = build_classifier(config)
+    classifier.fit(splits.train)
+    assert full.intervals == pytest.approx(
+        collect_predictions(classifier, splits.test).scores(spec).intervals
+    )
+
+    report.save(tmp_path / "curve.json")
+    saved = json.loads((tmp_path / "curve.json").read_text(encoding="utf-8"))
+    assert saved["bootstrap"] == {"alpha": 0.05, "n_resamples": 200, "seed": 3}
+    assert saved["points"][0]["intervals"][1]["metric"] == "f1_macro"
+
+
 def test_fractions_are_sorted_and_deduplicated(config: ExperimentConfig) -> None:
     report = learning_curve(config, fractions=(1.0, 0.5, 0.5))
     assert [point.fraction for point in report.points] == [0.5, 1.0]
@@ -64,6 +94,9 @@ def test_markdown_names_the_curve(config: ExperimentConfig) -> None:
     markdown = report.to_markdown()
     assert "Learning curve" in markdown
     assert "F1 (macro)" in markdown
+    (point,) = report.points
+    assert format_interval(point.interval()) in markdown
+    assert "95% percentile bootstrap" in markdown
 
 
 def test_cli_learning_curve(tmp_path: Path) -> None:

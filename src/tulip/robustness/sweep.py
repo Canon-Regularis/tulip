@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from tulip._intervals import DEFAULT_BOOTSTRAP
 from tulip.robustness.registry import PERTURBATIONS
 from tulip.robustness.report import RobustnessCell, RobustnessCurve, RobustnessReport
 from tulip.utils.logging import get_logger
@@ -26,8 +27,10 @@ from tulip.utils.seed import set_global_seed
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from tulip._intervals import BootstrapSpec
     from tulip.config.schemas import ExperimentConfig
     from tulip.core.types import Sample
+    from tulip.evaluation.predictions import SplitPredictions
     from tulip.robustness.perturbations import Perturbation
     from tulip.robustness.report import PerturbationConfig
 
@@ -65,6 +68,7 @@ def run_robustness(
     *,
     perturbations: Sequence[PerturbationConfig],
     samples: Sequence[Sample] | None = None,
+    bootstrap: BootstrapSpec = DEFAULT_BOOTSTRAP,
 ) -> RobustnessReport:
     """Train once, then score the model across perturbations and levels.
 
@@ -74,6 +78,8 @@ def run_robustness(
             and seed.
         samples: Pre-loaded samples to split and use; loaded and prepared from
             ``config.data`` when omitted.
+        bootstrap: How the intervals are drawn. Every cell scores the same test
+            texts, so every cell shares the same resamples.
 
     Returns:
         A :class:`RobustnessReport` with the clean baseline and one curve per
@@ -82,21 +88,15 @@ def run_robustness(
     Raises:
         DataError: if the data yields no usable train or test split.
     """
-    from tulip.pipeline.experiment import build_classifier, evaluate_samples
+    from tulip.pipeline.experiment import build_classifier, collect_predictions
 
     set_global_seed(config.seed)
     train, test = _train_test(config, samples)
 
     classifier = build_classifier(config)
     classifier.fit(train)
-    clean = evaluate_samples(classifier, test, name="clean")
-    baseline = RobustnessCell(
-        perturbation="clean",
-        level=0.0,
-        n=clean.n_samples,
-        accuracy=clean.accuracy,
-        f1_macro=clean.f1_macro,
-    )
+    clean = collect_predictions(classifier, test, name="clean")
+    baseline = _cell("clean", 0.0, clean, bootstrap)
 
     curves: list[RobustnessCurve] = []
     for spec in perturbations:
@@ -104,16 +104,8 @@ def run_robustness(
         cells: list[RobustnessCell] = []
         for level_index, level in enumerate(spec.levels):
             perturbed = perturb_samples(test, perturbation, level, seed=(spec.seed, level_index))
-            report = evaluate_samples(classifier, perturbed, name=f"{spec.name}@{level}")
-            cells.append(
-                RobustnessCell(
-                    perturbation=spec.name,
-                    level=level,
-                    n=report.n_samples,
-                    accuracy=report.accuracy,
-                    f1_macro=report.f1_macro,
-                )
-            )
+            scored = collect_predictions(classifier, perturbed, name=f"{spec.name}@{level}")
+            cells.append(_cell(spec.name, level, scored, bootstrap))
         curves.append(
             RobustnessCurve(perturbation=spec.name, clean_f1=baseline.f1_macro, cells=tuple(cells))
         )
@@ -127,8 +119,24 @@ def run_robustness(
     return RobustnessReport(
         model=config.model.name,
         target=config.target.value,
+        bootstrap=bootstrap,
         baseline=baseline,
         curves=tuple(curves),
+    )
+
+
+def _cell(
+    perturbation: str, level: float, predictions: SplitPredictions, bootstrap: BootstrapSpec
+) -> RobustnessCell:
+    """Score one perturbed copy of the test split."""
+    scores = predictions.scores(bootstrap)
+    return RobustnessCell(
+        perturbation=perturbation,
+        level=level,
+        n=len(predictions),
+        accuracy=scores.accuracy,
+        f1_macro=scores.f1_macro,
+        intervals=scores.intervals,
     )
 
 

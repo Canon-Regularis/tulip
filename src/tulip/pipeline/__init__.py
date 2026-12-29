@@ -20,10 +20,12 @@ from tulip.pipeline.conformal import (
     ConformalReport,
 )
 from tulip.pipeline.crossval import (
+    CVComparison,
     CVConfig,
     CVFoldResult,
     CVReport,
     MetricSummary,
+    cross_validate_models,
     grouped_stratified_kfold,
     run_cross_validation,
 )
@@ -79,6 +81,7 @@ __all__ = [
     "AlwaysAccept",
     "AnyOf",
     "BackoffPolicy",
+    "CVComparison",
     "CVConfig",
     "CVFoldResult",
     "CVReport",
@@ -115,6 +118,7 @@ __all__ = [
     "WeightedAverageFusion",
     "active_learning_loop",
     "collect_predictions",
+    "cross_validate_models",
     "distill",
     "evaluate_samples",
     "grouped_stratified_kfold",

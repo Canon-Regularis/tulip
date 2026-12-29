@@ -92,6 +92,17 @@ each pair of models is compared with an exact McNemar test on the same test
 texts, with Holm correction across the comparisons. A model counts as better than
 another only when that test says so.
 
+One split gives one score, so the scores quoted in the sections below come with a
+range of one or both of two kinds. A bootstrap interval redraws the test texts
+with replacement and covers the middle {{ lit 95% }} of the scores that gives. It
+shows how far a score depends on which texts were tested. A cross-validation range
+trains the model again on other speaker-disjoint folds of the same corpus, with one
+or more seeds, and covers the middle {{ lit 95% }} of the fold scores. It shows how
+far a score depends on the split as well. Each fold trains on a larger share of the corpus
+than the frozen split does, so the average over folds can sit above the score on
+the split. Outside the paired tests, two scores are read as different only when
+their intervals do not overlap.
+
 Results depend on the library versions that produced them, so every board
 records the locked versions of numpy, pandas, scikit-learn, and scipy, and boards
 with neural models also record the installed torch and transformers. Neural
@@ -101,13 +112,24 @@ checkpoints are pinned to one commit on the Hugging Face Hub.
 
 The classical competitors are a majority-class floor, naive Bayes, logistic
 regression, a linear support vector machine, and a random forest, each trained on
-the same features. On character n-grams, the strongest classical model scores a
-macro F1 of
+the same features. On character n-grams, the strongest classical model is
+{{ num text_board/significance-real-text-char.json :: models[0].model | raw }},
+with a macro F1 of
 {{ num text_board/significance-real-text-char.json :: models[0].metrics[metric=f1_macro].point | f3 }}
 (bootstrap interval
 {{ num text_board/significance-real-text-char.json :: models[0].metrics[metric=f1_macro].low | f3 }}
 to
 {{ num text_board/significance-real-text-char.json :: models[0].metrics[metric=f1_macro].high | f3 }}).
+Over
+{{ num analyses/crossval-real-text-char.json :: n_runs | int }}
+cross-validation runs, the classical model with the best average is
+{{ num analyses/crossval-real-text-char.json :: models[0].model | raw }},
+at
+{{ num analyses/crossval-real-text-char.json :: models[0].metrics[metric=f1_macro].mean | f3 }}
+(range
+{{ num analyses/crossval-real-text-char.json :: models[0].metrics[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/crossval-real-text-char.json :: models[0].metrics[metric=f1_macro].high | f3 }}).
 
 The neural model is HerBERT, a Polish transformer, fine-tuned on the raw texts. It
 runs as its own experiment on the same split, with its own majority floor, and
@@ -117,6 +139,14 @@ scores a macro F1 of
 {{ num neural_board/text_neural/significance-real-text-neural.json :: models[model=herbert].metrics[metric=f1_macro].low | f3 }}
 to
 {{ num neural_board/text_neural/significance-real-text-neural.json :: models[model=herbert].metrics[metric=f1_macro].high | f3 }}).
+Over
+{{ num analyses/crossval-real-text-neural.json :: n_runs | int }}
+cross-validation runs it averages
+{{ num analyses/crossval-real-text-neural.json :: models[model=herbert].metrics[metric=f1_macro].mean | f3 }}
+(range
+{{ num analyses/crossval-real-text-neural.json :: models[model=herbert].metrics[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/crossval-real-text-neural.json :: models[model=herbert].metrics[metric=f1_macro].high | f3 }}).
 
 The full classical board:
 
@@ -130,19 +160,43 @@ character n-grams scores
 {{ num text_board/provenance.json :: results[experiment=real-text-char, model=logistic_regression].f1_macro | f3 }},
 and on word-level and dialect-keyword features
 {{ num text_board/provenance.json :: results[experiment=real-text-lexical, model=logistic_regression].f1_macro | f3 }}.
+Cross-validated on the same folds, the character model averages
+{{ num analyses/crossval-real-text-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].mean | f3 }}
+(range
+{{ num analyses/crossval-real-text-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/crossval-real-text-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].high | f3 }}),
+and the lexical one
+{{ num analyses/crossval-real-text-lexical.json :: models[model=logistic_regression].metrics[metric=f1_macro].mean | f3 }}
+(range
+{{ num analyses/crossval-real-text-lexical.json :: models[model=logistic_regression].metrics[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/crossval-real-text-lexical.json :: models[model=logistic_regression].metrics[metric=f1_macro].high | f3 }}).
 
 ## Learning curves and transfer
 
 Training on growing shares of the training split shows what more annotation would
 buy. With a quarter of the training data, the character model scores
-{{ num analyses/learning-curve-real-text-char.json :: points[fraction=0.25].f1_macro | f3 }};
+{{ num analyses/learning-curve-real-text-char.json :: points[fraction=0.25].f1_macro | f3 }}
+(interval
+{{ num analyses/learning-curve-real-text-char.json :: points[fraction=0.25].intervals[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/learning-curve-real-text-char.json :: points[fraction=0.25].intervals[metric=f1_macro].high | f3 }});
 with all of it,
-{{ num analyses/learning-curve-real-text-char.json :: points[fraction=1.0].f1_macro | f3 }}.
+{{ num analyses/learning-curve-real-text-char.json :: points[fraction=1.0].f1_macro | f3 }}
+(interval
+{{ num analyses/learning-curve-real-text-char.json :: points[fraction=1.0].intervals[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/learning-curve-real-text-char.json :: points[fraction=1.0].intervals[metric=f1_macro].high | f3 }}).
 
 Training on one corpus and testing on the other checks whether a model learns
 dialect or the habits of one corpus. Across the two corpora, the mean transfer
 macro F1 is
-{{ num analyses/transfer-real-text-char.json :: mean_off_diagonal_f1_macro | f3 }}.
+{{ num analyses/transfer-real-text-char.json :: mean_off_diagonal_f1_macro | f3 }}
+(interval
+{{ num analyses/transfer-real-text-char.json :: mean_off_diagonal_interval.low | f3 }}
+to
+{{ num analyses/transfer-real-text-char.json :: mean_off_diagonal_interval.high | f3 }}).
 
 ## Text, audio, and transcribed speech
 
@@ -151,13 +205,32 @@ recorded audio, and the text a speech recogniser produces from that audio. Each 
 ranked only against models that share its input.
 
 - Written text, logistic regression on character n-grams:
-  {{ num tracked_board/text/provenance.json :: results[experiment=real-text-char, model=logistic_regression].f1_macro | f3 }}.
+  {{ num tracked_board/text/provenance.json :: results[experiment=real-text-char, model=logistic_regression].f1_macro | f3 }}
+  (interval
+  {{ num tracked_board/text/significance-real-text-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].low | f3 }}
+  to
+  {{ num tracked_board/text/significance-real-text-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].high | f3 }}).
 - Audio, logistic regression on acoustic features:
-  {{ num tracked_board/audio/provenance.json :: results[experiment=real-audio-classical, model=logistic_regression].f1_macro | f3 }}.
+  {{ num tracked_board/audio/provenance.json :: results[experiment=real-audio-classical, model=logistic_regression].f1_macro | f3 }}
+  (interval
+  {{ num tracked_board/audio/significance-real-audio-classical.json :: models[model=logistic_regression].metrics[metric=f1_macro].low | f3 }}
+  to
+  {{ num tracked_board/audio/significance-real-audio-classical.json :: models[model=logistic_regression].metrics[metric=f1_macro].high | f3 }}).
 - Audio, fine-tuned wav2vec2:
-  {{ num tracked_board/audio_neural/provenance.json :: results[experiment=real-audio-neural, model=wav2vec2].f1_macro | f3 }}.
+  {{ num tracked_board/audio_neural/provenance.json :: results[experiment=real-audio-neural, model=wav2vec2].f1_macro | f3 }}
+  (interval
+  {{ num tracked_board/audio_neural/significance-real-audio-neural.json :: models[model=wav2vec2].metrics[metric=f1_macro].low | f3 }}
+  to
+  {{ num tracked_board/audio_neural/significance-real-audio-neural.json :: models[model=wav2vec2].metrics[metric=f1_macro].high | f3 }}).
 - Transcribed speech, logistic regression on character n-grams:
-  {{ num tracked_board/transcribed_speech/provenance.json :: results[experiment=real-transcribed-char, model=logistic_regression].f1_macro | f3 }}.
+  {{ num tracked_board/transcribed_speech/provenance.json :: results[experiment=real-transcribed-char, model=logistic_regression].f1_macro | f3 }}
+  (interval
+  {{ num tracked_board/transcribed_speech/significance-real-transcribed-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].low | f3 }}
+  to
+  {{ num tracked_board/transcribed_speech/significance-real-transcribed-char.json :: models[model=logistic_regression].metrics[metric=f1_macro].high | f3 }}).
+
+Each of these scores comes from one split, and the ones on audio and transcribed
+speech were not cross-validated, so a small gap between them proves nothing.
 
 ## Contrast, robustness, and fairness
 
@@ -169,13 +242,25 @@ with a log-odds of
 
 Robustness asks how accuracy holds up as the dialect rewrite rules are applied to
 more of each text. On the untouched test texts the character model scores
-{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].clean_f1 | f3 }}.
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].clean_f1 | f3 }}
+(interval
+{{ num analyses/robustness-real-text-char.json :: baseline.intervals[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/robustness-real-text-char.json :: baseline.intervals[metric=f1_macro].high | f3 }}).
 The rewrites change only the letters the rules cover and keep each text's case,
 punctuation and spacing, so any difference from that score is their effect. With a
 quarter of the eligible tokens rewritten the model scores
-{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=0.25].f1_macro | f3 }},
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=0.25].f1_macro | f3 }}
+(interval
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=0.25].intervals[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=0.25].intervals[metric=f1_macro].high | f3 }}),
 and with every eligible token rewritten it scores
-{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=1.0].f1_macro | f3 }}.
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=1.0].f1_macro | f3 }}
+(interval
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=1.0].intervals[metric=f1_macro].low | f3 }}
+to
+{{ num analyses/robustness-real-text-char.json :: curves[perturbation=dialect_intensity_dial].cells[level=1.0].intervals[metric=f1_macro].high | f3 }}).
 
 Fairness asks whether some regions are served worse than others. Across regions,
 the gap between the best and the worst served group is
@@ -189,8 +274,14 @@ tradition, so the results describe that tradition's transcriptions as much as th
 dialects themselves. The two collections overlap, and any shared material left in
 both would make the transfer results look better than they are.
 
-The neural results come from one run on one kind of GPU, with checkpoints pinned
-to fixed commits. Other hardware can change neural results in their last digits.
+The bootstrap intervals treat the test texts as independent of each other, but
+texts by one speaker resemble each other, so the intervals are likely too narrow.
+Only the text models were cross-validated. The audio and transcribed-speech
+scores, like the learning curve, transfer, and robustness figures, come from
+models trained once.
+
+The neural results come from one kind of GPU, with checkpoints pinned to fixed
+commits. Other hardware can change neural results in their last digits.
 Classical results are reproduced byte for byte on the platform that produced
 them, but numerical libraries can differ in their last bits across operating
 systems.

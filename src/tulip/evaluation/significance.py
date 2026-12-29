@@ -27,15 +27,23 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
-from sklearn.metrics import accuracy_score, f1_score
 
+from tulip._intervals import (
+    DEFAULT_BOOTSTRAP,
+    INTERVAL_METRICS,
+    BootstrapSpec,
+    MetricCI,
+    format_interval,
+    metric_points,
+    score_with_intervals,
+)
 from tulip._serialize import save_report
 from tulip._stats import holm_correct
 from tulip.core.exceptions import ConfigurationError
 from tulip.evaluation._format import format_metric, markdown_table
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from tulip.evaluation.predictions import SplitPredictions
@@ -55,31 +63,7 @@ __all__ = [
 SIGNIFICANCE_FLOAT_DIGITS = 6
 
 #: Default number of bootstrap resamples for confidence intervals.
-DEFAULT_RESAMPLES = 2000
-
-#: Metrics carried with confidence intervals, computed exactly like
-#: :func:`tulip.evaluation.metrics.compute_metrics` (macro/weighted over observed
-#: classes, ``zero_division=0``) so the point estimates match the leaderboard.
-_METRICS: dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
-    "accuracy": lambda y_true, y_pred: float(accuracy_score(y_true, y_pred)),
-    "f1_macro": lambda y_true, y_pred: float(
-        f1_score(y_true, y_pred, average="macro", zero_division=0)
-    ),
-    "f1_weighted": lambda y_true, y_pred: float(
-        f1_score(y_true, y_pred, average="weighted", zero_division=0)
-    ),
-}
-
-
-class MetricCI(BaseModel):
-    """A metric's point estimate with a bootstrap confidence interval."""
-
-    model_config = ConfigDict(frozen=True)
-
-    metric: str
-    point: float = Field(ge=0.0, le=1.0)
-    low: float = Field(ge=0.0, le=1.0)
-    high: float = Field(ge=0.0, le=1.0)
+DEFAULT_RESAMPLES = DEFAULT_BOOTSTRAP.n_resamples
 
 
 class ModelSignificance(BaseModel):
@@ -139,7 +123,7 @@ class SignificanceReport(BaseModel):
         ci_rows = [
             (
                 model.model,
-                *(_fmt_ci(ci) for ci in model.metrics),
+                *(format_interval(ci) for ci in model.metrics),
                 "yes" if model.tied_with_best else "no",
             )
             for model in self.models
@@ -243,9 +227,9 @@ def paired_significance(
     models = list(predictions)
     if len(models) < 2:
         raise ConfigurationError("significance analysis needs at least two models")
-    if ranking_metric not in _METRICS:
+    if ranking_metric not in INTERVAL_METRICS:
         raise ConfigurationError(
-            f"unknown ranking metric {ranking_metric!r}; expected one of {sorted(_METRICS)}"
+            f"unknown ranking metric {ranking_metric!r}; expected one of {sorted(INTERVAL_METRICS)}"
         )
     ids = tuple(record.id for record in models[0].records)
     n = len(ids)
@@ -262,10 +246,11 @@ def paired_significance(
     preds = {model.model: np.asarray(model.pred_labels(), dtype=object) for model in models}
     correct = {model.model: model.correct() for model in models}
 
-    # One shared resample matrix (common random numbers) drawn in fixed order.
-    resample = np.random.default_rng(seed).integers(0, n, size=(n_resamples, n))
+    # Every model is scored on the same resamples (common random numbers).
+    spec = BootstrapSpec(alpha=alpha, n_resamples=n_resamples, seed=seed)
 
-    scores = {name: _METRICS[ranking_metric](y_true, y_pred) for name, y_pred in preds.items()}
+    points = {name: metric_points(y_true, y_pred) for name, y_pred in preds.items()}
+    scores = {name: point[ranking_metric] for name, point in points.items()}
     ranked = sorted(scores, key=lambda name: (-scores[name], name))
     best = ranked[0]
 
@@ -275,7 +260,7 @@ def paired_significance(
     holm_p = holm_correct(raw_p)
 
     pairwise = tuple(
-        _pairwise_test(a, b, y_true, preds, correct, holm, alpha)
+        _pairwise_test(a, b, points, correct, holm, alpha)
         for (a, b), holm in zip(pairs, holm_p, strict=True)
     )
     tied = _tied_with_best(best, pairwise, alpha)
@@ -283,7 +268,7 @@ def paired_significance(
     model_sig = tuple(
         ModelSignificance(
             model=name,
-            metrics=_metric_cis(y_true, preds[name], resample, alpha),
+            metrics=score_with_intervals(y_true, preds[name], spec).intervals,
             tied_with_best=name == best or name in tied,
         )
         for name in ranked
@@ -301,47 +286,21 @@ def paired_significance(
     )
 
 
-def _metric_cis(
-    y_true: np.ndarray, y_pred: np.ndarray, resample: np.ndarray, alpha: float
-) -> tuple[MetricCI, ...]:
-    """Percentile bootstrap CIs for every reported metric of one model."""
-    lo_pct, hi_pct = 100.0 * (alpha / 2.0), 100.0 * (1.0 - alpha / 2.0)
-    cis = []
-    for name, metric_fn in _METRICS.items():
-        point = metric_fn(y_true, y_pred)
-        draws = np.array([metric_fn(y_true[row], y_pred[row]) for row in resample])
-        low, high = np.percentile(draws, [lo_pct, hi_pct])
-        # A resample can never push a metric outside [point's] valid range, but
-        # clamp against floating-point drift past [0, 1].
-        cis.append(
-            MetricCI(
-                metric=name,
-                point=_clip(point),
-                low=_clip(min(float(low), point)),
-                high=_clip(max(float(high), point)),
-            )
-        )
-    return tuple(cis)
-
-
 def _pairwise_test(
     model_a: str,
     model_b: str,
-    y_true: np.ndarray,
-    preds: dict[str, np.ndarray],
+    points: dict[str, dict[str, float]],
     correct: dict[str, np.ndarray],
     p_holm: float,
     alpha: float,
 ) -> PairwiseTest:
     """Assemble one :class:`PairwiseTest` from two models' correctness."""
     discordant_a, discordant_b, p_value = mcnemar_exact(correct[model_a], correct[model_b])
-    delta = _METRICS["accuracy"](y_true, preds[model_a]) - _METRICS["accuracy"](
-        y_true, preds[model_b]
-    )
+    delta = points[model_a]["accuracy"] - points[model_b]["accuracy"]
     return PairwiseTest(
         model_a=model_a,
         model_b=model_b,
-        accuracy_delta=float(delta),
+        accuracy_delta=delta,
         discordant_a=discordant_a,
         discordant_b=discordant_b,
         p_value=p_value,
@@ -377,18 +336,8 @@ def _mcnemar_p(discordant_a: int, discordant_b: int) -> float:
     return min(1.0, 2.0 * tail)
 
 
-def _clip(value: float) -> float:
-    """Clamp a metric to [0, 1] against floating-point drift."""
-    return min(1.0, max(0.0, float(value)))
-
-
 def _pretty(metric: str) -> str:
     """Human-readable metric label for table headers."""
     return {"accuracy": "Accuracy", "f1_macro": "F1 (macro)", "f1_weighted": "F1 (weighted)"}.get(
         metric, metric
     )
-
-
-def _fmt_ci(ci: MetricCI) -> str:
-    """Render a metric CI as ``point [low, high]``."""
-    return f"{format_metric(ci.point)} [{format_metric(ci.low)}, {format_metric(ci.high)}]"

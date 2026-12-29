@@ -2,7 +2,7 @@
 
 A single train/test split gives one number with no error bar. On the small,
 single-locality corpora tulip targets, that number swings with the split.
-Cross-validation replaces it with a mean and a confidence interval.
+Cross-validation replaces it with a mean and the range the score moves in.
 
 The folds are speaker-disjoint and label-stratified, the same discipline as the
 main split (:mod:`tulip.data.splitting`): a speaker never appears in both the
@@ -12,19 +12,28 @@ re-identification. The folding itself reuses scikit-learn's
 reimplementing it.
 
 Run it over several seeds to average out the fold assignment. Every metric is
-summarised by its mean, standard deviation, and a percentile confidence interval
-across all ``k * len(seeds)`` fold runs. Everything is seeded, so a report is
-reproducible.
+summarised by its mean, standard deviation, and the range holding the middle 95%
+of all ``k * len(seeds)`` fold runs. That range says how far one split's score can
+land from another's. It is not a confidence interval for the mean, because the
+folds share training data and so are not independent. Everything is seeded, so a
+report is reproducible.
+
+Several models can be compared on the same folds
+(:func:`cross_validate_models`), so a difference between them is not a difference
+between their splits.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from tulip.core.exceptions import DataError
+from tulip._serialize import round_floats, write_sorted_json
+from tulip.config.schemas import ComponentConfig
+from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.evaluation._format import format_metric, markdown_table
 from tulip.utils.logging import get_logger
 
@@ -36,10 +45,12 @@ if TYPE_CHECKING:
     from tulip.labels.taxonomy import LabelLevel
 
 __all__ = [
+    "CVComparison",
     "CVConfig",
     "CVFoldResult",
     "CVReport",
     "MetricSummary",
+    "cross_validate_models",
     "grouped_stratified_kfold",
     "run_cross_validation",
 ]
@@ -48,6 +59,9 @@ _logger = get_logger(__name__)
 
 #: Metrics summarised in a CV report, read from each fold's EvaluationReport.
 _METRICS = ("accuracy", "balanced_accuracy", "f1_macro", "f1_weighted")
+
+#: Digits kept in the JSON artifact, matching the other committed aggregates.
+CROSSVAL_FLOAT_DIGITS = 6
 
 
 class CVConfig(BaseModel):
@@ -85,7 +99,10 @@ class CVFoldResult(BaseModel):
 
 
 class MetricSummary(BaseModel):
-    """A metric aggregated across all fold runs."""
+    """A metric aggregated across all fold runs.
+
+    ``low`` and ``high`` bound the middle 95% of the fold scores.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -120,7 +137,7 @@ class CVReport(BaseModel):
         raise KeyError(metric)
 
     def to_markdown(self) -> str:
-        """Render the report as a markdown metrics table (mean and 95% CI)."""
+        """Render the report as a markdown metrics table (mean and 95% range)."""
         rows = [
             (
                 entry.metric,
@@ -134,7 +151,33 @@ class CVReport(BaseModel):
             f"# Cross-validation - {self.model} ({self.target})\n\n"
             f"{self.k}-fold, seeds {list(self.seeds)}, {len(self.folds)} runs"
         )
-        return f"{title}\n\n{markdown_table(('Metric', 'Mean', 'Std', '95% CI'), rows)}"
+        return f"{title}\n\n{markdown_table(('Metric', 'Mean', 'Std', '95% range'), rows)}"
+
+
+class CVComparison(BaseModel):
+    """Several models cross-validated on the same folds, best mean macro-F1 first."""
+
+    model_config = ConfigDict(frozen=True)
+
+    experiment: str
+    target: str
+    k: int = Field(ge=2)
+    seeds: tuple[int, ...]
+    models: tuple[CVReport, ...] = Field(min_length=1)
+
+    def save(self, path: Path | str) -> None:
+        """Write the comparison as rounded, sorted JSON (aggregates only).
+
+        The protocol is written once, with the number of fold runs behind each
+        model's figures.
+        """
+        shared = {"k", "seeds", "target"}
+        payload: dict[str, Any] = self.model_dump(mode="json", exclude={"models"})
+        payload["n_runs"] = self.k * len(self.seeds)
+        payload["models"] = [
+            report.model_dump(mode="json", exclude=shared) for report in self.models
+        ]
+        write_sorted_json(Path(path), round_floats(payload, CROSSVAL_FLOAT_DIGITS))
 
 
 def grouped_stratified_kfold(
@@ -207,14 +250,46 @@ def run_cross_validation(config: ExperimentConfig, cv: CVConfig, *, n_jobs: int 
         DataError: if the corpus cannot be folded (see
             :func:`grouped_stratified_kfold`).
     """
+    return cross_validate_models(config, cv, n_jobs=n_jobs).models[0]
+
+
+def cross_validate_models(
+    config: ExperimentConfig,
+    cv: CVConfig,
+    models: Sequence[ComponentConfig | str] | None = None,
+    *,
+    n_jobs: int = 1,
+) -> CVComparison:
+    """Cross-validate several models on the same folds of one corpus.
+
+    The corpus is loaded and folded once, so every model trains and is scored on
+    exactly the same samples in each run.
+
+    Args:
+        config: The experiment declaration. Its features apply to every model.
+        cv: The cross-validation protocol.
+        models: The competitors (registry names or component configs). A name that
+            is the config's own model keeps the config's parameters. Defaults to
+            the config's model alone.
+        n_jobs: Fold runs to execute in parallel, as in
+            :func:`run_cross_validation`.
+
+    Returns:
+        A :class:`CVComparison`, best mean macro-F1 first.
+
+    Raises:
+        ConfigurationError: if ``models`` is empty or names a model twice.
+        DataError: if the corpus cannot be folded.
+        UnknownComponentError: if a model is not registered.
+    """
     from joblib import Parallel, delayed
 
     from tulip.data.builder import DatasetBuilder
 
+    # Checked before any training, so a typo cannot waste the runs ahead of it.
+    entries = _competitors(config, models)
     samples = DatasetBuilder(config.data).load_samples()
-    # Materialise every (seed, fold) unit up front so they can be dispatched
-    # together; joblib preserves this order, so the aggregate is deterministic.
-    tasks = [
+    folds = [
         (seed, fold, train, test)
         for seed in cv.seeds
         for fold, (train, test) in enumerate(
@@ -223,24 +298,66 @@ def run_cross_validation(config: ExperimentConfig, cv: CVConfig, *, n_jobs: int 
             )
         )
     ]
-    fold_results: list[CVFoldResult] = Parallel(n_jobs=n_jobs)(
-        delayed(_run_one_fold)(config, seed, fold, train, test) for seed, fold, train, test in tasks
+    # Every (model, seed, fold) unit is dispatched together; joblib preserves this
+    # order, so the aggregate is deterministic.
+    results: list[CVFoldResult] = Parallel(n_jobs=n_jobs)(
+        delayed(_run_one_fold)(
+            config.model_copy(update={"model": entry, "seed": seed}), seed, fold, train, test
+        )
+        for entry in entries
+        for seed, fold, train, test in folds
     )
-    _logger.info(
-        "cross-validation %r: %d runs (%d-fold x %d seeds)",
-        config.model.name,
-        len(fold_results),
-        cv.k,
-        len(cv.seeds),
-    )
-    return CVReport(
-        model=config.model.name,
+    reports = []
+    for index, entry in enumerate(entries):
+        own = results[index * len(folds) : (index + 1) * len(folds)]
+        reports.append(
+            CVReport(
+                model=entry.name,
+                target=config.target.value,
+                k=cv.k,
+                seeds=cv.seeds,
+                metrics=tuple(_summarise(metric, own) for metric in _METRICS),
+                folds=tuple(own),
+            )
+        )
+        _logger.info(
+            "cross-validation %r: %d runs (%d-fold x %d seeds)",
+            entry.name,
+            len(own),
+            cv.k,
+            len(cv.seeds),
+        )
+    reports.sort(key=lambda report: (-report.summary("f1_macro").mean, report.model))
+    return CVComparison(
+        experiment=config.name,
         target=config.target.value,
         k=cv.k,
         seeds=cv.seeds,
-        metrics=tuple(_summarise(metric, fold_results) for metric in _METRICS),
-        folds=tuple(fold_results),
+        models=tuple(reports),
     )
+
+
+def _competitors(
+    config: ExperimentConfig, models: Sequence[ComponentConfig | str] | None
+) -> list[ComponentConfig]:
+    """Resolve the models to compare, refusing an unknown or repeated one."""
+    from tulip.models import MODELS
+
+    own = MODELS.get(config.model.name)
+    entries = [
+        (config.model if MODELS.get(entry) is own else ComponentConfig(name=entry))
+        if isinstance(entry, str)
+        else entry
+        for entry in (models if models is not None else [config.model])
+    ]
+    if not entries:
+        raise ConfigurationError("cross-validation needs at least one model")
+    components = [MODELS.get(entry.name) for entry in entries]
+    if len({id(component) for component in components}) != len(components):
+        raise ConfigurationError(
+            f"each model can be compared once; got {[entry.name for entry in entries]}"
+        )
+    return entries
 
 
 def _run_one_fold(
@@ -252,14 +369,13 @@ def _run_one_fold(
 ) -> CVFoldResult:
     """Train and evaluate one fold (a parallel unit).
 
-    A module-level function so joblib's process backend can pickle it. The model
-    is seeded from the fold's ``seed`` so a fold's result is independent of which
-    process runs it.
+    A module-level function so joblib's process backend can pickle it. ``config``
+    already carries the model and the fold's ``seed``, so a fold's result is
+    independent of which process runs it.
     """
     from tulip.pipeline.experiment import build_classifier, evaluate_samples
 
-    candidate = config.model_copy(update={"seed": seed})
-    classifier = build_classifier(candidate)
+    classifier = build_classifier(config)
     classifier.fit(train)
     report = evaluate_samples(classifier, test, name=f"seed{seed}-fold{fold}")
     return CVFoldResult(
@@ -275,7 +391,7 @@ def _run_one_fold(
 
 
 def _summarise(metric: str, folds: Sequence[CVFoldResult]) -> MetricSummary:
-    """Aggregate one metric across fold runs into mean, std, and a 95% CI."""
+    """Aggregate one metric across fold runs into its mean, std, and 95% range."""
     values = np.array([getattr(fold, metric) for fold in folds], dtype=float)
     low, high = np.percentile(values, [2.5, 97.5]) if values.size > 1 else (values[0], values[0])
     return MetricSummary(
