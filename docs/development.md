@@ -86,6 +86,7 @@ Everything extends through registries. No core code changes.
 **A model.** Register a factory in `tulip/models/` (see
 `tulip/models/classical.py`):
 
+<!-- not run: a template, which would register a model that does not exist -->
 ```python
 from tulip.models.registry import MODELS
 
@@ -130,6 +131,11 @@ area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
   to exercise stratified speaker-disjoint splitting and end-to-end training.
 - Pure-Python code is tested exactly: hand-computed metrics, split disjointness,
   dedup determinism.
+- The Python examples in the README and the docs run, and so do the scripts and the
+  notebook in `examples/`. `tests/test_docs_python.py` runs each `python` block in a
+  folder with `configs/` and a trained model. If a block cannot run, say why in a
+  comment above it, which does not show on the page:
+  `<!-- not run: needs the network -->`.
 - Heavy-model paths (torch, speechbrain, fasttext) get construction and
   registration tests everywhere. `slow`-marked smoke tests cover the paths where
   a GPU-less run is realistic.

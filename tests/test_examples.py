@@ -7,6 +7,7 @@ instead of in a user's first five minutes.
 
 from __future__ import annotations
 
+import json
 import runpy
 from pathlib import Path
 
@@ -21,15 +22,18 @@ def test_example_script_runs(script: str, capsys: pytest.CaptureFixture[str]) ->
     assert capsys.readouterr().out.strip()  # it produced output
 
 
-def test_tutorial_notebook_code_matches_the_script() -> None:
-    # The notebook mirrors train_and_predict.py; keep its code cells free of
-    # imports the script does not use, so the "runs offline" promise holds.
-    import json
-
+def test_tutorial_notebook_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The cells are plain Python, so they run in order in one namespace, as in
+    # Jupyter, without a kernel.
     notebook = json.loads((_EXAMPLES / "tutorial.ipynb").read_text(encoding="utf-8"))
-    code = "\n".join(
-        "".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"
-    )
-    assert "generate_corpus" in code
-    assert "DialectClassifier" in code
-    assert "evaluate_samples" in code
+    monkeypatch.chdir(tmp_path)
+    namespace: dict[str, object] = {"__name__": "__main__"}
+    for number, cell in enumerate(notebook["cells"], start=1):
+        if cell["cell_type"] == "code":
+            name = f"tutorial.ipynb, cell {number}"
+            code = compile("".join(cell["source"]), name, "exec", dont_inherit=True)
+            exec(code, namespace)  # noqa: S102 - our own notebook
+    # The last cell classifies a sentence from Podhale.
+    assert "predicted dialect: podhale" in capsys.readouterr().out

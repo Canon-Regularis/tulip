@@ -86,7 +86,7 @@ config = load_experiment_config("configs/synthetic_text.yaml")
 splits = DatasetBuilder(config.data).build(config.split, target=config.target)
 
 clf = DialectClassifier(model="logistic_regression",
-                        features=["char_tfidf", "word_tfidf", "stylometry"])
+                        features=["char_tfidf", "word_tfidf"])
 clf.fit(splits.train)
 
 prediction = clf.predict("Jo żech je z Katowic i godom po naszymu.")
