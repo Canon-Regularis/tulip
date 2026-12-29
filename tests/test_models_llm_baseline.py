@@ -236,6 +236,10 @@ def test_parse_label(reply: str, expected: str | None) -> None:
     assert parse_label(reply, ["podhale", "silesia"]) == expected
 
 
+def test_parse_label_survives_a_reply_nested_too_deeply_to_decode() -> None:
+    assert parse_label("[" * 100_000, ["podhale", "silesia"]) is None
+
+
 @pytest.mark.parametrize(
     ("reply", "expected"),
     [

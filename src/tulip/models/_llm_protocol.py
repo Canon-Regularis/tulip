@@ -139,10 +139,13 @@ def _contains_phrase(words: Sequence[str], phrase: tuple[str, ...]) -> bool:
 
 
 def _json_label(text: str) -> str | None:
-    """Return the ``label`` field of a JSON-object reply, or ``None``."""
+    """Return the ``label`` field of a JSON-object reply, or ``None``.
+
+    A reply nested too deeply for the decoder is not such an object either.
+    """
     try:
         parsed = json.loads(text)
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         return None
     if isinstance(parsed, dict) and "label" in parsed:
         return str(parsed["label"])

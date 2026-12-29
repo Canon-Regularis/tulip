@@ -305,10 +305,17 @@ class TestBareNumberScan:
             "About `12k` texts.",
             "P/R {{ num a/b.json :: x }}/0.77",
             "Use `<!--` to open. Accuracy was 0.87. Close with `-->`.",
+            "F1 was _0.83_ overall.",
+            "F1 was __0.83__ overall.",
+            "_The best score was 0.83_",
+            "F1-_0.83_ overall.",
         ],
     )
     def test_spelled_out_results_are_found_too(self, prose: str) -> None:
         assert find_bare_numbers(prose)
+
+    def test_a_number_between_two_code_spans_is_reported_once(self) -> None:
+        assert [number for number, _ in find_bare_numbers("From `a` 0.83 `b`.")] == ["0.83"]
 
     @pytest.mark.parametrize(
         "prose",
@@ -317,6 +324,9 @@ class TestBareNumberScan:
             "Release v0.1 shipped.",
             "A 1D view.",
             "C++ code.",
+            "The f1_macro_5_x and _private_5 fields.",
+            r"The f1\_macro\_5 field.",
+            r"Macro $\mathrm{F}_1$ is used.",
             "1. First item",
             "  2) Second item",
             "See the note[^1].",
