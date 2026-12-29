@@ -137,6 +137,19 @@ select = [
     "PTH", # flake8-use-pathlib
     "RET", # flake8-return
     "TC",  # flake8-type-checking (runtime-only imports behind TYPE_CHECKING)
+    "PIE", # flake8-pie (needless code)
+    "A",   # flake8-builtins (shadowed builtins)
+    "DTZ", # flake8-datetimez (datetimes without a timezone)
+    "G",   # flake8-logging-format (eager formatting in log calls)
+    "LOG", # flake8-logging
+    "PGH", # pygrep-hooks (blanket noqa and type-ignore comments)
+    "T20", # flake8-print
+    "ERA", # eradicate (commented-out code)
+    "ICN", # flake8-import-conventions
+    "INP", # flake8-no-pep420 (a package without an __init__.py)
+    "BLE", # flake8-blind-except (a broad except that never re-raises or logs the traceback)
+    "C90", # mccabe (complexity, limited below)
+    # Q (flake8-quotes) stays out: ruff documents it as conflicting with its formatter.
 ]
 ignore = [
     "SIM108", # ternary is not always clearer
@@ -144,6 +157,12 @@ ignore = [
 
 [tool.ruff.lint.isort]
 known-first-party = ["tulip"]
+
+# The highest complexity when the rule was turned on, create_app aside (it has a
+# noqa). Lower it once no function reaches it, and split a function rather than
+# raise it.
+[tool.ruff.lint.mccabe]
+max-complexity = 13
 
 [tool.ruff.lint.pep8-naming]
 ignore-names = ["X"] # scikit-learn fit/transform API convention
@@ -164,6 +183,9 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel"]
     "S106",   # (same, passed as a keyword argument)
     "S301",   # the fastText round-trip test deliberately exercises pickle
 ]
+# Standalone scripts: they print their result and belong to no package.
+".github/scripts/*" = ["INP001", "T201"]
+"examples/*" = ["INP001", "T201"]
 "src/tulip/cli/*" = [
     "B008", # typer.Option/Argument defaults are the typer idiom
     # typer resolves command annotations at runtime to build the parser.

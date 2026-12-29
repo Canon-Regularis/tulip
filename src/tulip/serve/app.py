@@ -156,7 +156,7 @@ def _metric_method(method: str) -> str:
     return method if method in _KNOWN_METHODS else "OTHER"
 
 
-def create_app(
+def create_app(  # noqa: C901 - counts every endpoint defined inside it
     model_path: Path | str,
     *,
     model_version: str | None = None,
@@ -269,7 +269,7 @@ def create_app(
         start = time.perf_counter()
         try:
             response = await call_next(request)
-        except Exception:
+        except Exception:  # noqa: BLE001 - every unhandled error becomes a logged 500
             duration_ms = (time.perf_counter() - start) * 1000.0
             _record(request, request_id, status=500, duration_ms=duration_ms, level="exception")
             return json_response(

@@ -239,7 +239,6 @@ def _predicted_label(pipeline: Any, text: str) -> str | None:
     """The model's own predicted label, or ``None`` if the pipeline cannot predict."""
     try:
         return predicted_label_or_none(pipeline, text)
-    except Exception:
-        # The evidence stands even if prediction fails; report it without a label.
+    except Exception:  # noqa: BLE001 - the evidence stands even if prediction fails
         logger.debug("dialect_evidence: pipeline.predict failed; omitting predicted label")
         return None
