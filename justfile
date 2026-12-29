@@ -9,7 +9,8 @@
 #   just build      # CI's `build` job
 #
 # These CI jobs have no recipe, because they need repeated benchmark runs, another
-# Python environment or Docker: repro, minimum, docker, docker-serve.
+# Python environment, Docker or the results of other jobs: repro, minimum, docker,
+# docker-serve, coverage.
 # tests/test_justfile.py fails when a CI job is neither run here nor listed above.
 #
 # Install: https://github.com/casey/just

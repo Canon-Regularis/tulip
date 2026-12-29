@@ -54,6 +54,18 @@ jobs:
       # going so one missing extra does not hide every other result. No -r flag:
       # one here would replace the `-ra` in pyproject.toml's addopts, and the
       # summary would lose its FAILED and ERROR lines.
-      - run: pytest -q --continue-on-collection-errors
+      # Coverage here includes the code that only the slow and heavy tests reach.
+      - run: pytest -q --continue-on-collection-errors --cov=tulip --cov-report=term --cov-report=xml
         env:
           TULIP_FORBID_IMPORT_SKIPS: "1"
+      - name: Show the coverage in the run summary
+        if: ${{ !cancelled() }}
+        run: |
+          total=$(coverage report --fail-under=0 --format=total)
+          echo "## Coverage: $total%" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage-extras
+          path: coverage.xml
+          if-no-files-found: error

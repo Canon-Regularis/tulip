@@ -267,12 +267,16 @@ disallow_untyped_decorators = false
 [tool.coverage.run]
 source = ["tulip"]
 branch = true
+# Paths relative to the repository, so CI can combine Linux and Windows results.
+relative_files = true
 
 [tool.coverage.report]
-# A floor, not a target. The measured baseline is 77%; 75 gates real regressions
-# while tolerating the coverage swing between CI extra sets (torch-backed tests
-# skip when the transformers/speech extras are absent).
-fail_under = 75
+# A floor, not a target. Every CI test job, with the extras it installs, measured
+# 92.4% in December 2026. The room below that is for differences between systems
+# and for small changes.
+fail_under = 91
+# Without a decimal, 90.6 would round up and pass.
+precision = 1
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",

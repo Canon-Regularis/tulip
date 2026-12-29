@@ -41,9 +41,9 @@ With [just](https://github.com/casey/just) installed, two recipes run what CI ru
 - `just build` builds the package and checks the wheel in a clean environment.
 
 Run `just install` first, and again when `uv.lock` changes, so that `.venv` holds the
-versions CI uses. CI's `repro`, `minimum`, `docker` and `docker-serve` jobs have no
-recipe, because they need repeated benchmark runs, another Python environment or
-Docker.
+versions CI uses. CI's `repro`, `minimum`, `docker`, `docker-serve` and `coverage`
+jobs have no recipe, because they need repeated benchmark runs, another Python
+environment, Docker or the results of other jobs.
 
 Pull requests skip the slow tests, and run the heavy extras only at their
 [minimum versions](#minimum-versions). The `Extras` workflow
@@ -61,6 +61,18 @@ TULIP_FORBID_IMPORT_SKIPS=1 python -m pytest -q
 
 A test that imports a new optional module with `importorskip` must also have its
 extra installed by that workflow; `tests/test_ci_extras.py` checks this.
+
+**Coverage.** `just cov` measures it, and fails below the floor, `fail_under` in
+`pyproject.toml`. So does each CI `test` job. The floor assumes the extras those jobs
+install, so run `just install` first. With only the `dev` extra, many tests skip and
+the figure can fall below it. The floor sits a little below the measured figure. Raise
+it when that figure has clearly risen.
+
+To see a pull request's coverage, open its CI run. The `coverage` job adds the total to
+the run summary, with the lines the `test` jobs do not run in each source file the pull
+request changes. Those jobs skip the slow tests and the tests that need torch, fastText
+or UMAP, so lines that only those tests run are listed too. The `Extras` run includes
+them, and shows its own figure in the same place.
 
 The architecture contract is in [docs/architecture.md](architecture.md). It
 covers the module layout, the canonical registry names, and the conventions
