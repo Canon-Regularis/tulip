@@ -34,6 +34,7 @@ _EXTRA_FOR_MODULE: dict[str, str | None] = {
     "lightgbm": "boosting",
     "lime": "explain",
     "matplotlib": "viz",
+    "parselmouth": "audio",
     "plotly": "viz",
     "scipy": None,
     "shap": "explain",
