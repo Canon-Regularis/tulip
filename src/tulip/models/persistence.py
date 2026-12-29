@@ -68,14 +68,11 @@ def _json_default(value: Any) -> Any:
 def _classes_of(model: Any) -> list[Any] | None:
     """Return the fitted class labels of ``model`` as a JSON-friendly list.
 
-    Returns ``None`` when the model is unfitted or exposes no ``classes_``
-    (sklearn ``Pipeline`` raises from the ``classes_`` property before fit,
-    hence the broad guard).
+    Returns ``None`` when the model is unfitted or exposes no ``classes_``. An
+    unfitted sklearn ``Pipeline`` has the property but raises ``AttributeError``
+    from it, which ``getattr`` turns into the default.
     """
-    try:
-        classes = getattr(model, "classes_", None)
-    except Exception:
-        return None
+    classes = getattr(model, "classes_", None)
     if classes is None:
         return None
     to_list = getattr(classes, "tolist", None)

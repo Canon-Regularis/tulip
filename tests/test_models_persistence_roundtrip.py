@@ -128,8 +128,11 @@ def test_full_pipeline_roundtrip(
     assert metadata["classes"] == sorted(set(labels))
 
 
-def test_unfitted_model_saves_with_null_classes(tmp_path: Path) -> None:
-    save_model(MODELS.create("naive_bayes"), tmp_path / "unfitted", {})
+@pytest.mark.parametrize("wrapped", [False, True], ids=["model", "pipeline"])
+def test_unfitted_model_saves_with_null_classes(tmp_path: Path, wrapped: bool) -> None:
+    model = MODELS.create("naive_bayes")
+    # A pipeline always has the classes_ property, and before fit it raises.
+    save_model(Pipeline([("clf", model)]) if wrapped else model, tmp_path / "unfitted", {})
     _, metadata = load_model(tmp_path / "unfitted")
     assert metadata["classes"] is None
 
