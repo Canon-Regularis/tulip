@@ -53,6 +53,16 @@ Changelog, and the project follows Semantic Versioning.
   with uvicorn's `FORWARDED_ALLOW_IPS`. Without it, every client behind a proxy on
   another machine shares one limit. It also says why `*` lets a client avoid the
   limit, and covers Docker and Hugging Face Spaces.
+- Intervals on the analyses: every point of the learning curve, every level of the
+  robustness sweep, every cross-corpus score, and the mean transfer score now carry
+  a 95% bootstrap interval, in the printed tables and in the saved JSON. They are
+  drawn as the leaderboard draws its own.
+- `tulip crossval` takes a repeatable `--model` to compare several models on the
+  same folds, and `--out` to save the scores as JSON. From Python,
+  `cross_validate_models` does the same.
+- The technical report template quotes the interval or the cross-validation range
+  beside its headline scores and explains how to read both, and the runbook has the
+  steps that produce them.
 
 ### Changed
 
@@ -108,6 +118,15 @@ Changelog, and the project follows Semantic Versioning.
   worst, the serving app's `create_app` aside, fails too.
 - Both Docker images pin their Python base image by digest, so a commit always builds
   on the same one. Dependabot proposes the newest rebuild of it after a week.
+- `tulip crossval` calls its range a 95% range instead of a 95% CI. It holds the
+  middle 95% of the fold scores and is not a confidence interval for the mean. The
+  numbers are the same.
+- The leaderboard's bootstrap counts labels with numpy instead of calling
+  scikit-learn once per resample, which makes it far faster. The committed boards
+  are unchanged, byte for byte.
+- `LearningCurvePoint`, `RobustnessCell`, `LocoResult`, the reports that hold them,
+  and `TransferMatrix` have new required fields for the intervals, so code that builds
+  them by hand must supply them.
 
 ### Fixed
 
