@@ -72,7 +72,7 @@ def import_problems(modules: list[str]) -> list[str]:
     for module in modules:
         try:
             importlib.import_module(module)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - an import can fail in any way
             problems.append(f"{module} fails to import: {type(exc).__name__}: {exc}")
     return problems
 

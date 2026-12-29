@@ -7,7 +7,7 @@ dependencies and of every extra, and check the script that confirms it did.
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import importlib.metadata
 import importlib.util
 import re
@@ -93,8 +93,8 @@ class TestTheJob:
 
     def test_indirect_dependencies_stop_at_a_fixed_date(self, job: dict[str, Any]) -> None:
         # uv also takes "7 days", which would move on its own.
-        cutoff = datetime.date.fromisoformat(job["env"]["UV_EXCLUDE_NEWER"])
-        assert cutoff < datetime.datetime.now(datetime.UTC).date()
+        cutoff = dt.date.fromisoformat(job["env"]["UV_EXCLUDE_NEWER"])
+        assert cutoff < dt.datetime.now(dt.UTC).date()
 
     def test_the_two_entries_reach_every_dependency(self, job: dict[str, Any]) -> None:
         assert job["strategy"]["matrix"] == {"dependencies": ["core", "extras"]}

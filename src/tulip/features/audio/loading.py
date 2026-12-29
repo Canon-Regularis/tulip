@@ -126,7 +126,7 @@ def _decode(audio_path: Path, sample_rate: int) -> np.ndarray:
     if optional.is_available("soundfile"):
         try:
             return _load_with_soundfile(audio_path, sample_rate)
-        except Exception as exc:  # undecodable by libsndfile; librosa may still manage
+        except Exception as exc:  # noqa: BLE001 - librosa may still decode it
             logger.debug("soundfile could not decode %s (%s); trying librosa", audio_path, exc)
 
     librosa = optional.optional_import(
