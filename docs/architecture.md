@@ -196,7 +196,16 @@ where sensible) operating on sequences of strings:
   archaic aorist "-ch", Silesian "godać", mazurzenie respellings) as package
   data with provenance comments. Lexicon must be user-extensible via a path
   param.
-- `build_text_features(configs: list[ComponentConfig]) -> FeatureUnion` helper.
+- `build_text_features(configs: list[ComponentConfig]) -> FeatureUnion` helper. An
+  extractor registered with `metadata={"scale": True}` (`stylometry` and
+  `dialect_keywords`) is followed by a scaler that divides each column by its
+  largest training value, so values in the hundreds do not drown TF-IDF. New texts
+  are capped at that value, and a column that is zero in every training text counts
+  as zero in them, so they stay within the range the model was trained on. Set the
+  flag on a feature with a few columns of large values. Do not set it on one with
+  many rare columns, such as `affix_frequency`: scaling blows up the rare ones and
+  lowers the scores. Audio features go through the same builder, and none sets the
+  flag today.
 
 ### tulip.features.audio
 
@@ -693,8 +702,9 @@ the types it trusts by default:
 | `xgboost` | `LabelEncodedClassifier`, `XGBClassifier`, `xgboost.core.Booster` | not tried |
 | `lightgbm` | `LabelEncodedClassifier`, `LGBMClassifier`, `lightgbm.basic.Booster`, `collections.OrderedDict` | not tried |
 
-`dialect_keywords`, `stylometry` and `affix_frequency` each add their own class,
-and `dialect_keywords` also adds `builtins.frozenset`.
+`dialect_keywords`, `stylometry` and `affix_frequency` each add their own class.
+`dialect_keywords` and `stylometry` also add `BoundedMaxAbsScaler`, and
+`dialect_keywords` adds `builtins.frozenset`.
 
 Size in KB, then the fastest save and load in milliseconds, with the
 `configs/text_svm.yaml` features and sigmoid calibration:

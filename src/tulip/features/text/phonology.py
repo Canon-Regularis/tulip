@@ -295,7 +295,8 @@ class PhonologicalMarkerExtractor(DenseTextExtractor):
 
     ``per_tokens`` defaults to ``1.0``, a plain fraction of tokens, in [0, 1],
     rather than the "per 1000 tokens" convention that ``dialect_keywords`` uses,
-    and the difference is deliberate. These are *dense* columns unioned with
+    and the difference is deliberate. Feature unions rescale ``dialect_keywords``
+    for the model, but not this extractor. These are *dense* columns unioned with
     *sparse* TF-IDF blocks whose values also live in [0, 1]. An L2-penalised
     model regularises a column in inverse proportion to its magnitude, so a
     column scaled 1000x larger is effectively 1000x less regularised and drowns

@@ -100,8 +100,8 @@ board:
 - The metrics (`leaderboard.md`, the `significance-*` files, and provenance's
   `results`) only warn when they differ. BLAS builds differ across operating
   systems and can move a metric in its last digits. A model that stops at its
-  iteration limit before converging can carry that further, so on Linux one
-  logistic regression row currently differs in the fourth decimal.
+  iteration limit before converging can carry that further. No row of the current
+  board does, and the board made on Windows also matches byte for byte on Linux.
 
 When a JSON artifact drifts, the report names the fields that differ, for example
 `provenance.json: regenerated output differs from the committed artifact (in

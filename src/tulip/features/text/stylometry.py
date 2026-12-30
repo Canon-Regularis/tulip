@@ -134,7 +134,7 @@ def _stylometry_vector(text: str) -> np.ndarray:
     )
 
 
-@TEXT_FEATURES.register("stylometry")
+@TEXT_FEATURES.register("stylometry", metadata={"scale": True})
 class StylometryExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstimator):
     """Stateless dense stylometric features with named columns.
 
@@ -148,6 +148,10 @@ class StylometryExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstim
         Periods inside a three-dot ellipsis count towards both the period and
         the ellipsis columns; the ellipsis column exists to separate trailing-
         off speech (frequent in transcriptions) from ordinary full stops.
+
+        The columns come in different units, and Yule's K alone reaches the
+        hundreds. Feature unions therefore rescale them for the model (see
+        :mod:`tulip.features._composite`); this class returns them as they are.
     """
 
     def fit(self, X: Sequence[str], y: Any = None) -> StylometryExtractor:

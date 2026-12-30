@@ -224,6 +224,20 @@ Changelog, and the project follows Semantic Versioning.
   `NotFittedError` because sklearn took the stateless extractor for unfitted. The
   stateless audio extractors (pitch, and the pooled frame features such as mfcc and
   formants) had the same gap in the uncertainty report.
+- `stylometry` and `dialect_keywords` no longer drown TF-IDF. Their values reached
+  the hundreds, so logistic regression needed over 1,000 steps and could score below
+  TF-IDF alone. A model trained by tulip now sees each of their columns divided by its
+  largest training value. New texts are capped at that value, and a column that was
+  zero in every training text is ignored.
+  `configs/synthetic_text.yaml` trains in 15 steps instead of 1,362, and on the
+  committed lexical board naive Bayes rises from 0.356 to 0.785 macro F1 and logistic
+  regression from 0.739 to 0.775, while the linear SVM slips from 0.793 to 0.780.
+  Naive Bayes with `dialect_keywords` often scores lower than before: over 13 splits of
+  `configs/synthetic_text.yaml` its mean F1 falls from 0.785 to 0.745, against 0.703
+  for TF-IDF alone.
+  **Scores of models with these features are not comparable with earlier runs.** A
+  model saved before this change predicts as it did; retrain it to get the scaling.
+  `per_tokens` on `dialect_keywords` no longer affects a trained model.
 - Logistic regression no longer passes `C` to scikit-learn 1.10 and later, which
   deprecated it for `alpha` and will remove it in 1.14. Configs keep writing `C`
   (or may write `alpha`), and tulip passes `alpha = 1 / C` where scikit-learn
