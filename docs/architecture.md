@@ -389,7 +389,8 @@ modality separately, and writes a full board per track), `efficiency` (latency/s
 `analyze` (selective + error report from a saved
 `predictions_<split>.json`; `--hierarchical` adds family/dialect partial credit,
 `--power` the minimum detectable effect, `--fairness` the worst-versus-best
-subgroup gap), `crossval`, `transfer`, `conformal`, `openset`
+subgroup gap, `--aggregates-only` leaves out every sample and speaker name so the
+result can be committed), `crossval`, `transfer`, `conformal`, `openset`
 (flag inputs unlike any known dialect), `acquire`
 (rank an unlabelled pool for annotation), `robustness`
 (score a model as its inputs are perturbed), `repro verify`
@@ -568,6 +569,11 @@ adapter.
   z-test (`math.erfc`, no SciPy), Holm-corrected across dimensions. A worst group
   below the support floor is flagged and never headlines (`worst_group_gap` and
   `max_gap` prefer a reliable dimension). Reachable as `analyze --fairness`.
+- `_identities.py`: what identifies a sample or a speaker in an analysis.
+  `ErrorReport.aggregates` and `FairnessReport.aggregates` leave it out, and
+  `benchmark_report` refuses a bias analysis that `identifying_content` finds it in.
+  It recognises what `analyze` writes, not a name in hand-written prose. The
+  reports take their table headers from it, so the check knows their columns.
 
 ### tulip.serve (FastAPI)
 

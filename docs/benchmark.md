@@ -113,7 +113,7 @@ Confidence intervals are 95% percentile bootstrap (2000 resamples, seed 0).
 
 ## Demographic and geographic bias
 
-Subgroup disparity is measured with `tulip analyze <predictions> --fairness`, which reports the best-versus-worst group gap over the geographic (region, voivodeship, family, dialect) and demographic (age band, gender) slices, with Holm-corrected two-proportion tests and low-support groups flagged. It runs on the per-sample predictions the board does not commit, so it is produced locally rather than embedded here.
+Subgroup disparity is measured with `tulip analyze <predictions> --fairness --aggregates-only`, which reports the best-versus-worst group gap over the geographic (region, voivodeship, family, dialect) and demographic (age band, gender) slices, with Holm-corrected two-proportion tests and low-support groups flagged. It runs on the per-sample predictions the board does not commit, so it is produced locally. Its output names no sample and no speaker, so `tulip card benchmark --bias` can embed it here.
 
 ## Limitations
 

@@ -24,6 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tulip._serialize import markdown_table, nest_markdown
+from tulip.evaluation._identities import identifying_content
 from tulip.labels.taxonomy import (
     REGION_TO_FAMILY,
     DialectFamily,
@@ -111,13 +112,15 @@ def benchmark_report(
             embedded in order in the Dataset section; with none, a pointer to
             ``tulip card datasheet`` is shown.
         bias_md: A fairness/bias analysis markdown (e.g. from
-            ``tulip analyze --fairness``) to embed; when ``None`` a pointer is
-            shown, because per-sample bias analysis needs predictions the board
+            ``tulip analyze --fairness --aggregates-only``) to embed; when ``None``
+            a pointer is shown, because the analysis needs predictions the board
             does not carry.
         synthetic: When ``True``, stamp a prominent caption that the results are a
             synthetic fixture, not real dialect accuracy.
 
     Raises:
+        ConfigurationError: if ``bias_md`` lists single samples or named speakers,
+            which the published report must not.
         DataError: if ``board_dir`` has no ``leaderboard.md``.
     """
     from tulip.core.exceptions import DataError
@@ -198,12 +201,22 @@ def _dataset_section(datasheets: Sequence[str]) -> str:
 def _bias_section(bias_md: str | None) -> str:
     """Embed the bias analysis, or point at how to produce it."""
     if bias_md and bias_md.strip():
+        found = identifying_content(bias_md)
+        if found is not None:
+            from tulip.core.exceptions import ConfigurationError
+
+            raise ConfigurationError(
+                f"the bias analysis holds {found}, and the report may name no sample and no "
+                "speaker; make one that is safe to publish with `tulip analyze "
+                "<predictions> --fairness --aggregates-only --out bias.md`"
+            )
         return f"## Demographic and geographic bias\n\n{nest_markdown(bias_md.strip(), 3)}"
     return (
         "## Demographic and geographic bias\n\nSubgroup disparity is measured with "
-        "`tulip analyze <predictions> --fairness`, which reports the best-versus-worst "
-        "group gap over the geographic (region, voivodeship, family, dialect) and "
-        "demographic (age band, gender) slices, with Holm-corrected two-proportion "
+        "`tulip analyze <predictions> --fairness --aggregates-only`, which reports the "
+        "best-versus-worst group gap over the geographic (region, voivodeship, family, "
+        "dialect) and demographic (age band, gender) slices, with Holm-corrected two-proportion "
         "tests and low-support groups flagged. It runs on the per-sample predictions "
-        "the board does not commit, so it is produced locally rather than embedded here."
+        "the board does not commit, so it is produced locally. Its output names no "
+        "sample and no speaker, so `tulip card benchmark --bias` can embed it here."
     )

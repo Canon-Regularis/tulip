@@ -25,6 +25,11 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict, Field
 
 from tulip._stats import holm_correct, two_proportion_p
+from tulip.evaluation._identities import (
+    DISPARITY_HEADERS,
+    IDENTIFYING_DIMENSIONS,
+    NOT_NAMED,
+)
 from tulip.evaluation.error_analysis import DEFAULT_LOW_SUPPORT, slice_metrics
 
 if TYPE_CHECKING:
@@ -35,15 +40,19 @@ __all__ = ["DisparityMetric", "FairnessReport", "fairness_report", "worst_group_
 
 
 class DisparityMetric(BaseModel):
-    """Best-versus-worst group accuracy for one slice dimension."""
+    """Best-versus-worst group accuracy for one slice dimension.
+
+    A group is ``None`` when its name was left out, as :meth:`FairnessReport.aggregates`
+    does for speakers.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     dimension: str
     n_groups: int = Field(ge=2)
-    best_group: str
+    best_group: str | None
     best_accuracy: float = Field(ge=0.0, le=1.0)
-    worst_group: str
+    worst_group: str | None
     worst_accuracy: float = Field(ge=0.0, le=1.0)
     gap: float = Field(ge=0.0, le=1.0)
     ratio: float = Field(ge=0.0, le=1.0)
@@ -74,6 +83,23 @@ class FairnessReport(BaseModel):
         pool = reliable or [d.gap for d in self.dimensions]
         return max(pool) if pool else 0.0
 
+    def aggregates(self) -> FairnessReport:
+        """The same report without the names of the best and worst speaker.
+
+        The disparity across speakers is still a population number, so it keeps
+        its gap and ratio.
+        """
+        return self.model_copy(
+            update={
+                "dimensions": tuple(
+                    metric.model_copy(update={"best_group": None, "worst_group": None})
+                    if metric.dimension in IDENTIFYING_DIMENSIONS
+                    else metric
+                    for metric in self.dimensions
+                )
+            }
+        )
+
     def to_markdown(self) -> str:
         """Render the disparities as a markdown table, widest gap first."""
         from tulip.evaluation._format import format_metric, markdown_table
@@ -81,9 +107,10 @@ class FairnessReport(BaseModel):
         rows = [
             (
                 metric.dimension,
-                metric.worst_group + (" (low support)" if metric.worst_low_support else ""),
+                (NOT_NAMED if metric.worst_group is None else metric.worst_group)
+                + (" (low support)" if metric.worst_low_support else ""),
                 format_metric(metric.worst_accuracy),
-                metric.best_group,
+                NOT_NAMED if metric.best_group is None else metric.best_group,
                 format_metric(metric.best_accuracy),
                 format_metric(metric.gap),
                 format_metric(metric.ratio),
@@ -93,17 +120,7 @@ class FairnessReport(BaseModel):
         ]
         title = f"# Fairness - {self.model} ({self.split})"
         note = f"Largest reliable subgroup gap: {format_metric(self.max_gap)}"
-        headers = (
-            "Dimension",
-            "Worst group",
-            "Worst acc",
-            "Best group",
-            "Best acc",
-            "Gap",
-            "Ratio",
-            "Sig",
-        )
-        return f"{title}\n\n{note}\n\n{markdown_table(headers, rows)}"
+        return f"{title}\n\n{note}\n\n{markdown_table(DISPARITY_HEADERS, rows)}"
 
 
 def fairness_report(

@@ -110,3 +110,22 @@ def test_markdown_names_the_report() -> None:
     predictions = _predictions(_group("A", "corpusA", 6, correct=True))
     report = fairness_report(predictions)
     assert "Fairness" in report.to_markdown()
+
+
+def test_the_aggregates_keep_the_speaker_gap_but_not_the_speakers() -> None:
+    predictions = _predictions(
+        _group("A", "corpusA", 6, correct=True) + _group("B", "corpusB", 6, correct=False)
+    )
+    full = fairness_report(predictions)
+    report = full.aggregates()
+
+    before = {d.dimension: d for d in full.dimensions}
+    after = {d.dimension: d for d in report.dimensions}
+    assert set(after) == set(before) == {"source", "speaker_id"}
+    assert after["source"] == before["source"]
+    speakers = after["speaker_id"]
+    assert speakers.best_group is None and speakers.worst_group is None
+    assert speakers.gap == before["speaker_id"].gap == pytest.approx(1.0)
+    assert "-spk" in full.to_markdown()
+    assert "-spk" not in report.to_markdown()
+    assert "| speaker_id | not named (low support) | 0.0000 | not named |" in report.to_markdown()

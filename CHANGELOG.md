@@ -140,6 +140,11 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- The real-corpus runbook no longer puts per-sample and per-speaker results into the
+  committed benchmark report. `tulip analyze --aggregates-only` now writes Markdown as
+  well as JSON, and `tulip card benchmark --bias` refuses an analysis that lists single
+  samples or named speakers. The Markdown report leaves out its section of
+  highest-confidence errors when the model made none.
 - `tulip card report` also refuses a hand-typed number in underscore emphasis, such as
   `_0.83_` or `__0.83__`. Before, only the asterisk form was caught. A number between
   two code spans is now listed once in the error, not twice.
