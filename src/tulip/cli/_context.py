@@ -58,6 +58,7 @@ app.add_typer(explainers_app, name="explainers")
 
 _console = Console()
 _errors = Console(stderr=True, style="bold red")
+_notes = Console(stderr=True)
 
 _P = ParamSpec("_P")
 
@@ -177,6 +178,25 @@ def _parse_level(value: str) -> LabelLevel:
         raise ConfigurationError(f"unknown level {value!r}; use one of: {allowed}") from exc
 
 
+def _print_json(text: str) -> None:
+    """Print one JSON document; with ``--json`` nothing else may reach standard output.
+
+    JSON is read as UTF-8, but a redirected Windows stream often has an older
+    encoding that cannot hold a letter like "ż". Such a stream gets JSON escapes
+    instead, which stand for the same text. Only a real terminal gets colours:
+    ``FORCE_COLOR`` would put colour codes inside the JSON of a pipe or a file.
+    """
+    _console.print_json(
+        text, highlight=_console.file.isatty(), ensure_ascii=_console.options.ascii_only
+    )
+
+
+def _note_written(what: str, destination: Path, *, json_output: bool) -> None:
+    """Say that a file was written: on stderr with ``--json``, so the JSON stays clean."""
+    console = _notes if json_output else _console
+    console.print(f"[green]{what} written to {destination}[/green]")
+
+
 def _emit_report(
     report: Any,
     *,
@@ -203,9 +223,9 @@ def _emit_report(
     """
     if out is not None:
         report.save(out)
-        _console.print(f"[green]{saved_label} written to {out}[/green]")
+        _note_written(saved_label or "report", out, json_output=json_output)
     if json_output:
-        _console.print_json(report.model_dump_json())
+        _print_json(report.model_dump_json())
     else:
         # markup=False: report markdown is data, not styled output, and a cell
         # like a "[0.48, 0.71]" confidence interval would otherwise be parsed as

@@ -6,7 +6,16 @@ from pathlib import Path
 
 import typer
 
-from tulip.cli._context import _console, _errors, _print_frame, _tulip_errors, app, repro_app
+from tulip.cli._context import (
+    _console,
+    _errors,
+    _note_written,
+    _print_frame,
+    _print_json,
+    _tulip_errors,
+    app,
+    repro_app,
+)
 
 
 @app.command()
@@ -130,9 +139,9 @@ def efficiency(
     )
     if out is not None:
         write_efficiency([record], out)
-        _console.print(f"[green]efficiency written to {out}[/green]")
+        _note_written("efficiency", out, json_output=json_output)
     if json_output:
-        _console.print_json(record.model_dump_json())
+        _print_json(record.model_dump_json())
     else:
         size = (
             "n/a"

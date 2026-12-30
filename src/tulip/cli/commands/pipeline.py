@@ -6,12 +6,20 @@ conformal, openset, acquire, distill, isogloss-diagnostics, evaluate.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import typer
 from rich.table import Table
 
-from tulip.cli._context import _console, _emit_report, _parse_number_csv, _tulip_errors, app
+from tulip.cli._context import (
+    _console,
+    _emit_report,
+    _parse_number_csv,
+    _print_json,
+    _tulip_errors,
+    app,
+)
 
 
 @app.command("learning-curve")
@@ -375,7 +383,9 @@ def acquire(
         options = ", ".join(STRATEGIES.names())
         raise ConfigurationError(f"unknown strategy {strategy!r}; choose from: {options}") from exc
     if json_output:
-        _console.print_json(data=[candidate.model_dump() for candidate in candidates])
+        _print_json(
+            json.dumps([candidate.model_dump() for candidate in candidates], ensure_ascii=False)
+        )
         return
     table = Table(title=f"acquisition ranking ({strategy})")
     table.add_column("#", justify="right")
@@ -410,7 +420,7 @@ def evaluate(
     classifier = DialectClassifier.load(model_path)
     report = evaluate_samples(classifier, list(read_samples(data)), name=str(data))
     if json_output:
-        _console.print_json(report.model_dump_json())
+        _print_json(report.model_dump_json())
     else:
         _console.print(report.to_markdown())
 

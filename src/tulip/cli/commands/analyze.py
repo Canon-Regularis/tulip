@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import typer
 
-from tulip.cli._context import _console, _tulip_errors, app
+from tulip.cli._context import _console, _note_written, _print_json, _tulip_errors, app
 
 #: Fields holding one entry per sample, left out of ``--aggregates-only`` JSON.
 _PER_SAMPLE_SELECTIVE = {"curve"}
@@ -105,9 +106,9 @@ def analyze(
             from tulip._serialize import write_sorted_json
 
             write_sorted_json(out, payload)
-            _console.print(f"[green]analysis written to {out}[/green]")
+            _note_written("analysis", out, json_output=True)
         else:
-            _console.print_json(data=payload)
+            _print_json(json.dumps(payload, ensure_ascii=False))
         return
 
     sections = [selective.to_markdown(), errors.to_markdown()]
@@ -118,7 +119,7 @@ def analyze(
         from tulip._serialize import write_markdown
 
         write_markdown(out, "\n\n".join(sections))
-        _console.print(f"[green]analysis written to {out}[/green]")
+        _note_written("analysis", out, json_output=False)
         return
     for index, section in enumerate(sections):
         if index:
