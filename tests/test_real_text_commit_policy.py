@@ -186,6 +186,19 @@ def test_the_runbook_cross_validates_every_model_of_the_suite() -> None:
     assert "real_text_neural.yaml" in neural and "--model" not in neural
 
 
+_ANALYZE_STEP = re.compile(r"tulip analyze (?:[^\n\\]|\\\n)*")
+
+
+def test_every_analysis_in_the_runbook_leaves_out_samples_and_speakers() -> None:
+    # One goes into the committed report and one into the committed analyses.
+    text = (_ROOT / "docs/guide/real-corpus.md").read_text(encoding="utf-8")
+    steps = _ANALYZE_STEP.findall(text)
+    assert len(steps) == 2
+    assert all("--aggregates-only" in step for step in steps), steps
+    bias = re.search(r"--out (\S+)", steps[0])
+    assert bias is not None and f"--bias {bias[1]}" in text
+
+
 #: A dialect-pair contrast in ``analyses/``; the dialects are taxonomy keys.
 _CONTRAST = re.compile(r"analyses/contrast-[a-z_]+-[a-z_]+\.json")
 

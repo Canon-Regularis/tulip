@@ -51,12 +51,14 @@ tulip card datasheet artifacts/build/real-text --source dgp \
     --spec benchmarks/datasheets/dgp.yaml \
     --out artifacts/real-text/datasheet-dgp.md
 
-# (c) The subgroup bias analysis (stays local; paste its summary into the report).
-#     The leaderboard does not persist per-sample predictions, so train the char
-#     config once to write predictions_test.json, then analyse that file.
+# (c) The subgroup bias analysis that (d) puts into the report. The leaderboard
+#     does not persist per-sample predictions, so train the char config once to
+#     write predictions_test.json, then analyse that file. The report is
+#     committed, so --aggregates-only leaves out every sample and speaker name;
+#     (d) refuses the full analysis, which stays local with the predictions.
 tulip train benchmarks/configs/real_text_char.yaml
-tulip analyze artifacts/benchmarks/real-text-char/predictions_test.json --fairness \
-    --out artifacts/real-text/bias.md
+tulip analyze artifacts/benchmarks/real-text-char/predictions_test.json \
+    --fairness --aggregates-only --out artifacts/real-text/bias.md
 
 # (d) The paper-style methodology-and-results report. The board is written one
 #     level below --out, under <suite-name>/. A draft datasheet from (b) is

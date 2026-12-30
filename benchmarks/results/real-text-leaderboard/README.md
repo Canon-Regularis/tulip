@@ -68,9 +68,11 @@ a speaker.
 ## What never lives here
 
 The corpus text, audio, per-sample predictions, or anything from which the raw
-data could be reconstructed. Per-sample fairness/bias analysis is run locally with
-`tulip analyze <predictions> --fairness` and its summary can be pasted into the
-benchmark report, but the predictions themselves stay private.
+data could be reconstructed. The full output of `tulip analyze` lists single samples
+and an accuracy per speaker, so it stays local too. The benchmark report,
+`docs/benchmark.md`, may hold only the `tulip analyze --aggregates-only` version, or a
+written summary that names no sample and no speaker. `tulip card benchmark --bias`
+refuses the full output.
 
 `leaderboard.json` is not committed either: it carries wall-clock timings, and
 `.gitignore` excludes it anywhere under `benchmarks/results/`.
