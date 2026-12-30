@@ -13,6 +13,7 @@ from tulip.cli._context import _console, _read_json_mapping, _tulip_errors, card
 if TYPE_CHECKING:
     from tulip.core.types import DatasetInfo
     from tulip.data.splitting import DatasetSplits
+    from tulip.data.validation import ManifestReport
 
 
 def _emit(markdown: str, destination: Path | None) -> None:
@@ -142,6 +143,17 @@ def _refuse_draft_datasheets(paths: list[Path], texts: list[str]) -> None:
         )
 
 
+def _point_to_the_full_report(report: ManifestReport) -> None:
+    """Say on stderr that a manifest has problems the datasheet only counts."""
+    errors, warnings = (report.counts.get(severity, 0) for severity in ("error", "warning"))
+    if errors or warnings:
+        typer.echo(
+            f"the manifest has {errors} error(s) and {warnings} warning(s); the datasheet "
+            "only counts them, and `tulip data validate` lists them",
+            err=True,
+        )
+
+
 def _only_source(splits: DatasetSplits, source: str) -> DatasetSplits:
     """Keep only ``source``'s samples in every split.
 
@@ -197,7 +209,10 @@ def card_datasheet(
         "merged build.",
     ),
     manifest: Path | None = typer.Option(
-        None, "--manifest", help="Source manifest to embed a `data validate` conformance section."
+        None,
+        "--manifest",
+        help="Source manifest to check. The datasheet gets a summary: counts, no sample "
+        "IDs or file paths.",
     ),
     out: Path | None = typer.Option(
         None, "--out", help="Write the datasheet here instead of stdout."
@@ -236,7 +251,8 @@ def card_datasheet(
     if manifest is not None:
         from tulip.data.validation import validate_manifest
 
-        conformance = validate_manifest(manifest).to_markdown()
+        conformance = validate_manifest(manifest)
+        _point_to_the_full_report(conformance)
     rendered = datasheet(
         info,
         splits,

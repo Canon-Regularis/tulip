@@ -140,12 +140,17 @@ Changelog, and the project follows Semantic Versioning.
 - `LearningCurvePoint`, `RobustnessCell`, `LocoResult`, the reports that hold them,
   and `TransferMatrix` have new required fields for the intervals, so code that builds
   them by hand must supply them.
+- `datasheet(conformance=...)` takes the `ManifestReport` from `validate_manifest`
+  instead of rendered text, and writes only its summary.
 
 ### Fixed
 
 - `tulip card report` also refuses a hand-typed number in underscore emphasis, such as
   `_0.83_` or `__0.83__`. Before, only the asterisk form was caught. A number between
   two code spans is now listed once in the error, not twice.
+- `tulip card datasheet --manifest` no longer copies sample IDs, audio paths and local
+  folders into the datasheet. It embeds a summary with the number of issues of each
+  kind, and `tulip data validate` still lists them in full.
 - The LLM baseline treats a reply nested too deeply to decode as JSON, such as thousands
   of opening brackets, as unreadable. It raised `RecursionError` before.
 - The `formants` audio feature no longer crashes Python on a clip of only one or two

@@ -304,3 +304,59 @@ def test_to_markdown_reports_no_issues_when_there_are_none() -> None:
     markdown = report.to_markdown()
     assert "No issues detected." in markdown
     assert "## Issues" not in markdown
+
+
+# -------------------------------------------------------- the publishable summary
+
+
+def test_the_summary_counts_issues_by_kind_and_quotes_nothing(tmp_path: Path) -> None:
+    manifest = _write(
+        tmp_path / "manifest.csv",
+        [
+            "id,text,speaker_id,dialect,audio_path",
+            "sample-a,Baca.,informant-1,martian,clips/one.wav",
+            "sample-a,Kaj.,informant-1,venusian,clips/two.wav",
+            "sample-b,Hej.,informant-2,podhale,clips/three.wav",
+        ],
+    )
+    report = validate_manifest(manifest)
+    summary = report.summary_markdown()
+
+    for row in ("| Status | FAILED |", "| Rows | 3 |", "| Usable samples | 3 |"):
+        assert row in summary
+    for row in ("| Errors | 1 |", "| Warnings | 5 |", "| Info | 1 |"):
+        assert row in summary
+    assert "counts of issues, not of rows" in summary  # both repeats are one issue
+    assert summary.splitlines()[-4:] == [
+        "| error | duplicate-id | 1 |",
+        "| warning | unknown-dialect | 2 |",
+        "| warning | missing-audio | 3 |",
+        "| info | speaker-present | 1 |",
+    ]
+    for private in ("sample-", "informant", "clips", "martian", "venusian", str(tmp_path)):
+        assert private not in summary
+    full = report.to_markdown()  # for local use, so it still says what to fix
+    for detail in ("sample-a", "three.wav", "martian", f"| Path | {manifest} |"):
+        assert detail in full
+
+
+def test_the_summary_of_an_unreadable_manifest_names_no_path_or_row(tmp_path: Path) -> None:
+    broken = tmp_path / "manifest.jsonl"
+    broken.write_text('{"id": "sample-a", "text": \n', encoding="utf-8")
+    for path, code in ((broken, "malformed-row"), (tmp_path / "absent.csv", "missing-file")):
+        report = validate_manifest(path)
+        assert path.name in report.to_markdown()
+        summary = report.summary_markdown()
+        assert "| Status | FAILED |" in summary
+        assert f"| error | {code} | 1 |" in summary
+        for private in ("sample-a", path.name, str(tmp_path)):
+            assert private not in summary
+
+
+def test_the_summary_of_a_clean_report_says_so() -> None:
+    report = ManifestReport(path="m.csv", n_rows=3, n_usable=3, counts={}, issues=())
+    summary = report.summary_markdown()
+    assert "| Status | OK |" in summary
+    assert "m.csv" not in summary
+    assert "No issues detected." in summary
+    assert "## Issues" not in summary
