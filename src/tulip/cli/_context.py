@@ -11,8 +11,11 @@ scikit-learn.
 
 from __future__ import annotations
 
+import codecs
 import functools
 import logging
+import os
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,7 +59,24 @@ app.add_typer(features_app, name="features")
 explainers_app = typer.Typer(help="Inspect the explainer registry.", no_args_is_help=True)
 app.add_typer(explainers_app, name="explainers")
 
-_console = Console()
+
+class _ResultConsole(Console):
+    """The console for standard output.
+
+    ``_redirect_as_utf8`` may switch the stream to UTF-8. Table borders and JSON
+    escapes still follow the encoding it had before, because older Windows shells
+    do not read UTF-8 and would garble them.
+    """
+
+    original_encoding: str | None = None
+
+    @property
+    def encoding(self) -> str:
+        """The encoding rich picks its characters for."""
+        return self.original_encoding or super().encoding
+
+
+_console = _ResultConsole()
 _errors = Console(stderr=True, style="bold red")
 _notes = Console(stderr=True)
 
@@ -73,11 +93,38 @@ class _State:
 _state = _State()
 
 
+def _redirect_as_utf8() -> str | None:
+    """Switch a redirected standard output to UTF-8; return the encoding it had.
+
+    Windows gives a pipe or a file an older encoding that cannot hold letters such
+    as "ż", so printing one would end the command. ``None`` means that the encoding
+    stays: a terminal, a UTF-8 stream, one that cannot be switched, or an encoding
+    the user chose with ``PYTHONIOENCODING``.
+    """
+    stream = sys.stdout
+    switch = getattr(stream, "reconfigure", None)
+    if switch is None or os.environ.get("PYTHONIOENCODING"):
+        return None
+    encoding = stream.encoding
+    if codecs.lookup(encoding).name == "utf-8":
+        return None
+    if stream.isatty():
+        # A terminal needs its own encoding, so a letter it lacks becomes "?".
+        # Windows also calls NUL a terminal, and a discarded output must not fail.
+        switch(errors="replace")
+        return None
+    switch(encoding="utf-8", errors=stream.errors)
+    return encoding
+
+
 def _tulip_errors(command: Callable[_P, None]) -> Callable[_P, None]:
-    """Decorate a command with the uniform TulipError boundary."""
+    """Decorate a command with the uniform TulipError boundary and UTF-8 redirects."""
 
     @functools.wraps(command)
     def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> None:
+        # Here and not at start-up: typer draws ``--help`` itself, and its borders
+        # must keep following the original encoding.
+        _console.original_encoding = _redirect_as_utf8()
         try:
             command(*args, **kwargs)
         except TulipError as exc:
@@ -178,6 +225,34 @@ def _parse_level(value: str) -> LabelLevel:
         raise ConfigurationError(f"unknown level {value!r}; use one of: {allowed}") from exc
 
 
+def _write_unchanged(text: str, encoding: str | None = None) -> bool:
+    """Write ``text`` to a redirect without wrapping; return ``False`` for a terminal.
+
+    A terminal, or a text-only stream such as a notebook, is left to the caller.
+    ``encoding`` replaces the stream's own.
+    """
+    stream = sys.stdout
+    if stream is None:  # pythonw and similar hosts have no console at all
+        return True
+    buffer = getattr(stream, "buffer", None)
+    if stream.isatty() or buffer is None:
+        return False
+    line_end = "" if text.endswith("\n") else "\n"
+    stream.flush()
+    buffer.write((text + line_end).encode(encoding or stream.encoding, stream.errors or "strict"))
+    buffer.flush()
+    return True
+
+
+def _print_report(markdown: str, *, soft_wrap: bool = False) -> None:
+    """Print a Markdown report; a redirect gets its exact text, so tables stay whole."""
+    if _write_unchanged(markdown):
+        return
+    # markup=False: report markdown is data, not styled output, and a "[name]" in
+    # a cell would otherwise be parsed as markup and vanish from the table.
+    _console.print(markdown, markup=False, soft_wrap=soft_wrap)
+
+
 def _print_json(text: str) -> None:
     """Print one JSON document; with ``--json`` nothing else may reach standard output.
 
@@ -227,10 +302,7 @@ def _emit_report(
     if json_output:
         _print_json(report.model_dump_json())
     else:
-        # markup=False: report markdown is data, not styled output, and a cell
-        # like a "[0.48, 0.71]" confidence interval would otherwise be parsed as
-        # markup and vanish from the table.
-        _console.print(markdown if markdown is not None else report.to_markdown(), markup=False)
+        _print_report(markdown if markdown is not None else report.to_markdown())
 
 
 def _read_json_mapping(path: Path, *, what: str) -> dict[str, Any]:

@@ -401,6 +401,9 @@ depends only on committed source, as the Dockerfile does), `registry`
 Discovery and metadata: `doctor` reports which components run now and what to
 install; `models list` / `features list` / `explainers list` show each registry
 with availability; `cite` prints BibTeX or APA. Rich tables for human output.
+Redirected output is UTF-8 on every platform, and a redirected Markdown report is
+its exact text, with no wrapping. `PYTHONIOENCODING` can choose another encoding,
+except for the `card` commands, which always write UTF-8.
 `--json` for machine output: standard output then holds one JSON document and
 nothing else, and a "written to" note goes to stderr. (`analyze --out` writes the
 document to the file instead, so nothing is printed.) `predict --json` adds an

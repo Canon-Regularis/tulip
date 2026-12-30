@@ -17,6 +17,7 @@ from tulip.cli._context import (
     _emit_report,
     _parse_number_csv,
     _print_json,
+    _print_report,
     _tulip_errors,
     app,
 )
@@ -235,7 +236,7 @@ def transfer(
 
     config = load_experiment_config(config_path)
     report = transfer_matrix(config) if matrix else run_loco(config)
-    _console.print(report.to_markdown(), markup=False, soft_wrap=True)
+    _print_report(report.to_markdown(), soft_wrap=True)
     if out is not None:
         report.save(out)
         _console.print(f"[green]transfer report written to {out}[/green]")
@@ -282,7 +283,7 @@ def robustness(
 
     config = load_experiment_config(config_path)
     report = run_robustness(config, perturbations=specs)
-    _console.print(report.to_markdown(), markup=False, soft_wrap=True)
+    _print_report(report.to_markdown(), soft_wrap=True)
     if out is not None:
         write_markdown(out / f"robustness-{config.name}.md", report.to_markdown())
         report.save(out / f"robustness-{config.name}.json")
@@ -342,7 +343,7 @@ def openset(
     conformal = ConformalClassifier(classifier, alpha=alpha, mondrian=mondrian)
     conformal.fit_conformal(list(read_samples(calibration)))
     report = OpenSetClassifier(conformal).evaluate(list(read_samples(test)))
-    _console.print(report.to_markdown())
+    _print_report(report.to_markdown())
 
 
 @app.command()
@@ -422,7 +423,7 @@ def evaluate(
     if json_output:
         _print_json(report.model_dump_json())
     else:
-        _console.print(report.to_markdown())
+        _print_report(report.to_markdown())
 
 
 @app.command()
