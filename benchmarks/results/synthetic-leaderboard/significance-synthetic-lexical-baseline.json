@@ -1,29 +1,77 @@
 {
   "alpha": 0.05,
-  "best_model": "linear_svm",
+  "best_model": "naive_bayes",
   "models": [
     {
       "metrics": [
         {
-          "high": 0.861111,
-          "low": 0.736111,
+          "high": 0.854167,
+          "low": 0.722222,
           "metric": "accuracy",
-          "point": 0.798611
+          "point": 0.791667
         },
         {
-          "high": 0.854231,
-          "low": 0.722535,
+          "high": 0.845875,
+          "low": 0.713789,
           "metric": "f1_macro",
-          "point": 0.792517
+          "point": 0.785266
         },
         {
-          "high": 0.858783,
-          "low": 0.722554,
+          "high": 0.851614,
+          "low": 0.713527,
           "metric": "f1_weighted",
-          "point": 0.792517
+          "point": 0.785266
+        }
+      ],
+      "model": "naive_bayes",
+      "tied_with_best": true
+    },
+    {
+      "metrics": [
+        {
+          "high": 0.847222,
+          "low": 0.715278,
+          "metric": "accuracy",
+          "point": 0.784722
+        },
+        {
+          "high": 0.842132,
+          "low": 0.709294,
+          "metric": "f1_macro",
+          "point": 0.779656
+        },
+        {
+          "high": 0.846332,
+          "low": 0.709268,
+          "metric": "f1_weighted",
+          "point": 0.779656
         }
       ],
       "model": "linear_svm",
+      "tied_with_best": true
+    },
+    {
+      "metrics": [
+        {
+          "high": 0.840278,
+          "low": 0.708333,
+          "metric": "accuracy",
+          "point": 0.777778
+        },
+        {
+          "high": 0.83681,
+          "low": 0.699344,
+          "metric": "f1_macro",
+          "point": 0.775469
+        },
+        {
+          "high": 0.838258,
+          "low": 0.703824,
+          "metric": "f1_weighted",
+          "point": 0.775469
+        }
+      ],
+      "model": "logistic_regression",
       "tied_with_best": true
     },
     {
@@ -49,54 +97,6 @@
       ],
       "model": "random_forest",
       "tied_with_best": true
-    },
-    {
-      "metrics": [
-        {
-          "high": 0.8125,
-          "low": 0.673438,
-          "metric": "accuracy",
-          "point": 0.743056
-        },
-        {
-          "high": 0.804766,
-          "low": 0.664373,
-          "metric": "f1_macro",
-          "point": 0.738919
-        },
-        {
-          "high": 0.80746,
-          "low": 0.66468,
-          "metric": "f1_weighted",
-          "point": 0.738919
-        }
-      ],
-      "model": "logistic_regression",
-      "tied_with_best": true
-    },
-    {
-      "metrics": [
-        {
-          "high": 0.527778,
-          "low": 0.361111,
-          "metric": "accuracy",
-          "point": 0.444444
-        },
-        {
-          "high": 0.411253,
-          "low": 0.297777,
-          "metric": "f1_macro",
-          "point": 0.356207
-        },
-        {
-          "high": 0.443418,
-          "low": 0.2742,
-          "metric": "f1_weighted",
-          "point": 0.356207
-        }
-      ],
-      "model": "naive_bayes",
-      "tied_with_best": false
     },
     {
       "metrics": [
@@ -127,39 +127,69 @@
   "n_samples": 144,
   "pairwise": [
     {
-      "accuracy_delta": 0.055556,
-      "discordant_a": 12,
-      "discordant_b": 4,
-      "model_a": "linear_svm",
-      "model_b": "random_forest",
-      "p_value": 0.076813,
-      "p_value_holm": 0.230438,
+      "accuracy_delta": 0.006944,
+      "discordant_a": 10,
+      "discordant_b": 9,
+      "model_a": "naive_bayes",
+      "model_b": "linear_svm",
+      "p_value": 1.0,
+      "p_value_holm": 1.0,
       "significant": false
     },
     {
-      "accuracy_delta": 0.055556,
-      "discordant_a": 12,
-      "discordant_b": 4,
-      "model_a": "linear_svm",
+      "accuracy_delta": 0.013889,
+      "discordant_a": 10,
+      "discordant_b": 8,
+      "model_a": "naive_bayes",
       "model_b": "logistic_regression",
-      "p_value": 0.076813,
-      "p_value_holm": 0.230438,
+      "p_value": 0.814529,
+      "p_value_holm": 1.0,
       "significant": false
     },
     {
-      "accuracy_delta": 0.354167,
-      "discordant_a": 55,
+      "accuracy_delta": 0.048611,
+      "discordant_a": 16,
+      "discordant_b": 9,
+      "model_a": "naive_bayes",
+      "model_b": "random_forest",
+      "p_value": 0.229523,
+      "p_value_holm": 1.0,
+      "significant": false
+    },
+    {
+      "accuracy_delta": 0.625,
+      "discordant_a": 94,
       "discordant_b": 4,
-      "model_a": "linear_svm",
-      "model_b": "naive_bayes",
+      "model_a": "naive_bayes",
+      "model_b": "majority",
       "p_value": 0.0,
       "p_value_holm": 0.0,
       "significant": true
     },
     {
-      "accuracy_delta": 0.631944,
-      "discordant_a": 94,
-      "discordant_b": 3,
+      "accuracy_delta": 0.006944,
+      "discordant_a": 5,
+      "discordant_b": 4,
+      "model_a": "linear_svm",
+      "model_b": "logistic_regression",
+      "p_value": 1.0,
+      "p_value_holm": 1.0,
+      "significant": false
+    },
+    {
+      "accuracy_delta": 0.041667,
+      "discordant_a": 11,
+      "discordant_b": 5,
+      "model_a": "linear_svm",
+      "model_b": "random_forest",
+      "p_value": 0.210114,
+      "p_value_holm": 1.0,
+      "significant": false
+    },
+    {
+      "accuracy_delta": 0.618056,
+      "discordant_a": 93,
+      "discordant_b": 4,
       "model_a": "linear_svm",
       "model_b": "majority",
       "p_value": 0.0,
@@ -167,21 +197,21 @@
       "significant": true
     },
     {
-      "accuracy_delta": 0.0,
-      "discordant_a": 12,
-      "discordant_b": 12,
-      "model_a": "random_forest",
-      "model_b": "logistic_regression",
-      "p_value": 1.0,
+      "accuracy_delta": 0.034722,
+      "discordant_a": 10,
+      "discordant_b": 5,
+      "model_a": "logistic_regression",
+      "model_b": "random_forest",
+      "p_value": 0.301758,
       "p_value_holm": 1.0,
       "significant": false
     },
     {
-      "accuracy_delta": 0.298611,
-      "discordant_a": 52,
-      "discordant_b": 9,
-      "model_a": "random_forest",
-      "model_b": "naive_bayes",
+      "accuracy_delta": 0.611111,
+      "discordant_a": 93,
+      "discordant_b": 5,
+      "model_a": "logistic_regression",
+      "model_b": "majority",
       "p_value": 0.0,
       "p_value_holm": 0.0,
       "significant": true
@@ -194,36 +224,6 @@
       "model_b": "majority",
       "p_value": 0.0,
       "p_value_holm": 0.0,
-      "significant": true
-    },
-    {
-      "accuracy_delta": 0.298611,
-      "discordant_a": 51,
-      "discordant_b": 8,
-      "model_a": "logistic_regression",
-      "model_b": "naive_bayes",
-      "p_value": 0.0,
-      "p_value_holm": 0.0,
-      "significant": true
-    },
-    {
-      "accuracy_delta": 0.576389,
-      "discordant_a": 90,
-      "discordant_b": 7,
-      "model_a": "logistic_regression",
-      "model_b": "majority",
-      "p_value": 0.0,
-      "p_value_holm": 0.0,
-      "significant": true
-    },
-    {
-      "accuracy_delta": 0.277778,
-      "discordant_a": 64,
-      "discordant_b": 24,
-      "model_a": "naive_bayes",
-      "model_b": "majority",
-      "p_value": 2.4e-05,
-      "p_value_holm": 9.5e-05,
       "significant": true
     }
   ],

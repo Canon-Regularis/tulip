@@ -127,7 +127,7 @@ def load_lexicon(path: str | Path | None = None) -> dict[str, tuple[str, ...]]:
     return lexicon
 
 
-@TEXT_FEATURES.register("dialect_keywords")
+@TEXT_FEATURES.register("dialect_keywords", metadata={"scale": True})
 class DialectKeywordExtractor(DenseTextExtractor):
     """Per-dialect counts of known dialect-marker lexemes, per 1000 tokens.
 
@@ -146,6 +146,9 @@ class DialectKeywordExtractor(DenseTextExtractor):
             (see :func:`load_lexicon` for the format); ``None`` uses the
             bundled one.
         per_tokens: Normalisation base; counts are scaled to this many tokens.
+            It sets what this extractor returns, but not what a model learns:
+            feature unions rescale these columns
+            (see :mod:`tulip.features._composite`), which cancels it out.
     """
 
     def __init__(
