@@ -193,7 +193,8 @@ def test_predict_adds_a_field_only_for_an_option_that_is_used(
     assert split["total"] == pytest.approx(split["aleatoric"] + split["epistemic"])
 
     explained, _ = _predict(workspace, capsys, "ensemble", "--explain", "dialect_evidence")
-    assert explained.pop("explanation")["method"] == "dialect_evidence"
+    explanation = explained.pop("explanation")
+    assert explanation["method"] == "dialect_evidence"
     assert explained == plain
 
 
