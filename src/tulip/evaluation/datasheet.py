@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 
     from tulip.core.types import DatasetInfo, Sample
     from tulip.data.splitting import DatasetSplits
+    from tulip.data.validation import ManifestReport
 
 __all__ = ["DRAFT_MARKER", "DatasheetSpec", "datasheet", "is_draft", "load_datasheet_spec"]
 
@@ -79,7 +80,7 @@ def datasheet(
     spec: DatasheetSpec,
     *,
     levels: Sequence[LabelLevel] = _ALL_LEVELS,
-    conformance: str | None = None,
+    conformance: ManifestReport | None = None,
     allow_placeholders: bool = False,
 ) -> str:
     """Render the datasheet as one byte-stable markdown document (no trailing newline).
@@ -89,9 +90,9 @@ def datasheet(
         splits: The built train/validation/test partitions.
         levels: Taxonomy levels to tabulate the class distribution at.
         spec: The prose sidecar.
-        conformance: Optional pre-rendered ``tulip data validate`` markdown to
-            embed as a data-quality section (the CLI supplies it when a source
-            manifest is given).
+        conformance: Optional validation report of the source manifest, for a
+            data-quality section. Only its summary is written, because its
+            messages name samples and local files and a datasheet is published.
         allow_placeholders: Render a spec that still has ``TODO`` placeholders,
             as a draft that opens with a banner naming the unfilled fields.
 
@@ -118,10 +119,10 @@ def datasheet(
     parts.append(_distribution_section(info, spec))
     parts.append(prose_section("Maintenance", spec.maintenance_contact))
     parts.append(prose_section("Ethical and legal considerations", spec.ethical_legal))
-    if conformance and conformance.strip():
-        # The validation report is a document with its own H1; nest it under
+    if conformance is not None:
+        # The summary is a document with its own H1; nest it under
         # this section so the datasheet keeps a single top heading.
-        conformance_md = nest_markdown(conformance.strip(), 3)
+        conformance_md = nest_markdown(conformance.summary_markdown(), 3)
         parts.append(f"## Data quality and conformance\n\n{conformance_md}")
     return "\n\n".join(parts)
 

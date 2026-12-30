@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -116,22 +117,17 @@ class ManifestReport(BaseModel):
         machine-readable ``code`` appears in the table so reports remain
         greppable.
 
+        The messages name samples and local files, so this is for whoever fixes
+        the manifest; :meth:`summary_markdown` is the version to publish.
+
         Returns:
             A markdown document ending without a trailing newline.
         """
-        status = "OK" if self.ok else "FAILED"
-        summary_rows = [
-            ("Path", _escape_cell(self.path)),
-            ("Status", status),
-            ("Rows", str(self.n_rows)),
-            ("Usable samples", str(self.n_usable)),
-            ("Errors", str(self.counts.get("error", 0))),
-            ("Warnings", str(self.counts.get("warning", 0))),
-            ("Info", str(self.counts.get("info", 0))),
-        ]
         parts = [
             "# Manifest validation report",
-            markdown_table(("Field", "Value"), summary_rows),
+            markdown_table(
+                ("Field", "Value"), [("Path", _escape_cell(self.path)), *self._summary_rows()]
+            ),
         ]
         if self.issues:
             issue_rows = [
@@ -148,6 +144,45 @@ class ManifestReport(BaseModel):
         else:
             parts.append("No issues detected.")
         return "\n\n".join(parts)
+
+    def summary_markdown(self) -> str:
+        """Render the outcome without anything copied from the manifest or this machine.
+
+        A message can quote a sample ID, a label, or a local path, so no message
+        and no path is shown, only how many issues of each kind were found.
+
+        Returns:
+            A markdown document ending without a trailing newline.
+        """
+        parts = [
+            "# Manifest validation summary",
+            markdown_table(("Field", "Value"), self._summary_rows()),
+        ]
+        kinds = Counter((issue.severity, issue.code) for issue in self.issues)
+        if kinds:
+            parts.append("## Issues by kind")
+            # A missing clip is one issue, but so are all repeated IDs together.
+            parts.append("These are counts of issues, not of rows: one issue can cover many rows.")
+            parts.append(
+                markdown_table(
+                    ("Severity", "Code", "Issues"),
+                    [(severity, code, str(count)) for (severity, code), count in kinds.items()],
+                )
+            )
+        else:
+            parts.append("No issues detected.")
+        return "\n\n".join(parts)
+
+    def _summary_rows(self) -> list[tuple[str, str]]:
+        """The verdict and the counts, as the rows of a table."""
+        return [
+            ("Status", "OK" if self.ok else "FAILED"),
+            ("Rows", str(self.n_rows)),
+            ("Usable samples", str(self.n_usable)),
+            ("Errors", str(self.counts.get("error", 0))),
+            ("Warnings", str(self.counts.get("warning", 0))),
+            ("Info", str(self.counts.get("info", 0))),
+        ]
 
 
 def validate_manifest(

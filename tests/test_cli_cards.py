@@ -400,3 +400,71 @@ def test_card_benchmark_names_only_the_draft_datasheets(tmp_path: Path) -> None:
     output = result.output.replace("\n", "")
     assert "draft.md" in output
     assert "finished.md" not in output
+
+
+# ------------------------------------------- a manifest check inside a datasheet
+
+
+def _datasheet_with_manifest(tmp_path: Path, rows: list[str]) -> tuple[Path, str]:
+    """Render a datasheet that checks a manifest; return its file and what was printed."""
+    manifest = tmp_path / "corpus-entries.csv"
+    manifest.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    build = _two_source_build(tmp_path / "build")
+    out = tmp_path / "datasheet.md"
+    args = ["card", "datasheet", str(build), "--spec", str(_spec(tmp_path))]
+    args += ["--dataset", "dialektarium", "--manifest", str(manifest), "--out", str(out)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return out, result.output
+
+
+def test_a_manifest_check_reaches_the_report_without_ids_or_paths(tmp_path: Path) -> None:
+    sheet, printed = _datasheet_with_manifest(
+        tmp_path,
+        [
+            "id,text,speaker_id,dialect,audio_path",
+            "sample-a,Baca.,informant-1,martian,clips/one.wav",
+            "sample-a,Kaj.,informant-2,podhale,clips/two.wav",
+        ],
+    )
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "leaderboard.md").write_text("# Leaderboard: b\n", encoding="utf-8")
+    report = tmp_path / "benchmark.md"
+    args = ["card", "benchmark", str(board), "--datasheet", str(sheet), "--out", str(report)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+
+    for document in (sheet, report):
+        text = document.read_text(encoding="utf-8")
+        assert "| error | duplicate-id | 1 |" in text
+        assert "| warning | missing-audio | 2 |" in text
+        for private in ("sample-a", "informant", "clips", "martian", "corpus-entries"):
+            assert private not in text, (document.name, private)
+        assert str(tmp_path) not in text
+    pointer = next(line for line in printed.splitlines() if "error(s)" in line)
+    assert "1 error(s) and 3 warning(s)" in pointer
+    assert "tulip data validate" in pointer  # where the details are
+    assert "sample-a" not in pointer
+    assert "corpus-entries" not in pointer
+
+
+def test_the_pointer_to_the_details_stays_out_of_a_redirected_datasheet(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tulip.cli.commands.cards import _point_to_the_full_report
+    from tulip.data.validation import validate_manifest
+
+    _point_to_the_full_report(validate_manifest(tmp_path / "absent.csv"))
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "1 error(s) and 0 warning(s)" in captured.err
+
+
+def test_a_manifest_without_problems_prints_no_pointer(tmp_path: Path) -> None:
+    sheet, printed = _datasheet_with_manifest(
+        tmp_path, ["id,text,speaker_id,dialect", "sample-a,Baca.,informant-1,podhale"]
+    )
+    assert "| Status | OK |" in sheet.read_text(encoding="utf-8")
+    assert "data validate" not in printed
