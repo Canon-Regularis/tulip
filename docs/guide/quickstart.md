@@ -69,7 +69,8 @@ tulip predict artifacts/synthetic-text/model \
   --explain top_tfidf --map prediction.html
 ```
 
-Use `--json` for machine-readable output. Use `--audio path/to/clip.wav` with an
+Use `--json` for machine-readable output. Warnings and other log lines go to
+stderr, so they do not mix with it. Use `--audio path/to/clip.wav` with an
 audio model instead of text.
 
 ### From Python

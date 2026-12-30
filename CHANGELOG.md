@@ -156,6 +156,10 @@ Changelog, and the project follows Semantic Versioning.
 - `tulip card datasheet --manifest` no longer copies sample IDs, audio paths and local
   folders into the datasheet. It embeds a summary with the number of issues of each
   kind, and `tulip data validate` still lists them in full.
+- Warnings and `-v` debug lines go to stderr. They went to standard output, so one
+  line made `--json` output invalid, and a report saved with `>` could pick up local
+  file paths. A script that reads tulip's log lines from standard output must now read
+  stderr. `tulip serve` logs its errors to stderr too.
 - The LLM baseline treats a reply nested too deeply to decode as JSON, such as thousands
   of opening brackets, as unreadable. It raised `RecursionError` before.
 - The `formants` audio feature no longer crashes Python on a clip of only one or two
