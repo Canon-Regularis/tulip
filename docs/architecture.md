@@ -401,8 +401,12 @@ depends only on committed source, as the Dockerfile does), `registry`
 Discovery and metadata: `doctor` reports which components run now and what to
 install; `models list` / `features list` / `explainers list` show each registry
 with availability; `cite` prints BibTeX or APA. Rich tables for human output.
-`--json` for machine output. `data validate`, `repro verify`, and `cite
---check` exit non-zero on failure so they can gate CI.
+`--json` for machine output: standard output then holds one JSON document and
+nothing else, and a "written to" note goes to stderr. (`analyze --out` writes the
+document to the file instead, so nothing is printed.) `predict --json` adds an
+`explanation` field with `--explain` and an `uncertainty` field with
+`--uncertainty`. `data validate`, `repro verify`, and `cite --check` exit
+non-zero on failure so they can gate CI.
 
 Each component declares its optional extra once, in its registration `metadata`
 (for example `metadata={"extra": "transformers"}`). `_doctor.py` reads it back

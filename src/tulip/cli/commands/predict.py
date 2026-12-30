@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import typer
 from rich.table import Table
 
-from tulip.cli._context import _console, _emit_report, _parse_level, _tulip_errors, app
+from tulip.cli._context import (
+    _console,
+    _emit_report,
+    _note_written,
+    _parse_level,
+    _print_json,
+    _tulip_errors,
+    app,
+)
 from tulip.core.types import Prediction, TaskType
 
 
@@ -50,14 +59,23 @@ def predict(
     classifier, raw, prediction = _load_and_predict(model_path, text, audio)
 
     if json_output:
-        _console.print_json(prediction.model_dump_json())
-    else:
-        _print_prediction(prediction, top_k)
+        # Everything that can fail runs first, so an error leaves no partial output.
+        payload = json.loads(prediction.model_dump_json())
+        if uncertainty:
+            payload["uncertainty"] = _uncertainty(classifier, raw)
+        if explain is not None:
+            explanation = classifier.explain(raw, method=explain)
+            payload["explanation"] = json.loads(explanation.model_dump_json())
+        if map_out is not None:
+            _export_map(prediction, map_out, json_output=True)
+        _print_json(json.dumps(payload, ensure_ascii=False))
+        return
 
+    _print_prediction(prediction, top_k)
     if uncertainty:
         _print_uncertainty(classifier, raw)
     if map_out is not None:
-        _export_map(prediction, map_out)
+        _export_map(prediction, map_out, json_output=False)
     if explain is not None:
         _print_explanation(classifier, raw, explain)
 
@@ -251,25 +269,36 @@ def _print_prediction(prediction: Prediction, top_k: int) -> None:
     _console.print(table)
 
 
-def _print_uncertainty(classifier: Any, raw: Any) -> None:
-    """Show the aleatoric/epistemic split for one input (ensemble models only)."""
+def _uncertainty(classifier: Any, raw: Any) -> dict[str, float]:
+    """Split one input's uncertainty, in nats, over an ensemble's members."""
     from tulip.evaluation import decompose_uncertainty, member_probabilities
 
     members = member_probabilities(classifier, [raw])
     total, aleatoric, epistemic = decompose_uncertainty(members)
+    return {
+        "members": members.shape[0],
+        "total": float(total[0]),
+        "aleatoric": float(aleatoric[0]),
+        "epistemic": float(epistemic[0]),
+    }
+
+
+def _print_uncertainty(classifier: Any, raw: Any) -> None:
+    """Show the aleatoric/epistemic split for one input (ensemble models only)."""
+    split = _uncertainty(classifier, raw)
     _console.print(
-        f"uncertainty (nats over {members.shape[0]} members): "
-        f"total [bold]{float(total[0]):.3f}[/bold], "
-        f"aleatoric {float(aleatoric[0]):.3f}, epistemic {float(epistemic[0]):.3f}"
+        f"uncertainty (nats over {split['members']} members): "
+        f"total [bold]{split['total']:.3f}[/bold], "
+        f"aleatoric {split['aleatoric']:.3f}, epistemic {split['epistemic']:.3f}"
     )
 
 
-def _export_map(prediction: Prediction, destination: Path) -> None:
+def _export_map(prediction: Prediction, destination: Path, *, json_output: bool) -> None:
     """Write the interactive prediction map (needs the viz extra)."""
     from tulip.viz.map import prediction_map, save_map
 
     save_map(prediction_map(prediction), destination)
-    _console.print(f"[green]map written to {destination}[/green]")
+    _note_written("map", destination, json_output=json_output)
 
 
 def _print_explanation(classifier: Any, raw: Any, method: str) -> None:

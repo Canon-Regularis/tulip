@@ -9,6 +9,7 @@ from rich.table import Table
 from tulip.cli._context import (
     _console,
     _errors,
+    _print_json,
     _tulip_errors,
     app,
     explainers_app,
@@ -27,7 +28,7 @@ def doctor(
 
     report = run_doctor()
     if json_output:
-        _console.print_json(report.model_dump_json())
+        _print_json(report.model_dump_json())
         return
 
     _console.print(

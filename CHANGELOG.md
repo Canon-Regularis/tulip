@@ -162,6 +162,15 @@ Changelog, and the project follows Semantic Versioning.
   stderr. `tulip serve` logs its errors to stderr too.
 - The LLM baseline treats a reply nested too deeply to decode as JSON, such as thousands
   of opening brackets, as unreadable. It raised `RecursionError` before.
+- With `--json`, standard output holds only the JSON. The "written to" line of `--out`
+  and `--map` goes to stderr, and `tulip predict --json` returns what `--explain` and
+  `--uncertainty` add as the fields `explanation` and `uncertainty`. Before, both came
+  as extra text that made the output invalid. If one of these options fails, `predict
+  --json` now prints no JSON at all.
+- `--json` output saved with `>` on Windows no longer crashes on letters such as `ż`.
+  Unless the output's encoding is UTF-8, they are written as JSON escapes.
+- `FORCE_COLOR` no longer puts colour codes into `--json` output that goes to a pipe or a
+  file.
 - The `formants` audio feature no longer crashes Python on a clip of only one or two
   samples, such as a damaged file. Clips shorter than one analysis window (25 ms by
   default) are now padded before they reach Praat, so their formant values are not

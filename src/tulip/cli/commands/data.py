@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from tulip.cli._context import _console, _tulip_errors, datasets_app
+from tulip.cli._context import _console, _print_json, _tulip_errors, datasets_app
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -404,7 +404,7 @@ def data_validate(
 
     report = validate_manifest(manifest, audio_root=audio_root)
     if json_output:
-        _console.print_json(report.model_dump_json())
+        _print_json(report.model_dump_json())
     else:
         _console.print(report.to_markdown())
     if not report.ok:
