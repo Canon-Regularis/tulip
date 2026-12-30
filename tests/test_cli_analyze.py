@@ -1,10 +1,12 @@
-"""CLI tests for analyze --hierarchical and --power."""
+"""CLI tests for analyze, and for its way into the benchmark report."""
 
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING
 
+import pytest
 from typer.testing import CliRunner
 
 from test_real_text_commit_policy import _per_sample_keys
@@ -13,6 +15,8 @@ from tulip.evaluation.predictions import PredictionRecord, SplitPredictions
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from click.testing import Result
 
 runner = CliRunner()
 
@@ -140,15 +144,66 @@ def test_aggregates_only_keeps_no_sample_and_rounds(tmp_path: Path) -> None:
     assert all(len(number.split(".")[1]) <= 6 for number in _decimals(text))
 
 
-def test_aggregates_only_needs_json(tmp_path: Path) -> None:
+#: Anything in the small corpus that names one of its samples or speakers.
+_NAMED = re.compile(r"informant_|\bs[0-4]\b")
+
+
+def _analyse(tmp_path: Path, *options: str) -> Path:
+    """Run analyze on the small corpus and return the file it wrote."""
+    path = tmp_path / "predictions_test.json"
+    _save_predictions(path)
+    out = tmp_path / "bias.md"
+    result = runner.invoke(app, ["analyze", str(path), *options, "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    return out
+
+
+def _report(tmp_path: Path, bias: Path) -> tuple[Result, Path]:
+    """Build the benchmark report around a bias analysis."""
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "leaderboard.md").write_text("# Leaderboard: b\n", encoding="utf-8")
+    out = tmp_path / "benchmark.md"
+    args = ["card", "benchmark", str(board), "--bias", str(bias), "--out", str(out)]
+    return runner.invoke(app, args), out
+
+
+def test_the_aggregates_reach_the_report_without_a_sample_or_speaker(tmp_path: Path) -> None:
+    bias = _analyse(tmp_path, "--fairness", "--aggregates-only")
+    result, out = _report(tmp_path, bias)
+
+    assert result.exit_code == 0, result.output
+    body = out.read_text(encoding="utf-8")
+    assert _NAMED.search(body) is None
+    assert "Highest-confidence errors" not in body
+    # The population numbers stay: the speaker gap, the other slices, the confusions.
+    assert re.search(r"\| speaker_id \| not named .*\| not named \|", body)
+    assert "| source | syn |" in body
+    assert "Most-confused pairs" in body
+
+
+def test_aggregates_only_prints_no_name_to_the_console(tmp_path: Path) -> None:
     path = tmp_path / "predictions_test.json"
     _save_predictions(path)
     result = runner.invoke(app, ["analyze", str(path), "--aggregates-only"])
+    assert result.exit_code == 0, result.output
+    assert "Error analysis" in result.output
+    assert _NAMED.search(result.output) is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [(), ("--fairness",), ("--json",), ("--json", "--fairness", "--aggregates-only")],
+    ids=["full", "full-fairness", "json", "aggregates-json"],
+)
+def test_the_report_refuses_any_other_analysis(tmp_path: Path, options: tuple[str, ...]) -> None:
+    result, out = _report(tmp_path, _analyse(tmp_path, *options))
+
     assert result.exit_code != 0
-    assert "--json" in result.output
+    assert "--aggregates-only" in result.output  # the way to make a safe one
+    assert _NAMED.search(result.output) is None
+    assert not out.exists()
 
 
 def _decimals(text: str) -> list[str]:
-    import re
-
     return re.findall(r"\d+\.\d+", text)

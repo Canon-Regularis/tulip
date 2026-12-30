@@ -9,12 +9,9 @@ import typer
 
 from tulip.cli._context import _console, _tulip_errors, app
 
-#: Fields holding one entry per sample, left out of ``--aggregates-only`` output.
+#: Fields holding one entry per sample, left out of ``--aggregates-only`` JSON.
 _PER_SAMPLE_SELECTIVE = {"curve"}
 _PER_SAMPLE_ERRORS = {"hardest_errors", "least_confident"}
-
-#: Slice dimensions whose group names identify a person, not a population.
-_IDENTIFYING_DIMENSIONS = frozenset({"speaker_id"})
 
 #: Rounding for committed analysis aggregates, matching the boards.
 _AGGREGATE_DIGITS = 6
@@ -43,8 +40,8 @@ def analyze(
     aggregates_only: bool = typer.Option(
         False,
         "--aggregates-only",
-        help="With --json: drop every per-sample field (examples, the risk curve, speaker "
-        "names) and round the rest, so the output can be committed.",
+        help="Drop everything about a single sample or speaker (examples, the risk curve, "
+        "speaker names), so the output can be committed. With --json, also round the numbers.",
     ),
 ) -> None:
     """Analyse a saved per-sample predictions dump: selective prediction + errors.
@@ -56,11 +53,12 @@ def analyze(
     dialect miss; ``--power`` reports the smallest detectable accuracy gap;
     ``--fairness`` reports the worst-versus-best subgroup gap per slice.
 
-    ``--aggregates-only`` (with ``--json``) keeps only corpus-level numbers: the
+    ``--aggregates-only`` keeps only corpus-level numbers, as Markdown or JSON: the
     hardest and least confident examples and the per-sample risk-coverage curve
     are dropped, per-speaker slices are dropped and the speaker disparity keeps
-    its gap but not the speakers' names, and floats are rounded, so the file can
-    sit beside a committed board without carrying any sample or speaker.
+    its gap but not the speakers' names. The JSON's floats are rounded too, so
+    it can sit beside a committed board. The Markdown can go into the benchmark
+    report with ``card benchmark --bias``.
     """
     from tulip.evaluation.error_analysis import error_report
     from tulip.evaluation.fairness import fairness_report
@@ -80,10 +78,9 @@ def analyze(
     mde = minimum_detectable_effect(len(predictions)) if power else None
     fair = fairness_report(predictions) if fairness else None
 
-    if aggregates_only and not json_output:
-        from tulip.core.exceptions import ConfigurationError
-
-        raise ConfigurationError("--aggregates-only shapes the JSON output; add --json")
+    if aggregates_only:
+        errors = errors.aggregates()
+        fair = fair.aggregates() if fair is not None else None
 
     if json_output:
         payload: dict[str, Any] = {
@@ -103,7 +100,7 @@ def analyze(
         if aggregates_only:
             from tulip._serialize import round_floats
 
-            payload = round_floats(_without_identities(payload), _AGGREGATE_DIGITS)
+            payload = round_floats(payload, _AGGREGATE_DIGITS)
         if out is not None:
             from tulip._serialize import write_sorted_json
 
@@ -127,22 +124,3 @@ def analyze(
         if index:
             _console.print()
         _console.print(section)
-
-
-def _without_identities(payload: dict[str, Any]) -> dict[str, Any]:
-    """Drop slices named after a speaker, and the speaker names in a disparity.
-
-    A slice per speaker gives that speaker's accuracy, and with one sample it gives
-    that sample's outcome. The disparity across speakers is still a population
-    number, so it keeps its gap and ratio and loses only who was best and worst.
-    """
-    errors = payload["errors"]
-    errors["slices"] = [
-        row for row in errors["slices"] if row["dimension"] not in _IDENTIFYING_DIMENSIONS
-    ]
-    fairness = payload.get("fairness")
-    if fairness is not None:
-        for row in fairness["dimensions"]:
-            if row["dimension"] in _IDENTIFYING_DIMENSIONS:
-                row["best_group"] = row["worst_group"] = None
-    return payload

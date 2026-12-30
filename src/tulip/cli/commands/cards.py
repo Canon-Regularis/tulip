@@ -261,7 +261,8 @@ def card_benchmark(
     bias: Path | None = typer.Option(
         None,
         "--bias",
-        help="A fairness/bias analysis markdown to embed (from `analyze --fairness`).",
+        help="A fairness/bias analysis markdown to embed (from "
+        "`analyze --fairness --aggregates-only`).",
     ),
     title: str | None = typer.Option(None, "--title", help="Override the report title."),
     allow_placeholders: bool = typer.Option(
@@ -281,7 +282,8 @@ def card_benchmark(
     sections into one byte-stable document (the seed for ``docs/benchmark.md``).
     Pass ``--datasheet`` once per corpus the benchmark uses. A datasheet rendered
     as a draft (``card datasheet --allow-placeholders``) is refused unless this
-    command gets ``--allow-placeholders`` too.
+    command gets ``--allow-placeholders`` too. A bias analysis that lists single
+    samples or named speakers is always refused.
     """
     from tulip.evaluation.benchmark_report import DEFAULT_TITLE, benchmark_report
 

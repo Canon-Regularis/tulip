@@ -29,6 +29,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from tulip._serialize import save_report
 from tulip.evaluation._format import format_metric, markdown_table
+from tulip.evaluation._identities import (
+    EXEMPLAR_HEADERS,
+    IDENTIFYING_DIMENSIONS,
+    SLICE_HEADERS,
+)
 from tulip.evaluation.metrics import compute_metrics
 from tulip.evaluation.predictions import OPTIONAL_SLICE_KEYS
 from tulip.evaluation.slicing import bucket_by_upper_edge
@@ -118,8 +123,27 @@ class ErrorReport(BaseModel):
     least_confident: tuple[Exemplar, ...]
     slices: tuple[SliceMetric, ...]
 
+    def aggregates(self) -> ErrorReport:
+        """The same report without anything that identifies a sample or a speaker.
+
+        The exemplars are single samples, and a slice per speaker gives that
+        speaker's accuracy, or with one sample that sample's outcome.
+        """
+        return self.model_copy(
+            update={
+                "hardest_errors": (),
+                "least_confident": (),
+                "slices": tuple(
+                    row for row in self.slices if row.dimension not in IDENTIFYING_DIMENSIONS
+                ),
+            }
+        )
+
     def to_markdown(self) -> str:
-        """Render the report as markdown sections."""
+        """Render the report as markdown sections.
+
+        The section of highest-confidence errors is left out when there are none.
+        """
         parts = [
             f"# Error analysis: {self.model} ({self.split})",
             markdown_table(
@@ -132,18 +156,22 @@ class ErrorReport(BaseModel):
                 [(p.true_label, p.pred_label, str(p.count)) for p in self.confused_pairs]
                 or [("n/a", "n/a", "0")],
             ),
-            "## Highest-confidence errors",
-            markdown_table(
-                ("Sample", "True", "Predicted", "Confidence"),
-                [
-                    (e.id, e.y_true, e.y_pred, format_metric(e.confidence))
-                    for e in self.hardest_errors
-                ]
-                or [("n/a", "n/a", "n/a", "n/a")],
-            ),
+        ]
+        if self.hardest_errors:
+            parts += [
+                "## Highest-confidence errors",
+                markdown_table(
+                    EXEMPLAR_HEADERS,
+                    [
+                        (e.id, e.y_true, e.y_pred, format_metric(e.confidence))
+                        for e in self.hardest_errors
+                    ],
+                ),
+            ]
+        parts += [
             "## Slice metrics (low-support marked *)",
             markdown_table(
-                ("Dimension", "Value", "N", "Accuracy", "F1 (macro)"),
+                SLICE_HEADERS,
                 [
                     (
                         s.dimension,

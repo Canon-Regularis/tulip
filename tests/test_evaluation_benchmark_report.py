@@ -6,8 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from tulip.core.exceptions import DataError
+from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.evaluation.benchmark_report import DEFAULT_TITLE, benchmark_report
+from tulip.evaluation.error_analysis import error_report
+from tulip.evaluation.fairness import fairness_report
+from tulip.evaluation.predictions import PredictionRecord, SplitPredictions
 
 _LEADERBOARD = (
     "| Experiment | Model | F1 (macro) |\n| :--- | ---: | ---: |\n| real | majority | 0.10 |\n"
@@ -62,6 +65,114 @@ def test_bias_section_embeds_or_points(tmp_path: Path) -> None:
     assert "worst-vs-best gender gap: 0.20" in with_bias
     without = benchmark_report(board)
     assert "tulip analyze" in without and "--fairness" in without
+
+
+@pytest.mark.parametrize(
+    ("bias_md", "found"),
+    [
+        (
+            "# Errors\n\n| Sample | True | Predicted | Confidence |\n"
+            "| :--- | ---: | ---: | ---: |\n| dgp-001 | podhale | spisz | 0.9 |",
+            r"single samples \(line 3\)",
+        ),
+        ("| speaker_id | inf-07 * | 1 | 0.0 | 0.0 |", r"name a speaker \(line 1\)"),
+        ("> | speaker_id | inf-07 | 1 | 0.0 | 0.0 |", "name a speaker"),
+        ("speaker_id | inf-07 | 1 | 0.0 | 0.0", "name a speaker"),
+        ("| `speaker_id` | inf-07 | 1 | 0.0 | 0.0 |\r\n", "name a speaker"),
+        ("| speaker_id | not named | 0.2 | inf-08 | 1.0 | 0.8 | 0.2 | no |", "name a speaker"),
+        ("| speaker_id | inf-07 | 0.2 | not named | 1.0 | 0.8 | 0.2 | no |", "name a speaker"),
+        ("| speaker_id | accuracy |\n| --- | --- |\n| inf-07 | 0.2 |", "name a speaker"),
+        (
+            "| Model | Dimension | Value | N |\n| --- | --- | --- | --- |\n"
+            "| lr | speaker_id | 7 | 1 |",
+            "name a speaker",
+        ),
+        (
+            "| Dimension | Group | Accuracy |\n| --- | --- | --- |\n| speaker_id | inf-07 | 0.2 |",
+            "name a speaker",
+        ),
+        (
+            "| Dimension | Gap |\n| --- | --- |\n| gender | 0.2 |\n\n| speaker_id | 7 |",
+            "name a speaker",
+        ),
+        (
+            "| Dimension | Worst group | Gap |\n|--|--|--|\n| speaker_id | 7 | 0.2 |",
+            "name a speaker",
+        ),
+        (
+            "| Dimension | Best group | Gap |\n|--|--|--|\n| speaker_id | 7 | 0.2 |",
+            "name a speaker",
+        ),
+        (
+            "| Dimension | Worst group | Worst acc | Best group | Best acc | Gap | Ratio |\nSig |\n"
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n"
+            "| speaker_id |\n" + "inf-07" * 20,
+            "name a speaker",
+        ),
+        ("| Dimension | Gap |\n|--|--|\n| speaker_id | 7 | 0.2 |", "name a speaker"),
+        ('\ufeff{"selective": {"aurc": 0.1}}\n', "JSON"),
+        ("[0.1, 0.2]", "JSON"),
+        ('UserWarning: one label\n{"id": "dgp-001"}', "JSON"),
+        ('{"slices": [{"dimension": "speaker_id", "value": "inf-07"', "JSON"),
+    ],
+)
+def test_a_bias_analysis_naming_a_sample_or_speaker_is_refused(
+    tmp_path: Path, bias_md: str, found: str
+) -> None:
+    with pytest.raises(ConfigurationError, match=found) as error:
+        benchmark_report(_board(tmp_path), bias_md=bias_md)
+    assert "--aggregates-only" in str(error.value)
+    assert "inf-0" not in str(error.value) and "dgp-001" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "bias_md",
+    [
+        "The gap between speakers is wide, but speaker_id slices stay private.",
+        "| Dimension | Gap |\n| :--- | ---: |\n| gender | 0.20 |",
+        "| speaker_id | not named (low support) | 0.2 | not named | 1.0 | 0.8 | 0.2 | no |",
+        "| Dimension | Groups | Gap | Sig |\n| --- | ---: | ---: | ---: |\n"
+        "| speaker_id | 40 | 0.75 [0.6, 0.9] | yes |",
+        "| Dimension | Gap | p |\n| --- | ---: | ---: |\n"
+        "| speaker_id | 0.75 \u00b1 0.05 (0.70\u20130.80) | p < 1e-05 |",
+        "> | Dimension | Gap |\n> | --- | ---: |\n> | speaker_id | 0.75 |",
+        # The aggregates table as an 80-column console wraps it.
+        "| Dimension | Worst group | Worst acc | Best group | Best acc | Gap | Ratio |\nSig |\n"
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n"
+        "| speaker_id | not named | 0.2 | not named | 1.0 | 0.8 | 0.2 | no |",
+        "[The analysis](analyses/fairness.json) finds no gap.",
+        "{not json}",
+    ],
+)
+def test_a_summary_without_names_is_embedded(tmp_path: Path, bias_md: str) -> None:
+    assert bias_md in benchmark_report(_board(tmp_path), bias_md=bias_md)
+
+
+@pytest.mark.parametrize("speaker", ["inf-07", "7", "a|b"])
+def test_the_check_reads_the_tables_the_reports_write(tmp_path: Path, speaker: str) -> None:
+    # Each table is given alone, so no other part of the analysis can be what is caught.
+    records = tuple(
+        PredictionRecord(
+            id=f"s{index}",
+            y_true="podhale",
+            y_pred="podhale" if index else "spisz",
+            proba=(0.8, 0.2) if index else (0.2, 0.8),
+            source="dgp",
+            speaker_id=name,
+        )
+        for index, name in enumerate((speaker, f"{speaker}0"))
+    )
+    predictions = SplitPredictions(
+        model="m", split="test", labels=("podhale", "spisz"), records=records
+    )
+    errors, fairness = error_report(predictions), fairness_report(predictions)
+    slices = errors.to_markdown().partition("## Slice metrics")[2]
+    board = _board(tmp_path)
+    for table in (slices, fairness.to_markdown()):
+        with pytest.raises(ConfigurationError, match="name a speaker"):
+            benchmark_report(board, bias_md=table)
+    for safe in (errors.aggregates(), fairness.aggregates()):
+        benchmark_report(board, bias_md=safe.to_markdown())
 
 
 def test_missing_leaderboard_raises(tmp_path: Path) -> None:

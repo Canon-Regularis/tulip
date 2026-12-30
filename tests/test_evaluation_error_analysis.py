@@ -114,3 +114,27 @@ class TestErrorReport:
         report.save(first)
         report.save(second)
         assert first.read_bytes() == second.read_bytes()
+
+
+class TestAggregates:
+    def test_drops_the_exemplars_and_the_speaker_slices(
+        self, predictions: SplitPredictions
+    ) -> None:
+        full = error_report(predictions, texts={"s1": "kaj idzies"})
+        report = full.aggregates()
+
+        assert report.hardest_errors == () and report.least_confident == ()
+        assert {s.dimension for s in full.slices} - {s.dimension for s in report.slices} == {
+            "speaker_id"
+        }
+        assert report.confused_pairs == full.confused_pairs
+        assert report.accuracy == full.accuracy
+        assert "s1" in full.to_markdown() and "spk0" in full.to_markdown()
+        for private in ("s1", "spk0", "kaj idzies", "Highest-confidence errors"):
+            assert private not in report.to_markdown()
+
+    def test_a_model_without_errors_has_no_section_of_errors(self) -> None:
+        perfect = SplitPredictions(
+            model="m", split="test", labels=LABELS, records=(_record("s0", "a", "a", 0.9),)
+        )
+        assert "Highest-confidence errors" not in error_report(perfect).to_markdown()
