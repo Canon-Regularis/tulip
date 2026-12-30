@@ -782,7 +782,8 @@ stay on joblib. Until a format is adopted, the only protection is to
 - Google-style docstrings on every public module/class/function. Explain
   *why* where non-obvious. Do not narrate the code.
 - Logging via `tulip.utils.logging.get_logger(__name__)`. Never `print` in
-  library code (CLI/serve output via rich/typer is fine).
+  library code (CLI/serve output via rich/typer is fine). Log lines go to
+  stderr; standard output is for a command's result.
 - Errors: raise subclasses of `TulipError` (`DataError`,
   `ConfigurationError`, `MissingDependencyError` via `optional_import`).
 - Randomness always flows from an explicit seed. Use

@@ -22,15 +22,22 @@ def get_logger(name: str | None = None) -> logging.Logger:
 
 
 def configure_logging(level: int | str = logging.INFO) -> None:
-    """Attach a rich console handler to the tulip root logger (entry points only)."""
+    """Attach a rich console handler to the tulip root logger (entry points only).
+
+    Log lines go to stderr. Standard output belongs to a command's result, which
+    may be JSON for another program or a report saved with ``> FILE``.
+    """
     logger = logging.getLogger(_ROOT_LOGGER_NAME)
     logger.setLevel(level)
     if logger.handlers:  # already configured; avoid duplicate output
         return
     try:
+        from rich.console import Console
         from rich.logging import RichHandler
 
-        handler: logging.Handler = RichHandler(rich_tracebacks=True, show_path=False)
+        handler: logging.Handler = RichHandler(
+            console=Console(stderr=True), rich_tracebacks=True, show_path=False
+        )
         formatter = logging.Formatter("%(message)s", datefmt="[%X]")
     except ImportError:  # rich is a hard dependency, but degrade gracefully anyway
         handler = logging.StreamHandler()
