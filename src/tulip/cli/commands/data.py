@@ -9,7 +9,7 @@ import typer
 from rich.markup import escape
 from rich.table import Table
 
-from tulip.cli._context import _console, _print_json, _tulip_errors, datasets_app
+from tulip.cli._context import _console, _print_json, _print_report, _tulip_errors, datasets_app
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -406,6 +406,6 @@ def data_validate(
     if json_output:
         _print_json(report.model_dump_json())
     else:
-        _console.print(report.to_markdown())
+        _print_report(report.to_markdown())
     if not report.ok:
         raise typer.Exit(code=1)

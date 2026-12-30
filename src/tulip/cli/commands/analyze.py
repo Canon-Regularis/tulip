@@ -8,7 +8,7 @@ from typing import Any
 
 import typer
 
-from tulip.cli._context import _console, _note_written, _print_json, _tulip_errors, app
+from tulip.cli._context import _note_written, _print_json, _print_report, _tulip_errors, app
 
 #: Fields holding one entry per sample, left out of ``--aggregates-only`` JSON.
 _PER_SAMPLE_SELECTIVE = {"curve"}
@@ -121,7 +121,4 @@ def analyze(
         write_markdown(out, "\n\n".join(sections))
         _note_written("analysis", out, json_output=False)
         return
-    for index, section in enumerate(sections):
-        if index:
-            _console.print()
-        _console.print(section)
+    _print_report("\n\n".join(sections))

@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import typer
 
-from tulip.cli._context import _console, _read_json_mapping, _tulip_errors, cards_app
+from tulip.cli._context import (
+    _console,
+    _read_json_mapping,
+    _tulip_errors,
+    _write_unchanged,
+    cards_app,
+)
 
 if TYPE_CHECKING:
     from tulip.core.types import DatasetInfo
@@ -36,18 +41,8 @@ def _print_markdown(markdown: str) -> None:
     UTF-8 bytes themselves, since the platform's console encoding may not hold
     Polish letters or a "Δ" column header.
     """
-    stream = sys.stdout
-    if stream is None:  # pythonw and similar hosts have no console at all
-        return
-    buffer = getattr(stream, "buffer", None)
-    if stream.isatty() or buffer is None:
-        # A terminal, or a text-only stream (a notebook, redirect_stdout).
+    if not _write_unchanged(markdown, "utf-8"):
         _console.print(markdown, markup=False, highlight=False, soft_wrap=True)
-        return
-    text = markdown if markdown.endswith("\n") else markdown + "\n"
-    stream.flush()
-    buffer.write(text.encode("utf-8"))
-    buffer.flush()
 
 
 def _resolve_dataset_info(name: str | None, sources: list[str], *, hint: str = "") -> DatasetInfo:

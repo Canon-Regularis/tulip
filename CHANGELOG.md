@@ -164,9 +164,17 @@ Changelog, and the project follows Semantic Versioning.
   as extra text that made the output invalid. If one of these options fails, `predict
   --json` now prints no JSON at all.
 - `--json` output saved with `>` on Windows no longer crashes on letters such as `ż`.
-  Unless the output's encoding is UTF-8, they are written as JSON escapes.
+  Unless the system itself uses UTF-8 for the output, they are written as JSON escapes.
 - `FORCE_COLOR` no longer puts colour codes into `--json` output that goes to a pipe or a
   file.
+- Commands such as `tulip explain` and `tulip contrast` no longer crash on Windows when
+  their output is saved with `>` and holds a letter such as `ż` or `Δ`. Redirected output
+  is now UTF-8, unless you choose another encoding with `PYTHONIOENCODING`. A script that
+  read it in the Windows encoding must now read UTF-8.
+- A Markdown report saved with `>` is the report's exact text. It was wrapped at 80
+  columns, which could cut a table row in two, and `analyze`, `evaluate`, `openset` and
+  `data validate` could drop text in square brackets. The file has Unix line endings, as
+  with `--out`.
 - The `formants` audio feature no longer crashes Python on a clip of only one or two
   samples, such as a damaged file. Clips shorter than one analysis window (25 ms by
   default) are now padded before they reach Praat, so their formant values are not
