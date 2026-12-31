@@ -32,8 +32,8 @@ tracks:
       - random_forest
     calibration_bins: 10
 
-  # Naive Bayes is left out: MultinomialNB needs non-negative features, and MFCCs
-  # are signed.
+  # Naive Bayes is left out: MultinomialNB needs non-negative features, and the
+  # scaled audio features are centred on zero.
   - name: audio
     task: audio
     configs:

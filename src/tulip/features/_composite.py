@@ -6,28 +6,34 @@ config coercion, step naming, and error behaviour are identical for the two
 modalities. Previously each had its own copy with silently divergent policies
 (different step-name normalisation, only one accepting bare-string entries).
 
-An extractor registered with ``metadata={"scale": True}`` is followed by a
-:class:`~tulip.features._scaling.BoundedMaxAbsScaler`, which divides each column by
-its largest absolute training value and caps new inputs there. TF-IDF weights stay
-below 1, so a column in the hundreds would outweigh all of them in a linear model
-and in naive Bayes, and slow the training down. This scaler keeps zeros at zero and
-never makes a value negative, which naive Bayes needs.
+An extractor can ask for scaling when it registers. Large values would otherwise
+outweigh every other feature in a linear model, and slow the training down:
 
-Scaling is a choice each extractor makes, not a default. It gives every column
-the same peak, so for a feature with many rare columns, such as
-``affix_frequency``, it blows up the rare ones and lowers the scores.
+- ``metadata={"scale": "columns"}`` divides each column by its largest absolute
+  training value (:class:`~tulip.features._scaling.BoundedMaxAbsScaler`). It suits
+  hand-made text features next to TF-IDF, whose weights stay below 1. It keeps
+  zeros at zero and never makes a value negative, which naive Bayes needs.
+- ``metadata={"scale": "feature"}`` centres the columns and divides the whole
+  feature by one number (:class:`~tulip.features._scaling.WholeFeatureScaler`). It
+  suits acoustic features, whose units differ from one feature to the next.
+
+Both cap new inputs at what training has seen.
+
+Scaling is a choice each extractor makes, not a default. ``"columns"`` gives every
+column the same peak, so for a feature with many rare or noisy columns, such as
+``affix_frequency`` or ``mfcc``, it blows those up and lowers the scores.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from sklearn.pipeline import FeatureUnion, make_pipeline
 
 from tulip.config.schemas import ComponentConfig
 from tulip.core.exceptions import ConfigurationError
-from tulip.features._scaling import BoundedMaxAbsScaler
+from tulip.features._scaling import BoundedMaxAbsScaler, WholeFeatureScaler
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
@@ -38,6 +44,12 @@ logger = get_logger(__name__)
 __all__ = ["build_feature_union"]
 
 ConfigEntry = ComponentConfig | Mapping[str, Any] | str
+
+#: What an extractor may ask for in its ``scale`` metadata.
+_SCALERS: Mapping[str, Callable[[], Any]] = {
+    "columns": BoundedMaxAbsScaler,
+    "feature": WholeFeatureScaler,
+}
 
 
 def build_feature_union(registry: Registry[Any], configs: Sequence[ConfigEntry]) -> FeatureUnion:
@@ -53,12 +65,13 @@ def build_feature_union(registry: Registry[Any], configs: Sequence[ConfigEntry])
         An unfitted FeatureUnion over the configured extractors, in order.
         Step names are normalised (lowercase, dashes to underscores, matching
         registry normalisation); repeated components get numeric suffixes so
-        FeatureUnion names stay unique. Extractors registered with
-        ``metadata={"scale": True}`` are wrapped in a pipeline with a scaler;
-        their column names stay the same.
+        FeatureUnion names stay unique. Extractors registered with ``scale``
+        metadata are wrapped in a pipeline with that scaler; their column names
+        stay the same.
 
     Raises:
-        ConfigurationError: If ``configs`` is empty or an entry is malformed.
+        ConfigurationError: If ``configs`` is empty, an entry is malformed, or
+            an extractor registered with an unknown ``scale``.
         UnknownComponentError: If a name is not registered (the error lists
             close-match suggestions).
     """
@@ -79,8 +92,9 @@ def build_feature_union(registry: Registry[Any], configs: Sequence[ConfigEntry])
                 f"cannot build {registry.kind} {config.name!r} from its configured "
                 f"params {dict(config.params)!r}: {exc}"
             ) from exc
-        if registry.metadata(config.name).get("scale", False):
-            extractor = make_pipeline(extractor, BoundedMaxAbsScaler())
+        scaler = _scaler_for(registry, config.name)
+        if scaler is not None:
+            extractor = make_pipeline(extractor, scaler)
         base = config.name.strip().lower().replace("-", "_")
         step_name = base
         suffix = 2
@@ -91,6 +105,19 @@ def build_feature_union(registry: Registry[Any], configs: Sequence[ConfigEntry])
         steps.append((step_name, extractor))
     logger.debug("built %s FeatureUnion with steps: %s", registry.kind, [name for name, _ in steps])
     return FeatureUnion(steps)
+
+
+def _scaler_for(registry: Registry[Any], name: str) -> Any | None:
+    """Return a new scaler of the kind ``name`` registered with, or None."""
+    kind = registry.metadata(name).get("scale")
+    if kind is None:
+        return None
+    if kind not in _SCALERS:
+        raise ConfigurationError(
+            f"{registry.kind} {name!r} is registered with scale={kind!r}; "
+            f"use one of {sorted(_SCALERS)}"
+        )
+    return _SCALERS[kind]()
 
 
 def _coerce_config(registry: Registry[Any], entry: ConfigEntry) -> ComponentConfig:

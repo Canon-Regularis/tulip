@@ -58,8 +58,8 @@
   "results": [
     {
       "accuracy": 1.0,
-      "brier": 0.043882,
-      "ece": 0.156541,
+      "brier": 0.010351,
+      "ece": 0.08176,
       "experiment": "synthetic-audio-baseline",
       "f1_macro": 1.0,
       "f1_weighted": 1.0,
@@ -69,8 +69,8 @@
     },
     {
       "accuracy": 1.0,
-      "brier": 0.0,
-      "ece": 2.3e-05,
+      "brier": 0.005306,
+      "ece": 0.052052,
       "experiment": "synthetic-audio-baseline",
       "f1_macro": 1.0,
       "f1_weighted": 1.0,

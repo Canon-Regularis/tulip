@@ -127,7 +127,7 @@ def load_lexicon(path: str | Path | None = None) -> dict[str, tuple[str, ...]]:
     return lexicon
 
 
-@TEXT_FEATURES.register("dialect_keywords", metadata={"scale": True})
+@TEXT_FEATURES.register("dialect_keywords", metadata={"scale": "columns"})
 class DialectKeywordExtractor(DenseTextExtractor):
     """Per-dialect counts of known dialect-marker lexemes, per 1000 tokens.
 

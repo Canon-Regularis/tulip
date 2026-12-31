@@ -134,7 +134,7 @@ def _stylometry_vector(text: str) -> np.ndarray:
     )
 
 
-@TEXT_FEATURES.register("stylometry", metadata={"scale": True})
+@TEXT_FEATURES.register("stylometry", metadata={"scale": "columns"})
 class StylometryExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstimator):
     """Stateless dense stylometric features with named columns.
 

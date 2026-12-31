@@ -41,7 +41,7 @@ __all__ = ["FormantExtractor", "PitchExtractor", "lpc_formant_frames"]
 _PITCH_FEATURE_NAMES = ("f0_mean", "f0_std", "f0_min", "f0_max", "f0_range", "voiced_ratio")
 
 
-@AUDIO_FEATURES.register("pitch", metadata={"extra": "audio"})
+@AUDIO_FEATURES.register("pitch", metadata={"extra": "audio", "scale": "feature"})
 class PitchExtractor(StatelessTransformerMixin, TransformerMixin, BaseEstimator):
     """Voiced-frame F0 statistics from librosa's probabilistic YIN tracker.
 
@@ -262,7 +262,7 @@ def _lpc_resonances(frame: np.ndarray, sample_rate: int, order: int) -> np.ndarr
     return np.column_stack([freqs, bandwidths])
 
 
-@AUDIO_FEATURES.register("formants", metadata={"extra": "audio"})
+@AUDIO_FEATURES.register("formants", metadata={"extra": "audio", "scale": "feature"})
 class FormantExtractor(PooledFrameExtractor):
     """Pooled F1..Fn formant-frequency tracks.
 

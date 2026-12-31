@@ -1,4 +1,9 @@
-"""The scaler that brings large hand-made features down to the size of TF-IDF."""
+"""The scalers that bring hand-made features to a size a linear model can handle.
+
+:class:`BoundedMaxAbsScaler` treats every column alike, and
+:class:`WholeFeatureScaler` treats a feature as one unit. See
+:mod:`tulip.features._composite` for when each one applies.
+"""
 
 from __future__ import annotations
 
@@ -6,9 +11,10 @@ from typing import Any
 
 import numpy as np
 from scipy import sparse
+from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.preprocessing import MaxAbsScaler
 
-__all__ = ["BoundedMaxAbsScaler"]
+__all__ = ["BoundedMaxAbsScaler", "WholeFeatureScaler"]
 
 
 class BoundedMaxAbsScaler(MaxAbsScaler):
@@ -42,3 +48,40 @@ class BoundedMaxAbsScaler(MaxAbsScaler):
             np.clip(scaled.data, -1.0, 1.0, out=scaled.data)
             return scaled
         return np.clip(scaled, -1.0, 1.0)
+
+
+class WholeFeatureScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
+    """Centre each column, then divide the whole feature by one number.
+
+    The number makes the variances of the columns add up to 1. Every feature then
+    carries the same total weight, whatever its unit and however many columns it
+    has, while its own columns keep their relative sizes. That matters for MFCCs:
+    the low coefficients vary a lot and carry most of the signal, and the high ones
+    are small and noisy. Scaling each column on its own would make them equal.
+
+    New values are capped at the range seen in training, for the same reason as in
+    :class:`BoundedMaxAbsScaler`: a clip much quieter than every training clip would
+    otherwise decide the prediction by its loudness alone. A column that never
+    varies in training always becomes zero.
+
+    The result can be negative, so naive Bayes cannot use it.
+    """
+
+    def fit(self, X: Any, y: Any = None) -> WholeFeatureScaler:
+        """Learn the centre and the range of each column, and the size of the feature."""
+        del y
+        values = np.asarray(X, dtype=np.float64)
+        self.n_features_in_: int = values.shape[1]
+        self.low_: np.ndarray = values.min(axis=0)
+        self.high_: np.ndarray = values.max(axis=0)
+        # Rounding can put the mean of equal values just outside them. Clipping it
+        # keeps a constant column at exactly zero.
+        self.center_: np.ndarray = np.clip(values.mean(axis=0), self.low_, self.high_)
+        total_variance = float(np.square(values - self.center_).mean(axis=0).sum())
+        self.scale_: float = total_variance**0.5 or 1.0
+        return self
+
+    def transform(self, X: Any) -> np.ndarray:
+        """Cap the values at the training range, then centre and scale them."""
+        values = np.clip(np.asarray(X, dtype=np.float64), self.low_, self.high_)
+        return (values - self.center_) / self.scale_
