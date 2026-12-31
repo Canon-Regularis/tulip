@@ -7,6 +7,9 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Added
 
+- A glossary of Polish dialect terms in the docs: the classification, the sound changes
+  in the shipped rules, and the Podhale markers. It says where a shipped rule differs from
+  the published descriptions.
 - `/metrics` on the serving app shows what the model does, not only HTTP traffic:
   `tulip_predictions_total` by label, `tulip_abstentions_total`, and a
   `tulip_batch_size` histogram.

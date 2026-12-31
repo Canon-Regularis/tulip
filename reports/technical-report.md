@@ -332,7 +332,8 @@ quoted as evidence of where a dialect begins or ends. It lists Kashubian and
 Silesian beside the dialects of Polish because it follows the traditional
 classification of Polish dialectology. Kashubian is recognised in Polish law as a
 regional language, and whether Silesian is a language or a dialect is debated. The
-labels take no side.
+labels take no side. The
+[glossary](https://canon-regularis.github.io/tulip/glossary/) explains these terms.
 
 ## Data and code availability
 
