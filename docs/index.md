@@ -62,6 +62,8 @@ including what is known about the speakers' consent. How to get the data is unde
   are, and why their scores are not real accuracy.
 - **[Serving](guide/serving.md).** The HTTP service, its endpoints, guards, and
   metrics.
+- **[Glossary](glossary.md).** Plain definitions of the dialect terms used in these
+  docs.
 - **[API Reference](reference/index.md).** Generated docs for the public Python
   API.
 

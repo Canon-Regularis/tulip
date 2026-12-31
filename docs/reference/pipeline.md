@@ -110,8 +110,9 @@ accuracy retention next to the size and latency it costs.
 ## Isogloss diagnostics
 
 Ask whether accuracy collapses when a dialect marker is absent. For each
-detectable isogloss, the samples of the dialects it signals are split by whether
-the reflex fired in the text and accuracy is compared across the split.
+detectable [isogloss](../glossary.md#isogloss), the samples of the dialects it
+signals are split by whether the reflex fired in the text and accuracy is compared
+across the split.
 
 ::: tulip.pipeline.isogloss_diagnostics
 

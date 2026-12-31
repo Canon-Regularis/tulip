@@ -27,9 +27,10 @@ must handle.
   (`src/tulip/features/text/lexicons/dialect_markers.yaml`). For example: Podhale
   *baca*, Silesian *gryfny*, Kashubian *chëcz*.
 - **Phonological.** Real sound changes applied as deterministic string
-  transforms. *Mazurzenie* (cz/sz/ż to c/s/z) for the Masovian group.
-  Asynchronous soft labials (pi to psi, bi to bzi) for Kurpie. Character n-grams
-  can see these; a whole-word lexicon cannot.
+  transforms. [*Mazurzenie*](../glossary.md#mazurzenie) (cz/sz/ż to c/s/z) for the
+  Masovian group. Asynchronous [soft labials](../glossary.md#soft-labials) (pi to
+  psi, bi to bzi) for Kurpie. Character n-grams can see these; a whole-word lexicon
+  cannot.
 - **Speaker idiolect.** Each speaker gets a personal filler vocabulary. A model
   can partly re-identify the speaker. This is the leakage that speaker-disjoint
   splitting must defend against.

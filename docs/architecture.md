@@ -193,7 +193,7 @@ where sensible) operating on sequences of strings:
   suffixes (configurable lengths), hashed or vocabulary-based.
 - `dialect_keywords`: lexicon-based counts of known dialect marker words. Ship
   a starter lexicon (well-attested markers per dialect, e.g. Podhale "ka/kaj",
-  archaic aorist "-ch", Silesian "godać", mazurzenie respellings) as package
+  Silesian "godać" and "żech", Kurpie mazurzenie respellings) as package
   data with provenance comments. Lexicon must be user-extensible via a path
   param.
 - `build_text_features(configs: list[ComponentConfig]) -> FeatureUnion` helper. An

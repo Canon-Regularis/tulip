@@ -15,9 +15,9 @@ package stays cheap.
 ## Dialect evidence
 
 `dialect_evidence` attributes one prediction to named phenomena: which marker
-lexemes matched and which isoglosses fired. It composes over the marker lexicon
-and the phonological rules, so the evidence is resource-defined, not a claim
-about what the model attended to.
+lexemes matched and which [isoglosses](../glossary.md#isogloss) fired. It composes
+over the marker lexicon and the phonological rules, so the evidence is
+resource-defined, not a claim about what the model attended to.
 
 ::: tulip.explain.dialect_evidence.DialectEvidenceExplainer
 

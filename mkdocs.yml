@@ -69,4 +69,5 @@ nav:
       - Benchmark: benchmark.md
       - Architecture: architecture.md
       - Datasets: datasets.md
+      - Glossary: glossary.md
       - Development: development.md

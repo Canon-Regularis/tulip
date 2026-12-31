@@ -137,7 +137,7 @@ print(clf.explain(text, method="top_tfidf").top_attributions(5))
 Labels are hierarchical: village, region, regional dialect, dialect family, plus
 voivodeship. Models can train at any level.
 
-| Family | Regional dialects (gwary) |
+| Family | Regional dialects ([gwary](https://canon-regularis.github.io/tulip/glossary/)) |
 | --- | --- |
 | Greater Polish (wielkopolski) | Greater Poland, Kujawy, Kociewie |
 | Lesser Polish (małopolski) | Lesser Poland, Podhale, Spisz, Orawa, Podolia |
