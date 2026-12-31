@@ -238,6 +238,19 @@ Changelog, and the project follows Semantic Versioning.
   **Scores of models with these features are not comparable with earlier runs.** A
   model saved before this change predicts as it did; retrain it to get the scaling.
   `per_tokens` on `dialect_keywords` no longer affects a trained model.
+- Linear models finish training on the classical audio features. On synthetic clips,
+  formants reach about 3,000 while loudness stays below 0.1, and with harder clips 117
+  of 384 fits stopped at the iteration limit. A model trained by tulip now sees each
+  audio feature centred and divided by one number, so that all features carry the same
+  weight. New clips are capped at the training range, which keeps predictions steadier
+  on recordings that are quieter than the training clips. On harder synthetic clips most
+  scores rise, by up to 0.13 macro F1, but logistic regression with the features of
+  `configs/audio_baseline.yaml` loses about 0.02 when the clips are also noisy. No
+  real recording has been tested.
+  **Scores of audio models with these features are not comparable with earlier runs.**
+  A model saved before this change predicts as it did; retrain it to get the scaling.
+  `naive_bayes` no longer accepts any classical audio feature, because the centred
+  values can be negative. It already refused MFCCs.
 - Logistic regression no longer passes `C` to scikit-learn 1.10 and later, which
   deprecated it for `alpha` and will remove it in 1.14. Configs keep writing `C`
   (or may write `alpha`), and tulip passes `alpha = 1 / C` where scikit-learn

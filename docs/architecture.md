@@ -197,15 +197,15 @@ where sensible) operating on sequences of strings:
   data with provenance comments. Lexicon must be user-extensible via a path
   param.
 - `build_text_features(configs: list[ComponentConfig]) -> FeatureUnion` helper. An
-  extractor registered with `metadata={"scale": True}` (`stylometry` and
+  extractor registered with `metadata={"scale": "columns"}` (`stylometry` and
   `dialect_keywords`) is followed by a scaler that divides each column by its
   largest training value, so values in the hundreds do not drown TF-IDF. New texts
   are capped at that value, and a column that is zero in every training text counts
   as zero in them, so they stay within the range the model was trained on. Set the
   flag on a feature with a few columns of large values. Do not set it on one with
   many rare columns, such as `affix_frequency`: scaling blows up the rare ones and
-  lowers the scores. Audio features go through the same builder, and none sets the
-  flag today.
+  lowers the scores. Audio features go through the same builder and are scaled in
+  another way, described below.
 
 ### tulip.features.audio
 
@@ -214,6 +214,39 @@ vectors (frame-level features pooled with mean+std by a shared `pooling.py`).
 librosa/soundfile/parselmouth imported lazily. Formants fall back to an
 LPC-based estimate (scipy) when parselmouth is unavailable. A shared
 `loading.py` handles decoding + resampling to 16 kHz mono.
+
+The features come in very different units: on the synthetic clips, formants reach
+about 3,000 Hz while loudness stays below 0.1. Every classical extractor therefore registers with
+`metadata={"scale": "feature"}`. The builder centres its columns and divides the
+whole feature by one number, so that its total variance is 1. Each feature then
+carries the same weight in a linear model, and its columns keep their relative
+sizes. New clips are capped at the training range, so an unusually quiet recording
+cannot decide a prediction by its loudness. `wav2vec2_embeddings` is not scaled,
+because that has not been measured. The scaled values can be negative, so
+`naive_bayes` cannot use a classical audio feature.
+
+Why not one scale per column, as for text? The low MFCCs vary a lot and carry most
+of the signal, and the high ones are small and noisy. Making them equal lowered
+the scores. The numbers behind this choice (macro F1, means over 16 corpora each,
+tested on unseen speakers) come from synthetic clips that are harder than the
+committed ones, where every trained model scores 1.0. "Varied" has voices that differ
+more (`jitter: 0.3`), "noisy" differs more still (`jitter: 0.45`) and has ten times
+the noise, and "small" is "varied" with 96 clips instead of 128:
+
+| Features | Model | Varied: unscaled, scaled | Noisy | Small |
+| --- | --- | --- | --- | --- |
+| `synthetic_audio_baseline.yaml` | `logistic_regression` | 0.771, 0.786 | 0.526, 0.582 | 0.655, 0.757 |
+| `synthetic_audio_baseline.yaml` | `linear_svm` | 0.681, 0.716 | 0.495, 0.550 | 0.561, 0.688 |
+| `audio_baseline.yaml` | `logistic_regression` | 0.790, 0.807 | 0.592, 0.576 | 0.686, 0.764 |
+| `audio_baseline.yaml` | `linear_svm` | 0.727, 0.732 | 0.559, 0.568 | 0.665, 0.698 |
+
+With the first feature set, 117 of 384 unscaled fits stopped at the iteration limit
+and no scaled fit did. When the test clips are 60% quieter, `logistic_regression` in
+the first row scores 0.776, 0.574 and 0.757 with scaling, against 0.614, 0.343 and
+0.587 without. Scaling is not better everywhere: the third row loses a little on
+noisy clips, and with all eight classical features at once the results are mixed.
+No real recording has been tested. Repeat the comparison with
+`benchmarks/configs/real_audio_classical.yaml` once the corpus is at hand.
 
 ### tulip.models
 

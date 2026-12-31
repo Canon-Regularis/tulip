@@ -1,8 +1,13 @@
-"""Large hand-made features must not drown TF-IDF in a trained model (issue #188).
+"""Features with large values must not swamp the rest of a model (issues #188 and #206).
 
 ``stylometry`` and ``dialect_keywords`` return values in the hundreds, while
 TF-IDF stays below 1. Left alone, they made logistic regression train for well
 over a thousand steps and scored below TF-IDF on its own.
+
+On synthetic clips, audio features range from below 0.1 (loudness) to about 3,000
+(formants), and linear models stopped before they had finished training. Scaling
+each column, as the text features do, lowers the scores there, so each audio feature
+is scaled as a whole.
 """
 
 from __future__ import annotations
@@ -18,15 +23,22 @@ from sklearn.exceptions import ConvergenceWarning
 
 from conftest import make_samples
 from tulip.config.loader import load_experiment_config
+from tulip.core.exceptions import ConfigurationError
+from tulip.core.registry import Registry
+from tulip.data._wav import write_int16_pcm_wav
 from tulip.data.builder import DatasetBuilder
-from tulip.features._scaling import BoundedMaxAbsScaler
+from tulip.data.synthetic_audio import AudioSyntheticSpec, generate_audio_corpus
+from tulip.features._composite import build_feature_union
+from tulip.features._scaling import BoundedMaxAbsScaler, WholeFeatureScaler
 from tulip.features.audio import build_audio_features
+from tulip.features.audio.loading import load_audio
 from tulip.features.registries import AUDIO_FEATURES, TEXT_FEATURES
 from tulip.features.text import (
     DialectKeywordExtractor,
     StylometryExtractor,
     build_text_features,
 )
+from tulip.models import MODELS
 from tulip.pipeline import DialectClassifier
 from tulip.pipeline.experiment import build_classifier
 
@@ -34,10 +46,23 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from tulip.config.schemas import ExperimentConfig
+    from tulip.core.types import Sample
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SCALED = {"stylometry", "dialect_keywords"}
+_SCALED_AUDIO = {
+    "chroma",
+    "energy",
+    "formants",
+    "mel_spectrogram",
+    "mfcc",
+    "pitch",
+    "spectral_centroid",
+    "zero_crossing_rate",
+}
 _LEXICAL = "benchmarks/configs/lexical_baseline.yaml"
+#: The shipped audio configs also use pitch, which takes most of the extraction time.
+_AUDIO_FEATURES = ["mfcc", "formants", "spectral_centroid", "energy"]
 
 #: Above every scaled run (100 steps at most when written), and far below the
 #: 1,300 or more that the unscaled features needed.
@@ -106,13 +131,23 @@ def test_configs_with_scaled_features_train_quickly(path: str, model: str | None
 # --- which features are scaled, and how --------------------------------------------
 
 
-def test_only_the_features_with_large_values_are_scaled() -> None:
-    # Scaling affix_frequency lowers the scores a lot: it blows up rare affixes.
-    text = {name for name in TEXT_FEATURES.names() if TEXT_FEATURES.metadata(name).get("scale")}
-    assert text == _SCALED
-    assert not [
-        name for name in AUDIO_FEATURES.names() if AUDIO_FEATURES.metadata(name).get("scale")
-    ]
+def _registered_with(registry: Registry[Any]) -> dict[str, str]:
+    kinds = {name: registry.metadata(name).get("scale") for name in registry.names()}
+    return {name: kind for name, kind in kinds.items() if kind is not None}
+
+
+def test_each_feature_asks_for_the_scaling_that_suits_it() -> None:
+    # Scaling the columns of affix_frequency lowers the scores a lot: it blows up
+    # rare affixes. wav2vec2_embeddings has not been measured.
+    assert _registered_with(TEXT_FEATURES) == dict.fromkeys(_SCALED, "columns")
+    assert _registered_with(AUDIO_FEATURES) == dict.fromkeys(_SCALED_AUDIO, "feature")
+
+
+def test_an_unknown_kind_of_scaling_is_refused() -> None:
+    registry: Registry[Any] = Registry("test feature")
+    registry.add("odd", StylometryExtractor, metadata={"scale": True})
+    with pytest.raises(ConfigurationError, match=r"'odd'.*scale=True.*columns.*feature"):
+        build_feature_union(registry, ["odd"])
 
 
 def test_the_union_scales_flagged_features_and_leaves_the_others_bare() -> None:
@@ -121,8 +156,10 @@ def test_the_union_scales_flagged_features_and_leaves_the_others_bare() -> None:
     scaled = {name for name, step in steps.items() if hasattr(step, "steps")}
     assert scaled == _SCALED
     assert all(isinstance(steps[name][-1], BoundedMaxAbsScaler) for name in scaled)
-    ((_, mfcc),) = build_audio_features(["mfcc"]).transformer_list
-    assert not hasattr(mfcc, "steps")
+    audio = build_audio_features(["mfcc", "wav2vec2_embeddings"])
+    (_, mfcc), (_, embeddings) = audio.transformer_list
+    assert isinstance(mfcc[-1], WholeFeatureScaler)
+    assert not hasattr(embeddings, "steps")
 
 
 @pytest.mark.parametrize("name", sorted(_SCALED))
@@ -238,3 +275,110 @@ def test_capital_letters_do_not_decide_the_prediction(model: str) -> None:
     normal = accuracy(texts)
     assert normal > 0.7
     assert accuracy([text.upper() for text in texts]) > normal - 0.1
+
+
+# --- scaling a feature as a whole ---------------------------------------------------
+
+
+def test_a_whole_feature_gets_one_unit_of_variance_and_keeps_its_proportions() -> None:
+    rng = np.random.default_rng(0)
+    spread = np.array([100.0, 10.0, 0.5])
+    raw = rng.normal(size=(200, 3)) * spread + [900.0, -40.0, 0.0]
+    scaled = WholeFeatureScaler().fit_transform(raw)
+    np.testing.assert_allclose(scaled.mean(axis=0), 0.0, atol=1e-12)
+    assert scaled.var(axis=0).sum() == pytest.approx(1.0)
+    np.testing.assert_allclose(
+        scaled.std(axis=0) / scaled.std(axis=0)[0], raw.std(axis=0) / raw.std(axis=0)[0]
+    )
+
+
+def test_a_whole_feature_never_passes_the_training_range() -> None:
+    train = np.array([[1.0, -5.0], [3.0, 5.0]])
+    scaler = WholeFeatureScaler().fit(train)
+    np.testing.assert_allclose(
+        scaler.transform([[-900.0, 0.0], [2.0, 900.0]]),
+        scaler.transform([[1.0, 0.0], [2.0, 5.0]]),
+    )
+
+
+@pytest.mark.parametrize("columns", [[0.1, 0.7], [0.1]])
+def test_columns_that_never_vary_in_training_count_for_nothing(columns: list[float]) -> None:
+    # 0.1 has no exact binary form, so the mean of many copies is slightly off.
+    train = np.tile(columns, (49, 1))
+    scaler = WholeFeatureScaler().fit(train)
+    new = np.vstack([train[:1], train[:1] + 300.0])
+    np.testing.assert_array_equal(scaler.transform(new), np.zeros((2, len(columns))))
+
+
+# --- audio models -------------------------------------------------------------------
+
+
+def _clips(root: Path, *, jitter: float, seed: int) -> list[Sample]:
+    pytest.importorskip("librosa")
+    pytest.importorskip("soundfile")
+    spec = AudioSyntheticSpec(
+        n_speakers_per_dialect=6, samples_per_speaker=2, duration_s=0.4, jitter=jitter, seed=seed
+    )
+    return generate_audio_corpus(spec, root)
+
+
+@pytest.fixture(scope="module")
+def hard_clips(tmp_path_factory: pytest.TempPathFactory) -> list[Sample]:
+    """Few clips of voices that differ a lot, so the dialects overlap."""
+    return _clips(tmp_path_factory.mktemp("hard_clips"), jitter=0.45, seed=0)
+
+
+def _paths_and_labels(clips: list[Sample]) -> tuple[list[Any], list[str]]:
+    return [clip.audio_path for clip in clips], [str(clip.labels.dialect) for clip in clips]
+
+
+def test_linear_models_finish_training_on_hard_clips(hard_clips: list[Sample]) -> None:
+    paths, labels = _paths_and_labels(hard_clips)
+    values = build_audio_features(_AUDIO_FEATURES).fit_transform(paths)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", ConvergenceWarning)
+        logistic = MODELS.create("logistic_regression", random_state=0).fit(values, labels)
+        MODELS.create("linear_svm", random_state=0).fit(values, labels)
+    assert max(logistic.n_iter_) < _MAX_STEPS
+
+
+@pytest.mark.parametrize("model", ["logistic_regression", "linear_svm"])
+def test_a_quiet_recording_does_not_decide_the_prediction(model: str, tmp_path: Path) -> None:
+    # Every training clip is equally loud, so the loudness features hardly vary.
+    # Without a cap, a quiet clip moves far past them and every clip gets one label.
+    train = _clips(tmp_path / "train", jitter=0.3, seed=0)
+    test = _clips(tmp_path / "test", jitter=0.3, seed=9)
+    quiet = []
+    for index, clip in enumerate(test):
+        assert clip.audio_path is not None
+        quiet.append(tmp_path / f"quiet-{index}.wav")
+        write_int16_pcm_wav(quiet[-1], load_audio(clip.audio_path) * 0.2, 16_000)
+    classifier = DialectClassifier(
+        model=model, features=["mfcc", "energy"], task="audio", seed=0
+    ).fit(train)
+
+    paths, labels = _paths_and_labels(test)
+
+    def accuracy(clips: list[Any]) -> float:
+        predicted = np.asarray(classifier.classes_)[classifier.predict_proba(clips).argmax(axis=1)]
+        return float((predicted == np.array(labels)).mean())
+
+    assert accuracy(paths) > 0.6
+    assert accuracy(quiet) > 0.6
+
+
+def test_audio_columns_keep_their_names(hard_clips: list[Sample]) -> None:
+    paths, _ = _paths_and_labels(hard_clips)
+    union = build_audio_features(["mfcc", "energy"]).fit(paths[:3])
+    names = [f"mfcc__mfcc_{i}_{stat}" for stat in ("mean", "std") for i in range(13)]
+    assert list(union.get_feature_names_out()) == [*names, "energy__rms_mean", "energy__rms_std"]
+
+
+def test_a_saved_audio_model_keeps_its_scaling(hard_clips: list[Sample], tmp_path: Path) -> None:
+    classifier = DialectClassifier(
+        model="logistic_regression", features=["mfcc", "energy"], task="audio", seed=0
+    ).fit(hard_clips)
+    classifier.save(tmp_path / "model")
+    loaded = DialectClassifier.load(tmp_path / "model")
+    paths, _ = _paths_and_labels(hard_clips)
+    np.testing.assert_array_equal(loaded.predict_proba(paths), classifier.predict_proba(paths))
