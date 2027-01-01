@@ -35,6 +35,12 @@ tag, and record where it went on the registry entry.
 
 ::: tulip.deploy.HubPublication
 
+## Serving
+
+`create_app` builds the web app that `tulip serve` runs.
+
+::: tulip.serve.create_app
+
 ## Serving settings
 
 Environment-driven configuration for the serving guards: auth, rate limit,

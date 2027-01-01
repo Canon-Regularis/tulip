@@ -3,7 +3,8 @@
 **tulip** (Polish Dialect Typology and Regional Speech Classification Analysis System)
 detects Polish dialects from written text, transcribed speech, and raw audio. This
 document is the binding contract between subsystems: module layout, canonical
-component names, shared conventions, and public API expectations.
+component names, shared conventions, and public API expectations. What users may rely on,
+and how it is changed, is in [Public API and deprecations](public-api.md).
 
 ## Design principles
 
@@ -109,12 +110,14 @@ docs, and tests refer to them.
   `char_tfidf`, `word_tfidf`, `stylometry`, `affix_frequency`, `dialect_keywords`,
   `phonological_markers` (sub-lexical isoglosses the whole-word lexicon cannot
   encode: soft-labial clusters, and the sibilant-digraph rate that makes
-  mazurzenie legible as a conspicuous *absence*).
+  mazurzenie legible as a conspicuous *absence*), `phonological_rules` (how often each
+  rewrite rule could apply, and how often it did where the result can be detected),
+  `dialect_intensity` (one score for how dialectal a text is, plus a score per family).
 - `tulip.features.AUDIO_FEATURES`:
   `mfcc`, `mel_spectrogram`, `pitch`, `formants`, `energy`, `zero_crossing_rate`,
   `spectral_centroid`, `chroma`, `wav2vec2_embeddings`.
 - `tulip.models.MODELS`:
-  `naive_bayes`, `logistic_regression`, `linear_svm`, `random_forest`,
+  `majority`, `naive_bayes`, `logistic_regression`, `linear_svm`, `random_forest`,
   `xgboost`, `lightgbm`, `voting`, `stacking`, `herbert`, `polish_roberta`,
   `mbert`, `xlm_roberta`, `fasttext`, `llm_zeroshot`, `llm_fewshot`, `wav2vec2`,
   `hubert`, `whisper`, `ecapa_tdnn`, `xvector`.
@@ -800,8 +803,8 @@ stay on joblib. Until a format is adopted, the only protection is to
 
 ### What a new format has to change
 
-- `save_model` and `load_model`: `load_model` does not check `format_version` today.
-  It has to pick the loader from it and refuse a version it does not know.
+- `save_model` and `load_model`: `load_model` refuses a `format_version` it does not
+  know. With a second format it also has to pick the loader from that number.
 - The model file needs a new name, so that an older tulip reports a missing
   `model.joblib`. Saving over a model in the other format has to remove the old file.
 - `artifact_digest` and the registry's copy handle exactly `model.joblib` and

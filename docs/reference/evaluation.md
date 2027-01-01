@@ -17,13 +17,23 @@ be compared and saved. Leaderboards and cards render byte-stable markdown.
 
 ::: tulip.evaluation.confusion_from_report
 
+::: tulip.evaluation.to_dataframe
+
 ::: tulip.evaluation.plot_confusion
+
+`NORMALIZE_OPTIONS` lists the values that `normalize` accepts.
+
+::: tulip.evaluation.NORMALIZE_OPTIONS
 
 ## Calibration
 
 ::: tulip.evaluation.compute_calibration
 
 ::: tulip.evaluation.CalibrationReport
+
+::: tulip.evaluation.CalibrationBin
+
+::: tulip.evaluation.reliability_curve
 
 ## Benchmarks
 
@@ -37,15 +47,34 @@ be compared and saved. Leaderboards and cards render byte-stable markdown.
 
 ::: tulip.evaluation.load_benchmark
 
+`BENCHMARK_SCHEMA_VERSION` is the format number that `save_benchmark` writes. See
+[the policy](../public-api.md#files-tulip-writes).
+
+::: tulip.evaluation.BENCHMARK_SCHEMA_VERSION
+
 ## Leaderboards and cards
 
 ::: tulip.evaluation.LeaderboardSuite
+
+::: tulip.evaluation.load_suite
 
 ::: tulip.evaluation.run_leaderboard
 
 ::: tulip.evaluation.write_leaderboard
 
+::: tulip.evaluation.render_leaderboard_markdown
+
 ::: tulip.evaluation.write_significance
+
+::: tulip.evaluation.dataset_card
+
+::: tulip.evaluation.dataset_card_from_splits
+
+::: tulip.evaluation.model_card
+
+::: tulip.evaluation.ModelCardSpec
+
+::: tulip.evaluation.load_model_card_spec
 
 ## Traceable reports
 
@@ -56,7 +85,13 @@ resolve, fails the render, and `--check --out FILE` fails when FILE is not the
 current render, so a stale copy is caught. The technical report template is
 `reports/technical-report.md`.
 
-::: tulip.evaluation.report_refs
+::: tulip.evaluation.report_refs.render_report
+
+::: tulip.evaluation.report_refs.RenderedReport
+
+::: tulip.evaluation.report_refs.find_bare_numbers
+
+::: tulip.evaluation.report_refs.ReportReferenceError
 
 ## Multi-track leaderboards
 
@@ -71,11 +106,17 @@ significance), so `tulip repro verify --tracks` can check it and
 
 ::: tulip.evaluation.TrackedSuite
 
+::: tulip.evaluation.load_tracked_suite
+
 ::: tulip.evaluation.Track
 
 ::: tulip.evaluation.run_tracked_leaderboard
 
+::: tulip.evaluation.TrackResult
+
 ::: tulip.evaluation.write_tracked_leaderboard
+
+::: tulip.evaluation.render_tracked_markdown
 
 ::: tulip.evaluation.write_tracked_significance
 
@@ -92,13 +133,9 @@ never touches the byte-stable leaderboard or provenance.
 
 ::: tulip.evaluation.count_parameters
 
-::: tulip.evaluation.dataset_card
+::: tulip.evaluation.model_size_bytes
 
-::: tulip.evaluation.model_card
-
-::: tulip.evaluation.ModelCardSpec
-
-::: tulip.evaluation.load_model_card_spec
+::: tulip.evaluation.write_efficiency
 
 ## Per-sample predictions
 
@@ -120,6 +157,12 @@ with best" grouping.
 
 ::: tulip.evaluation.SignificanceReport
 
+::: tulip.evaluation.ModelSignificance
+
+::: tulip.evaluation.MetricCI
+
+::: tulip.evaluation.PairwiseTest
+
 ::: tulip.evaluation.mcnemar_exact
 
 ## Selective prediction
@@ -130,6 +173,8 @@ target coverage, and coverage at a target error.
 ::: tulip.evaluation.selective_report
 
 ::: tulip.evaluation.SelectiveReport
+
+::: tulip.evaluation.SelectivePoint
 
 ::: tulip.evaluation.risk_coverage_curve
 
@@ -160,7 +205,13 @@ per-slice fairness metrics.
 
 ::: tulip.evaluation.top_confused_pairs
 
+::: tulip.evaluation.ConfusedPair
+
+::: tulip.evaluation.Exemplar
+
 ::: tulip.evaluation.slice_metrics
+
+::: tulip.evaluation.SliceMetric
 
 ## Cross-corpus transfer
 
@@ -172,9 +223,13 @@ partitioned by sample source.
 
 ::: tulip.evaluation.CrossCorpusReport
 
+::: tulip.evaluation.LocoResult
+
 ::: tulip.evaluation.transfer_matrix
 
 ::: tulip.evaluation.TransferMatrix
+
+::: tulip.evaluation.partition_by_source
 
 ## Uncertainty decomposition
 
@@ -197,7 +252,10 @@ Credit partial family-to-dialect correctness. A wrong dialect in the right
 family scores partial credit, which a flat accuracy cannot see. Exact, family,
 partial-credit accuracy, and the hierarchical F1.
 
-::: tulip.evaluation.hierarchical_metrics
+::: tulip.evaluation.hierarchical_metrics.hierarchical_metrics
+    options:
+      heading: tulip.evaluation.hierarchical_metrics
+      toc_label: hierarchical_metrics
 
 ::: tulip.evaluation.HierarchicalReport
 

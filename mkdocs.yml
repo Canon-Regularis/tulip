@@ -62,17 +62,23 @@ nav:
       - Serving: guide/serving.md
   - API Reference:
       - Overview: reference/index.md
+      - Core types: reference/core.md
+      - Configuration: reference/configuration.md
+      - Labels and geography: reference/labels.md
       - Pipeline: reference/pipeline.md
       - Data: reference/data.md
       - Features: reference/features.md
+      - Models: reference/models.md
       - Evaluation: reference/evaluation.md
       - Explainability: reference/explain.md
       - Robustness: reference/robustness.md
+      - Visualisation: reference/viz.md
       - Deployment &amp; serving: reference/deploy.md
       - CLI: reference/cli.md
   - Project:
       - Benchmark: benchmark.md
       - Architecture: architecture.md
+      - Public API and deprecations: public-api.md
       - Datasets: datasets.md
       - Glossary: glossary.md
       - Development: development.md

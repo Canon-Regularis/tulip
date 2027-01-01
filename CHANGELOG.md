@@ -7,6 +7,12 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Added
 
+- A page that says what is public in tulip and how something is deprecated before it
+  changes, and reference pages for the core types, the experiment config, labels and
+  geography, models, and visualisation. The existing pages gain the audio features, the
+  dataset loaders and every other exported name that was missing.
+- `fusion.json` and `hierarchical.json` carry a `format_version`. Files saved without one
+  still load.
 - A glossary of Polish dialect terms in the docs: the classification, the sound changes
   in the shipped rules, and the Podhale markers. It says what each shipped rule
   covers.
@@ -81,6 +87,8 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Changed
 
+- A saved model or model registry in a format this tulip does not know is refused with a
+  clear error, before anything is unpickled.
 - The phonological rule `silesian_final_ch` is now `final_ch_to_k`, because the change is
   Lesser Polish and not Silesian. The `phonological_rules` feature column is renamed with
   it. A saved model keeps the old rules as features until it is retrained. Explanations,
