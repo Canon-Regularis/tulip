@@ -182,13 +182,6 @@ class TestRegistryErrorBranches:
         assert first.stage is Stage.PRODUCTION
         assert again.stage is Stage.PRODUCTION
 
-    def test_reading_a_sidecar_without_metadata_raises(self, tmp_path: Path) -> None:
-        # artifact_digest already requires metadata.json, so _read_sidecar's guard is
-        # reached directly rather than through add().
-        registry = ModelRegistry(tmp_path / "reg")
-        with pytest.raises(DataError, match="not a model artifact"):
-            registry._read_sidecar(tmp_path / "no_metadata_here")
-
     def test_a_registry_index_without_entries_key_raises(self, tmp_path: Path) -> None:
         root = tmp_path / "reg"
         root.mkdir(parents=True)

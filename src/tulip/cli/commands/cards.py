@@ -349,10 +349,10 @@ def card_model(
     from tulip.evaluation.cards import model_card
     from tulip.evaluation.model_card_spec import load_model_card_spec
     from tulip.evaluation.report import EvaluationReport
-    from tulip.models.persistence import METADATA_FILENAME
+    from tulip.models.persistence import read_sidecar
 
     spec_model = load_model_card_spec(spec) if spec is not None else None
-    sidecar = _read_json_mapping(model_path / METADATA_FILENAME, what="model metadata")
+    sidecar = read_sidecar(model_path, what="model metadata")
     paths = list(report) or sorted(model_path.parent.glob("report_*.json"))
     reports = {}
     for path in paths:

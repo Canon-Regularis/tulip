@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 
-from tulip._jsonio import read_json_object
+from tulip._jsonio import read_json_object, require_known_format
 from tulip._serialize import write_sorted_json
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Prediction, TaskType
@@ -245,6 +245,8 @@ class MultimodalClassifier:
     _TEXT_DIR: ClassVar[str] = "text"
     _AUDIO_DIR: ClassVar[str] = "audio"
     _SIDECAR: ClassVar[str] = "fusion.json"
+    #: Format number of the sidecar; docs/public-api.md says when it goes up.
+    _FORMAT_VERSION: ClassVar[int] = 1
 
     def save(self, path: Path | str) -> Path:
         """Persist both base classifiers and the fusion strategy under one directory.
@@ -265,6 +267,7 @@ class MultimodalClassifier:
         self._save_base(self.text, target / self._TEXT_DIR)
         self._save_base(self.audio, target / self._AUDIO_DIR)
         sidecar = {
+            "format_version": self._FORMAT_VERSION,
             "kind": self._KIND,
             "target": self.target.value,
             "strategy": self._strategy_config(self.strategy),
@@ -298,6 +301,9 @@ class MultimodalClassifier:
                 f"artifact at {source} was not saved by MultimodalClassifier.save() "
                 f"(kind={sidecar.get('kind')!r})"
             )
+        require_known_format(
+            sidecar, sidecar_path, what="fusion sidecar", known=cls._FORMAT_VERSION
+        )
         text = DialectClassifier.load(source / cls._TEXT_DIR)
         audio = DialectClassifier.load(source / cls._AUDIO_DIR)
         strategy_cfg = sidecar.get("strategy", {})

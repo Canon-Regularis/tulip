@@ -39,13 +39,13 @@ from __future__ import annotations
 import secrets
 import shutil
 from pathlib import Path
-from typing import Any
 
-from tulip._jsonio import read_json_object
+from tulip._jsonio import read_json_object, require_known_format
 from tulip._serialize import retry_while_held, write_sorted_json
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.deploy._registry_model import (
     _ARTIFACT_FILES,
+    INDEX_SCHEMA_VERSION,
     HubPublication,
     RegistryEntry,
     Stage,
@@ -58,7 +58,7 @@ from tulip.deploy._registry_model import (
     _with_publication,
     artifact_digest,
 )
-from tulip.models.persistence import METADATA_FILENAME
+from tulip.models.persistence import read_sidecar
 from tulip.utils.logging import get_logger
 
 __all__ = [
@@ -113,7 +113,7 @@ class ModelRegistry:
                 *different* digest.
         """
         digest = artifact_digest(model_dir)
-        sidecar = self._read_sidecar(model_dir)
+        sidecar = read_sidecar(model_dir)
         index = self._load_index()
         existing = _find(index.entries, name, version)
         if existing is not None:
@@ -343,16 +343,6 @@ class ModelRegistry:
                 "are turned off; use a registry root with a shorter path"
             )
 
-    def _read_sidecar(self, model_dir: Path | str) -> dict[str, Any]:
-        """Read a persisted artifact's ``metadata.json`` as a dict."""
-        path = Path(model_dir) / METADATA_FILENAME
-        # add() digests the artifact first via artifact_digest, which already reads
-        # metadata.json and fails if it is absent, so this guard is unreachable
-        # through the one public caller; kept so a direct call still fails cleanly.
-        if not path.is_file():  # pragma: no cover
-            raise DataError(f"{Path(model_dir)} is not a model artifact (no {METADATA_FILENAME})")
-        return read_json_object(path, what="model sidecar")
-
     def _index_path(self) -> Path:
         return self.root / REGISTRY_INDEX_NAME
 
@@ -363,6 +353,10 @@ class ModelRegistry:
         from pydantic import ValidationError
 
         data = read_json_object(path, what="registry index")
+        # Before the schema check, which would only report the keys that changed.
+        require_known_format(
+            data, path, what="registry index", known=INDEX_SCHEMA_VERSION, field="schema_version"
+        )
         if "entries" not in data:
             raise DataError(f"{path} is not a tulip registry index")
         try:
@@ -371,7 +365,10 @@ class ModelRegistry:
             raise DataError(f"{path} is not a valid tulip registry index: {exc}") from exc
 
     def _save_index(self, index: _Index) -> None:
-        write_sorted_json(self._index_path(), index.model_dump(mode="json"))
+        # Always this tulip's number: an index read in an older format is saved in the
+        # current one, and keeping the old number would let an older tulip drop fields.
+        payload = {**index.model_dump(mode="json"), "schema_version": INDEX_SCHEMA_VERSION}
+        write_sorted_json(self._index_path(), payload)
 
 
 def _digest_or_none(directory: Path) -> str | None:
