@@ -67,7 +67,7 @@ def test_the_warning_is_a_deprecation_warning_with_that_message() -> None:
 @pytest.mark.parametrize(
     "use",
     [
-        pytest.param(lambda: _old_function(), id="function"),
+        pytest.param(_old_function, id="function"),
         pytest.param(lambda: _OldClass(), id="constructor"),
         pytest.param(lambda: _function(old=1), id="argument"),
     ],
