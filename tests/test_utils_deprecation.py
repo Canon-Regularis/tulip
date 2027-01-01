@@ -29,6 +29,20 @@ def _function(*, old: int | None = None) -> None:
         warn_deprecated("the old argument", since="0.3", removed_in="0.5")
 
 
+# What a user would write. Each uses the deprecated name on its first line, which is the
+# line the warning has to point at.
+def _call() -> None:
+    _old_function()
+
+
+def _construct() -> None:
+    _OldClass()
+
+
+def _pass_argument() -> None:
+    _function(old=1)
+
+
 def _from_import() -> None:
     from tulip_test_old_names import old_name  # noqa: F401
 
@@ -64,18 +78,11 @@ def test_the_warning_is_a_deprecation_warning_with_that_message() -> None:
     assert str(caught[0].message) == wanted
 
 
-@pytest.mark.parametrize(
-    "use",
-    [
-        pytest.param(_old_function, id="function"),
-        pytest.param(lambda: _OldClass(), id="constructor"),
-        pytest.param(lambda: _function(old=1), id="argument"),
-    ],
-)
+@pytest.mark.parametrize("use", [_call, _construct, _pass_argument])
 def test_the_warning_points_at_the_code_that_uses_the_name(use: Callable[[], object]) -> None:
     reported = _reported(use)
     assert reported.filename == __file__
-    assert reported.lineno == use.__code__.co_firstlineno
+    assert reported.lineno == use.__code__.co_firstlineno + 1
 
 
 @pytest.mark.parametrize("use", [_from_import, _attribute])
