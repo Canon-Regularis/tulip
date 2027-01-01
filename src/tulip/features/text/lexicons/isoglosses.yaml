@@ -8,7 +8,8 @@
 # with:
 #   name         column stem, emitted as `phon:<name>` (must be unique)
 #   kind         `pattern` (regex + exclude stoplist) or `digraph` (digraph set)
-#   dialects     lexicon keys the isogloss diagnoses (documentation only)
+#   dialects     dialect_markers.yaml keys the isogloss diagnoses (documentation
+#                only; that file has no key for Warmia, Masuria or Podlasie)
 #   description   what the isogloss is and why it is operationalised this way
 #   source        dialectological attestation
 #   pattern       (kind: pattern) regex matched inside each lowercased token
@@ -21,9 +22,9 @@
 # so entries are spelled in lowercase and diacritics matter.
 #
 # Provenance: the two shipped isoglosses are the best-attested phonological
-# markers of the Masovian group, drawn from standard dialectological reference
-# material:
-#   - University of Warsaw dialectology compendium (dialektologia.uw.edu.pl):
+# markers of the Masovian group (mazurzenie is Lesser Polish too), drawn from
+# standard dialectological reference material:
+#   - University of Warsaw dialectology compendium (gwarypolskie.uw.edu.pl):
 #     mazurzenie and asynchroniczna wymowa spolglosek wargowych miekkich.
 #   - K. Nitsch, "Dialekty jezyka polskiego" (1923) -- mazurzenie as the
 #     defining Masovian/Lesser-Polish isogloss.
@@ -39,7 +40,7 @@ version: 1
 isoglosses:
   - name: soft_labial_cluster
     kind: pattern
-    dialects: [kurpie]
+    dialects: [kurpie, masovia]
     description: >-
       Asynchronous soft-labial clusters: dialectal pi/bi/wi/mi realised as
       psi/bzi/wzi/mni (piwo -> psiwo, kobieta -> kobzieta, bialy -> bzialy).
@@ -47,8 +48,8 @@ isoglosses:
       words that contain the same letter sequences (mnie, psie, wziac, ...),
       without which the pattern would fire on ordinary Polish.
     source: >-
-      Chetnik, "Kurpie" (1924); dialektologia.uw.edu.pl
-      (asynchroniczna wymowa spolglosek wargowych miekkich).
+      Chetnik, "Kurpie" (1924); University of Warsaw compendium,
+      https://gwarypolskie.uw.edu.pl/indexdadd.html?option=com_content&task=view&id=506
     pattern: "psi|bzi|wzi|mni"
     exclude:
       # psi- : standard 'canine/dog' adjective and its derivations
@@ -122,13 +123,48 @@ isoglosses:
       - ziemniakach
       - ziemniakiem
       - ziemniakom
+      # The same words after mazurzenie, kaszubienie or final -ch as -k. Left out
+      # are mniska and psik, which are also the reflexes of miska and pik.
+      - wziąwsy
+      - wziąc
+      - wzięce
+      - mniejsy
+      - mniejsa
+      - mniejse
+      - mniejsą
+      - mniejszyk
+      - mniejsych
+      - mniejsyk
+      - mniejsym
+      - mniejszosci
+      - mniejsości
+      - mniejsosci
+      - mniejszosc
+      - mniejsość
+      - mniejsosc
+      - mnik
+      - mniemac
+      - wspomniec
+      - przypomniec
+      - zapomniec
+      - zemniak
+      - zemniaki
+      - zemniaka
+      - zemniaków
+      - zemniakami
+      - ziemniakak
+      - zemniakach
+      - zemniakak
+      - zemniakiem
+      - zemniakom
 
   - name: sibilant_digraph
     kind: digraph
-    dialects: [kurpie, masovia]
+    dialects: [kurpie, masovia, podhale, silesia]
     description: >-
       Rate of the standard sibilant digraphs cz/sz/ż/dż. This is the *negative*
-      diagnostic for mazurzenie (the Masovian merger cz/sz/ż/dż -> c/s/z/dz):
+      diagnostic for mazurzenie (the Masovian and Lesser-Polish merger
+      cz/sz/ż/dż -> c/s/z/dz, also found in northern Silesia):
       mazurzenie deletes these digraphs, so a conspicuously LOW rate marks the
       merger. There is no positive string for mazurzenie -- the merged forms are
       plain c/s/z, indistinguishable from ordinary standard Polish -- so this
@@ -136,6 +172,6 @@ isoglosses:
       absence is the signal. rz is deliberately excluded: it survives mazurzenie
       and so is not diagnostic of it.
     source: >-
-      Nitsch, "Dialekty języka polskiego" (1923); dialektologia.uw.edu.pl
-      (mazurzenie).
+      Nitsch, "Dialekty języka polskiego" (1923); University of Warsaw
+      compendium, https://gwarypolskie.uw.edu.pl/indexf8d5.html?option=com_content&task=view&id=176
     digraphs: [cz, sz, ż, dż]

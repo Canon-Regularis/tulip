@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import combinations
+
 import numpy as np
 import pytest
 
@@ -12,6 +14,8 @@ from tulip.features.text.phonological_rules import (
     load_phonological_rules,
     normalize_to_standard,
 )
+from tulip.features.text.phonology import load_isoglosses
+from tulip.labels.taxonomy import family_for
 
 
 @pytest.fixture(scope="module")
@@ -26,12 +30,23 @@ def _rule(rules, name):
 class TestBundledRuleSet:
     def test_expected_rules_load(self, rules) -> None:
         names = {r.name for r in rules}
-        assert {"mazurzenie", "soft_labials", "silesian_final_ch", "kaszubienie"} <= names
+        assert names == {"mazurzenie", "kaszubienie", "soft_labials", "final_ch_to_k"}
 
     def test_merger_is_not_detectable_and_soft_labials_is(self, rules) -> None:
         assert _rule(rules, "mazurzenie").detectable is False
         assert _rule(rules, "kaszubienie").detectable is False
         assert _rule(rules, "soft_labials").detectable is True
+
+    def test_dialects_are_taxonomy_labels_of_the_listed_families(self, rules) -> None:
+        for rule in rules:
+            families = {family_for(dialect) for dialect in rule.dialects}
+            assert families == set(rule.families), rule.name
+
+    def test_warmia_does_not_have_mazurzenie(self, rules) -> None:
+        assert "warmia" not in _rule(rules, "mazurzenie").dialects
+
+    def test_spisz_does_not_harden_a_final_ch(self, rules) -> None:
+        assert "spisz" not in _rule(rules, "final_ch_to_k").dialects
 
 
 class TestForwardApplication:
@@ -51,9 +66,35 @@ class TestForwardApplication:
         assert soft.apply_token("ziemniak") == "ziemniak"
 
     def test_final_position_only(self, rules) -> None:
-        sil = _rule(rules, "silesian_final_ch")
-        assert sil.apply_token("dach") == "dak"  # final -ch
-        assert sil.apply_token("chleb") == "chleb"  # initial ch untouched
+        final = _rule(rules, "final_ch_to_k")
+        assert final.apply_token("dach") == "dak"  # final -ch
+        assert final.apply_token("chleb") == "chleb"  # initial ch untouched
+
+    @pytest.mark.parametrize(
+        ("standard", "dialectal"),
+        [
+            ("ściana", "scana"),
+            ("siedzieć", "sedzec"),
+            ("ziemia", "zemia"),
+            ("ciało", "cało"),
+            ("dzień", "dzeń"),
+            ("się", "sę"),
+            # Here the i is also the vowel, so dropping it would give "zma".
+            ("zima", "zima"),
+        ],
+    )
+    def test_kaszubienie_covers_every_spelling_of_a_soft_sibilant(
+        self, rules, standard: str, dialectal: str
+    ) -> None:
+        kaszubienie = _rule(rules, "kaszubienie")
+        assert kaszubienie.apply_token(standard) == dialectal
+        assert bool(kaszubienie.applicable_matches(standard)) == (standard != dialectal)
+
+    def test_kaszubienie_does_not_undo_soft_labials(self, rules) -> None:
+        dialectal = "psiasek bziały wziosna psies kobzieta"
+        assert apply_rules("piasek biały wiosna pies kobieta", rules=rules) == dialectal
+        # Text that is already dialectal keeps its soft labials too.
+        assert apply_rules(dialectal, rules=rules) == dialectal
 
 
 class TestReverseNormalisation:
@@ -85,6 +126,22 @@ class TestApplicableVsFired:
         assert maz.applicable_rate(["jeszcze"]) > 0
         assert maz.fired_rate(["jeszcze"]) == 0.0  # mergers never expose 'fired'
         assert maz.fired_rate(["jesce"]) == 0.0
+
+    def test_a_stoplisted_word_never_fires_after_other_sound_changes(self, rules) -> None:
+        # "ziemniak" is no soft labial, and neither is its Kashubian form "zemniak".
+        soft = _rule(rules, "soft_labials")
+        mergers = [rule for rule in rules if not rule.detectable]
+        # These are also the soft-labial forms of "miska" (bowl) and "pik" (spade).
+        ambiguous = {"mniska", "psik"}
+        assert ambiguous.isdisjoint(soft.exclude)
+        for size in range(1, len(mergers) + 1):
+            for changes in combinations(mergers, size):
+                for word in soft.exclude:
+                    form = apply_rules(word, rules=changes)
+                    if form in ambiguous:
+                        continue
+                    assert soft.fired_matches(form) == [], (word, form)
+                    assert soft.apply_token(form) == form, (word, form)
 
 
 class TestExtractor:
@@ -136,6 +193,10 @@ class TestGeneratorConsistency:
         engine_sources = {standard for standard, _ in maz.pairs}
         assert engine_sources == {"cz", "sz", "ż", "dż"}
 
+    def test_soft_labial_stoplist_matches_isoglosses(self, rules) -> None:
+        cluster = next(f for f in load_isoglosses() if f.name == "soft_labial_cluster")
+        assert cluster.exclude == _rule(rules, "soft_labials").exclude
+
 
 def test_apply_rules_module_helper() -> None:
     # The module-level forward helper round-trips through the bundled set.
@@ -176,6 +237,12 @@ class TestCustomRuleLoading:
         assert rule.applicable_matches("rzeka") == []
         assert rule.applicable_rate(["rzeka"]) == 0.0
 
+    def test_a_kept_cluster_is_neither_rewritten_nor_counted(self, tmp_path) -> None:
+        body = _VALID_RULE.replace("exclude: [rzeka]", "keep: [trz]")
+        rule = _write_rules(tmp_path, body)[0]
+        assert rule.apply_token("trzyrzy") == "trzyszy"  # only the free rz changes
+        assert rule.applicable_matches("trzyrzy") == ["rz"]
+
     def test_applicable_and_fired_rate_on_empty_tokens_are_zero(self, tmp_path) -> None:
         rule = _write_rules(tmp_path, _VALID_RULE)[0]
         assert rule.applicable_rate([]) == 0.0
@@ -204,6 +271,10 @@ class TestCustomRuleLoading:
             (
                 "version: 1\nrules:\n  - {name: r, map: {rz: sz}, exclude: nope}\n",
                 "'exclude' must be a list",
+            ),
+            (
+                "version: 1\nrules:\n  - {name: r, map: {rz: sz}, keep: nope}\n",
+                "'keep' must be a list",
             ),
         ],
     )

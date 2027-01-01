@@ -70,7 +70,7 @@ def test_only_detectable_rules_are_diagnosed(
     names = {d.rule for d in report.diagnostics}
     assert "soft_labials" in names  # detectable
     # Mergers cannot be positively detected, so they are not diagnosed.
-    assert names.isdisjoint({"mazurzenie", "kaszubienie", "silesian_final_ch"})
+    assert names.isdisjoint({"mazurzenie", "kaszubienie", "final_ch_to_k"})
 
 
 def test_present_absent_split_and_scope(
@@ -79,7 +79,7 @@ def test_present_absent_split_and_scope(
     report = isogloss_diagnostics(classifier, test_samples, min_support=2)
     soft = _find(report, "soft_labials")
 
-    assert soft.dialects == ("kurpie",)
+    assert soft.dialects == ("kurpie", "mazovia_proper", "warmia", "masuria")
     assert soft.n_present == 3  # the psiwo samples
     assert soft.n_absent == 2  # the piwo samples
     # The two podhale samples are out of scope, so they inflate neither group.

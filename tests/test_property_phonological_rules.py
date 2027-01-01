@@ -46,7 +46,8 @@ def _rewritten(rule: PhonologicalRule, word: str) -> str:
     """
     if word in rule.exclude:
         return word
-    pairs = sorted(rule.pairs, key=lambda pair: len(pair[0]), reverse=True)
+    kept = [(cluster, cluster) for cluster in rule.keep]
+    pairs = sorted([*rule.pairs, *kept], key=lambda pair: len(pair[0]), reverse=True)
     done, position = "", 0
     while position < len(word):
         for standard, dialectal in pairs:
@@ -62,7 +63,7 @@ def _rewritten(rule: PhonologicalRule, word: str) -> str:
 
 def words(rule: PhonologicalRule) -> st.SearchStrategy[str]:
     """Words likely to hold the clusters of ``rule``, whole or in part."""
-    clusters = {cluster for pair in rule.pairs for cluster in pair}
+    clusters = {cluster for pair in rule.pairs for cluster in pair} | rule.keep
     pieces = sorted(clusters | set("".join(clusters)) | {"a", "e"})
     listed = sorted(rule.exclude | {_undo(rule, word) for word in rule.exclude})
     return st.one_of(

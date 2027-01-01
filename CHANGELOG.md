@@ -8,8 +8,8 @@ Changelog, and the project follows Semantic Versioning.
 ### Added
 
 - A glossary of Polish dialect terms in the docs: the classification, the sound changes
-  in the shipped rules, and the Podhale markers. It says where a shipped rule differs from
-  the published descriptions.
+  in the shipped rules, and the Podhale markers. It says what each shipped rule
+  covers.
 - `/metrics` on the serving app shows what the model does, not only HTTP traffic:
   `tulip_predictions_total` by label, `tulip_abstentions_total`, and a
   `tulip_batch_size` histogram.
@@ -77,6 +77,10 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Changed
 
+- The phonological rule `silesian_final_ch` is now `final_ch_to_k`, because the change is
+  Lesser Polish and not Silesian. The `phonological_rules` feature column is renamed with
+  it. A saved model keeps the old rules as features until it is retrained. Explanations,
+  diagnostics and robustness runs use the new ones at once.
 - `tulip registry push` now needs `--spec`, a model-card spec, and `push_to_hub` and
   `hub_readme` need its `ModelCardSpec`. The Hub README gains the licence, the training
   datasets, the new sections, and a table of the recorded metrics. A spec without a
@@ -148,6 +152,13 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- The phonological rules list the dialects that the University of Warsaw guide gives:
+  `mazurzenie` loses Warmia and gains the rest of Lesser Poland and Silesia, and
+  `soft_labials` gains Mazovia, Warmia and Masuria, so `tulip isogloss-diagnostics` now
+  includes their samples for a regional model. `kaszubienie` also covers the
+  spellings `si`, `zi`, `ci` and `dzi` before a vowel. Standard words such as `ziemniak`
+  and `mniejszy` no longer count as soft labials once another sound change has altered
+  them.
 - The real-corpus runbook no longer puts per-sample and per-speaker results into the
   committed benchmark report. `tulip analyze --aggregates-only` now writes Markdown as
   well as JSON, and `tulip card benchmark --bias` refuses an analysis that lists single

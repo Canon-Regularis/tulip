@@ -10,9 +10,13 @@
 # is a list of entries, each with:
 #   name         stable identifier; emitted as `rule:<name>:applicable` and, for
 #                detectable rules, `rule:<name>:fired`
-#   families     dialect families (taxonomy DialectFamily values) the rule
-#                diagnoses -- used by dialect_intensity's per-family breakdown
-#   dialects     regional dialects the rule is attested in (documentation)
+#   families     dialect families (taxonomy DialectFamily values) of those
+#                dialects -- used by dialect_intensity's per-family breakdown and
+#                shown by the dialect_evidence explainer
+#   dialects     regional dialects (taxonomy RegionalDialect values) the rule is
+#                attested in -- isogloss_diagnostics picks its samples by them. A
+#                dialect is listed even when only part of its region has the
+#                change; the description then says which part
 #   detectable   true  -> the dialectal reflex is positively identifiable, so
 #                        `fired` is measurable and the reverse normaliser works;
 #                false -> a MERGER whose reflex collides with ordinary standard
@@ -25,7 +29,12 @@
 #   map          ordered standard -> dialectal grapheme substitutions (applied
 #                longest-source-first, so `dż` is consumed before the bare `ż`)
 #   exclude      lowercased whole-token stoplist of standard words whose letters
-#                collide with the rule's clusters; the rule never fires on them
+#                collide with the rule's clusters; the rule never fires on them.
+#                Each word is also listed in the forms the other rules give it,
+#                unless that form is also a real reflex
+#   keep         optional clusters the forward rewrite steps over, because they are
+#                another rule's reflex: kaszubienie must not turn the psi of
+#                psiasek (from piasek) into ps
 #   description  what the change is and how it is operationalised
 #   source       dialectological attestation
 #
@@ -34,27 +43,39 @@
 # here; the engine needs no code change.
 #
 # Provenance: University of Warsaw dialectology compendium
-# (dialektologia.uw.edu.pl); K. Nitsch, "Dialekty języka polskiego" (1923);
+# (gwarypolskie.uw.edu.pl); K. Nitsch, "Dialekty języka polskiego" (1923);
 # A. Chętnik, "Kurpie" (1924); F. Lorentz on Kashubian.
 
 version: 1
 
 rules:
   - name: mazurzenie
-    families: [masovian, lesser_polish]
-    dialects: [kurpie, mazovia_proper, warmia, masuria, podlasie, podhale]
+    families: [masovian, lesser_polish, silesian]
+    dialects:
+      - kurpie
+      - mazovia_proper
+      - masuria
+      - podlasie
+      - lesser_poland
+      - podhale
+      - spisz
+      - orawa
+      - silesia
     detectable: false
     where: anywhere
     description: >-
       The Masovian and Lesser-Polish merger of the hushing sibilants cz/sz/ż/dż
-      into the hissing c/s/z/dz (jeszcze -> jesce, czego -> cego). A merger: the
-      reflex is plain c/s/z, indistinguishable from ordinary standard Polish, so
-      mazurzenie cannot be positively detected. The diagnostic is the rate of the
-      standard digraphs -- their conspicuous absence marks the merger. rz is not
-      included: it survives mazurzenie and is not diagnostic of it.
+      into the hissing c/s/z/dz (jeszcze -> jesce, czego -> cego). In Podlasie
+      only the west has it, and in Silesia only the north. Warmia and Cieszyn
+      Silesia do not have it. A merger: the reflex is plain c/s/z,
+      indistinguishable from ordinary standard Polish, so mazurzenie cannot be
+      positively detected. The diagnostic is the rate of the standard digraphs
+      -- their conspicuous absence marks the merger. rz is not included: it
+      survives mazurzenie and is not diagnostic of it.
     source: >-
-      Nitsch, "Dialekty języka polskiego" (1923); dialektologia.uw.edu.pl
-      (mazurzenie).
+      Nitsch, "Dialekty języka polskiego" (1923); University of Warsaw
+      compendium, "Mazurzenie",
+      https://gwarypolskie.uw.edu.pl/indexf8d5.html?option=com_content&task=view&id=176
     map:
       dż: dz
       cz: c
@@ -64,18 +85,20 @@ rules:
 
   - name: soft_labials
     families: [masovian]
-    dialects: [kurpie]
+    dialects: [kurpie, mazovia_proper, warmia, masuria]
     detectable: true
     where: anywhere
     description: >-
-      Asynchronous soft labials: pi/bi/wi/mi realised as psi/bzi/wzi/mni
-      (piwo -> psiwo, kobieta -> kobzieta, biały -> bziały). Positively
-      detectable, but the target clusters also occur in common standard words
-      (mnie, psie, wziąć, ziemniak, ...), so the exclude stoplist is what turns
-      the pattern into real signal.
+      Asynchronous soft labials: pi/bi/wi/mi realised as psi/bzi/wzi/mni (piwo
+      -> psiwo, kobieta -> kobzieta, biały -> bziały). Common in Kurpie and in
+      farther Mazovia (Mazowsze dalsze); possible in Warmia and Masuria, beside
+      other pronunciations. Positively detectable, but the target clusters also
+      occur in common standard words (mnie, psie, wziąć, ziemniak, ...), so the
+      exclude stoplist is what turns the pattern into real signal.
     source: >-
-      Chętnik, "Kurpie" (1924); dialektologia.uw.edu.pl (asynchroniczna wymowa
-      spółgłosek wargowych miękkich).
+      Chętnik, "Kurpie" (1924); University of Warsaw compendium,
+      "Charakterystyka dialektu mazowieckiego",
+      https://gwarypolskie.uw.edu.pl/indexdadd.html?option=com_content&task=view&id=506
     map:
       pi: psi
       bi: bzi
@@ -149,20 +172,57 @@ rules:
       - ziemniakach
       - ziemniakiem
       - ziemniakom
+      # The same words after mazurzenie, kaszubienie or final -ch as -k. Left out
+      # are mniska and psik, which are also the reflexes of miska and pik.
+      - wziąwsy
+      - wziąc
+      - wzięce
+      - mniejsy
+      - mniejsa
+      - mniejse
+      - mniejsą
+      - mniejszyk
+      - mniejsych
+      - mniejsyk
+      - mniejsym
+      - mniejszosci
+      - mniejsości
+      - mniejsosci
+      - mniejszosc
+      - mniejsość
+      - mniejsosc
+      - mnik
+      - mniemac
+      - wspomniec
+      - przypomniec
+      - zapomniec
+      - zemniak
+      - zemniaki
+      - zemniaka
+      - zemniaków
+      - zemniakami
+      - ziemniakak
+      - zemniakach
+      - zemniakak
+      - zemniakiem
+      - zemniakom
 
-  - name: silesian_final_ch
-    families: [silesian]
-    dialects: [silesia, cieszyn_silesia]
+  - name: final_ch_to_k
+    families: [lesser_polish]
+    dialects: [lesser_poland, podhale, orawa]
     detectable: false
     where: final
     description: >-
-      Silesian word-final -ch hardened to -k (na nogach -> na nogak, dach ->
-      dak). Not positively detectable: standard Polish is full of legitimate
-      word-final -k (rok, bok), so a final -k cannot confirm the shift. The
-      diagnostic is the rate of standard word-final -ch; a low rate alongside
-      Silesian markers indicates the change.
+      Lesser Polish word-final -ch hardened to -k (na nogach -> na nogak, dach ->
+      dak). Podhale has it at the end of any word; elsewhere it is mostly limited
+      to grammatical endings (na nogak, but dach). Spisz mostly has -f instead, and
+      Silesian traditionally keeps -ch. Not positively detectable: standard
+      Polish is full of legitimate word-final -k (rok, bok), so a final -k cannot
+      confirm the shift. The diagnostic is the rate of standard word-final -ch; a
+      low rate alongside Lesser Polish markers indicates the change.
     source: >-
-      dialektologia.uw.edu.pl (dialekt śląski).
+      University of Warsaw compendium, "Przejście wygłosowego -ch > -k",
+      https://gwarypolskie.uw.edu.pl/index96f6.html?option=com_content&task=view&id=138&Itemid=58
     map:
       ch: k
     exclude: []
@@ -174,14 +234,48 @@ rules:
     where: anywhere
     description: >-
       Kashubian "kaszubienie": the soft sibilants ś/ź/ć/dź hardened to plain
-      s/z/c/dz. Like mazurzenie a merger whose reflex collides with standard
-      s/z/c, so it cannot be positively detected; the diagnostic is the rate of
-      the standard soft sibilants.
+      s/z/c/dz (ściana -> scana, siedzieć -> sedzec). Before a vowel Polish spells
+      them si/zi/ci/dzi, where the i only marks softness and goes too (ziemia ->
+      zemia). Words such as zima are left out: there the i is also the vowel, so it
+      cannot simply be dropped. Like mazurzenie a merger whose reflex collides with
+      standard s/z/c, so it cannot be positively detected; the diagnostic is the
+      rate of the standard soft sibilants.
     source: >-
-      Lorentz, "Gramatyka pomorska"; dialektologia.uw.edu.pl (kaszubszczyzna).
+      Lorentz, "Gramatyka pomorska"; University of Warsaw compendium,
+      "Mazurzenie" (on kaszubienie),
+      https://gwarypolskie.uw.edu.pl/indexf8d5.html?option=com_content&task=view&id=176
     map:
       dź: dz
       ć: c
       ś: s
       ź: z
+      dzia: dza
+      dzią: dzą
+      dzie: dze
+      dzię: dzę
+      dzio: dzo
+      dzió: dzó
+      dziu: dzu
+      cia: ca
+      cią: cą
+      cie: ce
+      cię: cę
+      cio: co
+      ció: có
+      ciu: cu
+      sia: sa
+      sią: są
+      sie: se
+      się: sę
+      sio: so
+      sió: só
+      siu: su
+      zia: za
+      zią: zą
+      zie: ze
+      zię: zę
+      zio: zo
+      zió: zó
+      ziu: zu
+    keep: [psi, bzi, wzi]
     exclude: []
