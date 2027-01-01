@@ -27,6 +27,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from tulip import __version__
+from tulip.cli._panels import PanelGroup
 from tulip.core.exceptions import ConfigurationError, TulipError
 from tulip.utils.logging import configure_logging
 
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 
 app = typer.Typer(
     name="tulip",
+    cls=PanelGroup,
     help="Polish dialect detection from text, transcribed speech, and audio.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},

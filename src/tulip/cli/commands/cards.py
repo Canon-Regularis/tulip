@@ -222,11 +222,11 @@ def card_datasheet(
 
     Composes the corpus's catalog metadata, its split/speaker/class distributions
     at every taxonomy level, its geographic and demographic composition, and the
-    prose fields in ``--spec`` into one byte-stable document. For a benchmark that
-    merges corpora, render one datasheet per source corpus with ``--source``, so
+    prose fields in `--spec` into one byte-stable document. For a benchmark that
+    merges corpora, render one datasheet per source corpus with `--source`, so
     each counts only its own speakers and samples. A spec that still has TODO
     placeholders is refused, so placeholder text is never published by accident;
-    ``--allow-placeholders`` renders it anyway as a marked draft.
+    `--allow-placeholders` renders it anyway as a marked draft.
     """
     from tulip.data.splitting import load_splits
     from tulip.evaluation.datasheet import datasheet, load_datasheet_spec
@@ -288,12 +288,12 @@ def card_benchmark(
 ) -> None:
     """Assemble a paper-style benchmark report from a board plus optional datasheets.
 
-    Composes the label hierarchy, the protocol, the committed ``leaderboard.md`` and
-    ``significance-*.md`` from ``board_dir``, and any supplied datasheet/bias
-    sections into one byte-stable document (the seed for ``docs/benchmark.md``).
-    Pass ``--datasheet`` once per corpus the benchmark uses. A datasheet rendered
-    as a draft (``card datasheet --allow-placeholders``) is refused unless this
-    command gets ``--allow-placeholders`` too. A bias analysis that lists single
+    Composes the label hierarchy, the protocol, the committed `leaderboard.md` and
+    `significance-*.md` from `board_dir`, and any supplied datasheet/bias
+    sections into one byte-stable document (the seed for `docs/benchmark.md`).
+    Pass `--datasheet` once per corpus the benchmark uses. A datasheet rendered
+    as a draft (`card datasheet --allow-placeholders`) is refused unless this
+    command gets `--allow-placeholders` too. A bias analysis that lists single
     samples or named speakers is always refused.
     """
     from tulip.evaluation.benchmark_report import DEFAULT_TITLE, benchmark_report
@@ -334,10 +334,10 @@ def card_model(
 ) -> None:
     """Render a model card from a saved model's metadata and its evaluation reports.
 
-    ``--spec`` adds what no artifact records: the licence, the intended use, the
+    `--spec` adds what no artifact records: the licence, the intended use, the
     training and evaluation data, and the limitations. Without it the card says
     that they are not documented. A spec that still has TODO placeholders is
-    refused; ``--allow-placeholders`` renders it as a marked draft.
+    refused; `--allow-placeholders` renders it as a marked draft.
 
     Reports are read from disk rather than from the model artifact: `save_model`
     deliberately does not embed metrics, so the card pairs `metadata.json` with
@@ -389,12 +389,12 @@ def card_report(
 ) -> None:
     """Render a report in which every number is read from a committed aggregate.
 
-    The template declares its sources (directories under ``benchmarks/``) in front
+    The template declares its sources (directories under `benchmarks/`) in front
     matter and quotes numbers only through markers, so rendering again after a
     board is regenerated quotes the new figures. A number typed into the prose,
     or a marker that does not resolve, fails the command with every problem
     listed. The rendered report opens with a comment naming each file it read and
-    that file's digest, and ``--check --out FILE`` fails when FILE is not the
+    that file's digest, and `--check --out FILE` fails when FILE is not the
     current render, so a stale copy cannot go unnoticed.
     """
     from tulip.core.exceptions import ConfigurationError, DataError

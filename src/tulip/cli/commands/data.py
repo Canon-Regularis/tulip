@@ -302,8 +302,8 @@ def data_transcribe(
     Whisper transcript as its text, keeps its labels and audio path, and the
     result is written as a manifest the text pipeline trains on directly.
 
-    Name the corpus as a file or folder, or with ``--dataset`` as a registered
-    corpus under ``--root``. The second reads layouts that are not a manifest,
+    Name the corpus as a file or folder, or with `--dataset` as a registered
+    corpus under `--root`. The second reads layouts that are not a manifest,
     such as a Common Voice release.
     """
     from tulip.core.exceptions import ConfigurationError, DataError

@@ -1,9 +1,10 @@
 # API Reference
 
-These pages are generated from the source docstrings with
-[mkdocstrings](https://mkdocstrings.github.io/). They always match the code in the
-working tree. Each page shows the public objects a subsystem re-exports from its
-package `__init__`.
+The Python pages are generated from the source docstrings with
+[mkdocstrings](https://mkdocstrings.github.io/). Each one shows the public objects a
+subsystem re-exports from its package `__init__`. The [CLI reference](cli.md) is built
+from the command line itself and lists every `tulip` command and flag. Both always
+match the code in the working tree.
 
 ## The subsystems
 

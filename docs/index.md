@@ -64,6 +64,8 @@ including what is known about the speakers' consent. How to get the data is unde
   metrics.
 - **[Glossary](glossary.md).** Plain definitions of the dialect terms used in these
   docs.
+- **[CLI reference](reference/cli.md).** Every `tulip` command with its arguments
+  and options.
 - **[API Reference](reference/index.md).** Generated docs for the public Python
   API.
 

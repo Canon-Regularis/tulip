@@ -74,6 +74,10 @@ Changelog, and the project follows Semantic Versioning.
 - The technical report template quotes the interval or the cross-validation range
   beside its headline scores and explains how to read both, and the runbook has the
   steps that produce them.
+- A CLI reference page in the docs, with every command, argument and option. It is
+  built from the command line itself, so it always matches the code. `tulip --help` now
+  groups the commands into panels such as Workflow, Explainability and Deployment, and
+  no help text shows double backticks any more.
 
 ### Changed
 

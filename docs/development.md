@@ -120,6 +120,14 @@ the documented layout (see `BigosLoader`).
 **An explainer.** Register in `EXPLAINERS` (`tulip/explain/registry.py`).
 Implement `explain(pipeline, raw_input, **kwargs) -> Explanation`.
 
+**A command.** Add it to the module in `tulip/cli/commands/` that fits, or to a new
+one imported in `tulip/cli/app.py`. A new top-level command also needs a place in
+`PANELS` (`tulip/cli/_panels.py`), which groups `tulip --help` and the
+[CLI reference](reference/cli.md). Write its help in plain text, with single
+backticks around code. Other markup, such as bold or links, does not show correctly in
+both places. The reference page is built from that help during the docs build, so there
+is nothing else to write. `mkdocs serve` shows changed help after a restart.
+
 Each addition ships with tests under `tests/`. File names are flat and
 area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
 `pytest.importorskip`.

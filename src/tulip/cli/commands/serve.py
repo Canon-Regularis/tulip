@@ -27,11 +27,11 @@ def serve(
     run any code it contains.
 
     Guards (auth, rate limit, concurrency, body-size, batch and text-length caps,
-    CORS, security headers) are read from ``TULIP_SERVE_*`` environment variables.
-    Behind a reverse proxy, set ``FORWARDED_ALLOW_IPS`` to the proxy's address, or
+    CORS, security headers) are read from `TULIP_SERVE_*` environment variables.
+    Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address, or
     all its clients share one rate limit.
-    With ``--registry`` the MODEL argument is a registry reference and the
-    response carries ``X-Model-Version`` / ``X-Model-Digest``. The stored files
+    With `--registry` the MODEL argument is a registry reference and the
+    response carries `X-Model-Version` / `X-Model-Digest`. The stored files
     are hashed first, and serving is refused if they no longer match the
     registered digest.
     """

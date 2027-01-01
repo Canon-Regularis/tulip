@@ -43,12 +43,12 @@ def leaderboard(
 ) -> None:
     """Regenerate the reproducible leaderboard for a whole suite of configs.
 
-    ``leaderboard.md`` and ``provenance.json`` are deterministic: the same seeds
+    `leaderboard.md` and `provenance.json` are deterministic: the same seeds
     reproduce them byte for byte, which is what makes the committed artifact an
-    auditable benchmark rather than a snapshot. ``--tracks`` reads a multi-track
+    auditable benchmark rather than a snapshot. `--tracks` reads a multi-track
     suite instead: it writes one ranking per modality (text, audio, transcribed
-    speech) to ``leaderboard-tracks.md``, and a full board per track under
-    ``<suite>/<track>/`` with the same artifacts and guarantees.
+    speech) to `leaderboard-tracks.md`, and a full board per track under
+    `<suite>/<track>/` with the same artifacts and guarantees.
     """
     if tracks:
         _run_tracked_leaderboard(
@@ -117,13 +117,13 @@ def efficiency(
     data: Path = typer.Argument(..., help="Samples to time predictions over."),
     model: str = typer.Option("model", "--model", help="Model name recorded on the record."),
     repeats: int = typer.Option(3, "--repeats", min=1, help="Timed passes; the median is kept."),
-    out: Path | None = typer.Option(None, "--out", help="Write the record JSON here (excluded)."),
+    out: Path | None = typer.Option(None, "--out", help="Also write the record JSON here."),
     json_output: bool = typer.Option(False, "--json", help="Emit the record as JSON."),
 ) -> None:
     """Measure a saved model's inference latency, size, and parameter count.
 
-    These numbers are machine dependent, so the record is an excluded artifact:
-    it never feeds the byte-stable leaderboard or provenance.
+    These numbers depend on the machine, so they are never part of the leaderboard
+    or its provenance.
     """
     from tulip.data import read_samples
     from tulip.evaluation.efficiency import measure_efficiency, write_efficiency
@@ -168,12 +168,12 @@ def repro_verify(
 ) -> None:
     """Regenerate a suite and fail if it no longer matches the committed board.
 
-    Byte-compares every committed artifact except ``leaderboard.json`` (which
+    Byte-compares every committed artifact except `leaderboard.json` (which
     carries wall-clock timings). Exits non-zero on any drift, so CI catches a
     hidden nondeterminism, a moved generator default, an environment shift, or a
-    silent metric regression instead of shipping it. With ``--tracks`` it reads a
+    silent metric regression instead of shipping it. With `--tracks` it reads a
     multi-track suite and checks the combined ranking and every track's board,
-    skipping each ``leaderboard.json`` the same way.
+    skipping each `leaderboard.json` the same way.
     """
     import tempfile
 
@@ -197,12 +197,12 @@ def repro_from_scratch(
 ) -> None:
     """Reproduce the committed board in full isolation, then match it byte-for-byte.
 
-    Stronger than ``repro verify``: every build artifact (splits, trained models)
+    Stronger than `repro verify`: every build artifact (splits, trained models)
     is redirected into a throwaway directory too, so the run reads and writes
     nothing outside it. This proves the committed board depends only on the
     committed source, exactly as a fresh checkout in a clean container does, and
     is the command the Dockerfile runs. Byte-exact matching is platform sensitive,
-    so run it on the platform that produced the committed board. ``--tracks``
+    so run it on the platform that produced the committed board. `--tracks`
     reproduces a multi-track suite the same way.
     """
     import tempfile
@@ -238,10 +238,10 @@ def repro_verify_lock(
 
     The reproducibility check for a benchmark whose corpus cannot be
     redistributed: the split fingerprint is committed but the raw data is not. A
-    build writes its lock as ``split_lock.json``; a suite with several configs
-    commits each one under its config's name (``split_lock-<config name>.json``),
+    build writes its lock as `split_lock.json`; a suite with several configs
+    commits each one under its config's name (`split_lock-<config name>.json`),
     and any name works here. This rebuilds the speaker-disjoint split from the local
-    ``data/raw`` and confirms it reproduces the committed fingerprint, so the exact
+    `data/raw` and confirms it reproduces the committed fingerprint, so the exact
     split behind the committed real numbers is verifiable while the data stays
     private. It fails loudly if the local data no longer produces that split.
     """

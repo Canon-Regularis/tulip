@@ -47,19 +47,19 @@ def analyze(
 ) -> None:
     """Analyse a saved per-sample predictions dump: selective prediction + errors.
 
-    Turns the ``predictions_test.json`` a training run leaves behind into an
+    Turns the `predictions_test.json` a training run leaves behind into an
     operator's diagnosis: a risk-coverage curve (accuracy at each coverage, AURC)
     and an error report (most-confused pairs, hardest mistakes, and per-slice
-    fairness metrics). ``--hierarchical`` adds partial credit for a family-correct
-    dialect miss; ``--power`` reports the smallest detectable accuracy gap;
-    ``--fairness`` reports the worst-versus-best subgroup gap per slice.
+    fairness metrics). `--hierarchical` adds partial credit for a family-correct
+    dialect miss; `--power` reports the smallest detectable accuracy gap;
+    `--fairness` reports the worst-versus-best subgroup gap per slice.
 
-    ``--aggregates-only`` keeps only corpus-level numbers, as Markdown or JSON: the
+    `--aggregates-only` keeps only corpus-level numbers, as Markdown or JSON: the
     hardest and least confident examples and the per-sample risk-coverage curve
     are dropped, per-speaker slices are dropped and the speaker disparity keeps
     its gap but not the speakers' names. The JSON's floats are rounded too, so
     it can sit beside a committed board. The Markdown can go into the benchmark
-    report with ``card benchmark --bias``.
+    report with `card benchmark --bias`.
     """
     from tulip.evaluation.error_analysis import error_report
     from tulip.evaluation.fairness import fairness_report
