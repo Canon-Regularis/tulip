@@ -90,14 +90,13 @@ def explain(
         "top_tfidf",
         "--method",
         "-m",
-        help="Explainer name (top_tfidf, lime, shap, nearest_examples).",
+        help="Explainer name, e.g. top_tfidf or lime. `tulip explainers list` shows them all.",
     ),
 ) -> None:
     """Explain one prediction: which features drove it, or its nearest neighbours.
 
-    The architecture contract lists ``explain`` as its own command group; it is
-    also reachable as ``predict --explain <method>``. This standalone form
-    classifies the input and renders only the explanation.
+    Shows the three most likely labels and the explanation. `predict --explain
+    <method>` adds the same explanation to the full prediction output.
     """
     classifier, raw, prediction = _load_and_predict(model_path, text, audio)
     _print_prediction(prediction, top_k=3)
@@ -117,7 +116,7 @@ def explain_global(
 ) -> None:
     """Summarise the dialectal evidence across a whole labelled corpus.
 
-    Where ``explain`` justifies one prediction, this rolls the marker and
+    Where `explain` justifies one prediction, this rolls the marker and
     isogloss evidence up over the corpus: which phenomena occur, which gold
     dialect their carriers belong to, and how concentrated that link is by
     class-conditional lift. A high-lift isogloss is one that genuinely separates

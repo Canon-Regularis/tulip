@@ -184,8 +184,9 @@ src/tulip/
 | `synthetic_audio` | n/a | generated dialect audio (fixture, not real speech) | generated in memory |
 
 Acquisition steps, the manifest format, and the synthetic corpora are in
-[Datasets](https://canon-regularis.github.io/tulip/datasets/). The full
-documentation, including the API reference, is at
+[Datasets](https://canon-regularis.github.io/tulip/datasets/). Every command and flag
+is in the [CLI reference](https://canon-regularis.github.io/tulip/reference/cli/). The
+full documentation, including the API reference, is at
 <https://canon-regularis.github.io/tulip/>. To build it locally, install the
 `docs` extra and run `mkdocs serve`.
 

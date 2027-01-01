@@ -411,38 +411,26 @@ marker lexicon. The lexicon-key to family reconciliation lives once in
 the root app from `cli/_context.py` and imports each command group from
 `cli/commands/` for its registration side effects. `cli/_context.py` owns the
 root app and the seven sub-apps, the consoles, the `_tulip_errors` boundary, and
-the shared render helpers. Each module under `cli/commands/` (data, training,
+the shared render helpers. `cli/_panels.py` holds the panels that group the
+commands in `tulip --help`. Each module under `cli/commands/` (data, training,
 leaderboard, analyze, registry, pipeline, predict, cards, serve, inspect) defines
 one cohesive command group and keeps its heavy imports function-local, so `tulip
---help` never pays for scikit-learn. Command groups: `data`
-(list/download/prepare/synthesize/synthesize-audio/transcribe/validate; `download
---audio` materialises clips for the loaders that support it, `transcribe` is the
-ASR bridge to a text manifest), `train`, `learning-curve`, `active-loop`
-(simulate acquire/label/retrain over the training split), `distill` (hard-label
-teacher-to-student distillation with an accuracy-versus-cost report),
-`isogloss-diagnostics` (accuracy with versus without each dialect marker),
-`evaluate`, `predict` (text arg or `--audio` path; `--json`; map export via
-`--map out.html`; inline explanations via `--explain <method>`), `explain`
-(standalone; the command group the contract lists), `explain-global`
-(corpus-level dialect-evidence roll-up ranked by class-conditional lift),
-`benchmark`, `leaderboard`
-(also emits significance; `--tracks` reads a multi-track suite, ranks each
-modality separately, and writes a full board per track), `efficiency` (latency/size/params, an excluded artifact),
-`analyze` (selective + error report from a saved
-`predictions_<split>.json`; `--hierarchical` adds family/dialect partial credit,
-`--power` the minimum detectable effect, `--fairness` the worst-versus-best
-subgroup gap, `--aggregates-only` leaves out every sample and speaker name so the
-result can be committed), `crossval`, `transfer`, `conformal`, `openset`
-(flag inputs unlike any known dialect), `acquire`
-(rank an unlabelled pool for annotation), `robustness`
-(score a model as its inputs are perturbed), `repro verify`
-(regenerate a suite and fail on drift from the committed board) and
-`repro from-scratch` (the same, but isolating every build output so the run
-depends only on committed source, as the Dockerfile does), `registry`
-(add/promote/rollback/ls/resolve/push), `card` (dataset/model), `selftrain`, `serve`.
-Discovery and metadata: `doctor` reports which components run now and what to
-install; `models list` / `features list` / `explainers list` show each registry
-with availability; `cite` prints BibTeX or APA. Rich tables for human output.
+--help` never pays for scikit-learn. The [CLI reference](reference/cli.md) lists
+every command and flag. Some behaviour spans commands or matters for the design:
+
+- `data transcribe` is the ASR bridge from an audio corpus to a text manifest.
+- `leaderboard` also emits significance. With `--tracks` it ranks each modality
+  separately and writes a full board per track.
+- `efficiency` measures latency and size, which depend on the machine, so its
+  record never enters a committed board.
+- `analyze --aggregates-only` leaves out every sample and speaker name, so the
+  result can be committed.
+- `repro verify` regenerates a suite and fails on drift from the committed board.
+  `repro from-scratch` does the same but isolates every build output, so the run
+  depends only on committed source, as in the Dockerfile.
+- `doctor` reports which components run now and what to install.
+
+Rich tables for human output.
 Redirected output is UTF-8 on every platform, and a redirected Markdown report is
 its exact text, with no wrapping. `PYTHONIOENCODING` can choose another encoding,
 except for the `card` commands, which always write UTF-8.

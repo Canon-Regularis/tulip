@@ -177,8 +177,8 @@ def crossval(
 
     Reports each metric's mean and the range holding the middle 95% of its fold
     scores, so a single lucky split cannot flatter the model. Folds are
-    speaker-disjoint. Repeat ``--model`` to compare models on the same folds.
-    ``--out`` also saves the scores as JSON, the committed aggregate a report quotes.
+    speaker-disjoint. Repeat `--model` to compare models on the same folds.
+    `--out` also saves the scores as JSON, the committed aggregate a report quotes.
     """
     from tulip.config import load_experiment_config
     from tulip.core.exceptions import ConfigurationError
@@ -227,8 +227,8 @@ def transfer(
     """Cross-corpus transfer: does the model learn dialect or corpus artifacts?
 
     Partitions the data by source corpus. By default runs leave-one-corpus-out
-    (train on the rest, test on the held-out corpus). With ``--matrix`` fills the
-    full train-corpus by test-corpus grid. ``--out`` also saves the scores as JSON,
+    (train on the rest, test on the held-out corpus). With `--matrix` fills the
+    full train-corpus by test-corpus grid. `--out` also saves the scores as JSON,
     the committed aggregate a report quotes.
     """
     from tulip.config import load_experiment_config
@@ -303,7 +303,7 @@ def conformal(
 
     Fits split conformal on the calibration split, then measures empirical
     coverage and mean set size on the test split. Coverage should meet the
-    ``1 - alpha`` target.
+    `1 - alpha` target.
     """
     from tulip.data import read_samples
     from tulip.pipeline import ConformalClassifier, DialectClassifier
@@ -365,7 +365,7 @@ def acquire(
 
     A model trained on a labeled seed set scores each unlabeled sample by an
     acquisition strategy, so a fixed annotation budget buys the most signal. The
-    dialect-aware ``intensity_gated`` strategy keeps budget off standard Polish
+    dialect-aware `intensity_gated` strategy keeps budget off standard Polish
     the model merely happens to be unsure about. Ranking only; labeling is a
     human step.
     """

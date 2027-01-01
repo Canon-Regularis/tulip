@@ -163,11 +163,11 @@ def registry_push(
     Commits the content-addressed artifact directory unchanged, plus a README
     rendered from the model card, as one commit that leaves only this version in
     the repository. The commit is tagged <name>-<version>, and the README's
-    usage snippet downloads that tag. ``--spec`` gives the README its licence,
+    usage snippet downloads that tag. `--spec` gives the README its licence,
     intended use, data and limitations, and a push without a licence, with a
     blank section, or with a TODO placeholder is refused. Credentials come from the huggingface_hub
     login or the HF_TOKEN environment variable; tulip never stores a token.
-    Needs the ``hf`` extra.
+    Needs the `hf` extra.
     """
     from rich.markup import escape
 
