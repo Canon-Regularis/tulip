@@ -5,10 +5,11 @@ Registers ``phonological_markers`` in
 
 The shipped ``dialect_keywords`` lexicon matches whole words only, so it cannot
 encode the sub-lexical sound-change markers that Polish dialectology treats as
-primary diagnostics: *asynchronous soft labials* (Kurpie ``pi/bi/wi/mi`` ->
-``psi/bzi/wzi/mni``) and *mazurzenie* (the Masovian merger ``cz/sz/ż/dż`` ->
-``c/s/z/dz``). This module detects those patterns at the character level and
-emits per-document rates the classifier can weigh.
+primary diagnostics: *asynchronous soft labials* (in Kurpie and farther
+Mazovia, ``pi/bi/wi/mi`` -> ``psi/bzi/wzi/mni``) and *mazurzenie* (the Masovian
+and Lesser-Polish merger ``cz/sz/ż/dż`` -> ``c/s/z/dz``). This module detects those
+patterns at the character level and emits per-document rates the classifier can
+weigh.
 
 Design:
     Each isogloss is a :class:`PhonologicalFeature`, a narrow ``Protocol`` with
@@ -36,7 +37,7 @@ Precision caveats to read before trusting either shipped feature:
   the *absence* of the standard digraphs: a mazurzenie text has conspicuously
   few ``cz sz ż dż``. The shipped :class:`DigraphRate` feature ``sibilant_digraph``
   therefore measures the rate of those standard digraphs and lets the classifier
-  learn that a LOW rate implies the Masovian merger. This module does not, and
+  learn that a LOW rate implies the merger. This module does not, and
   cannot, claim to positively "detect mazurzenie".
 
 A starter isogloss set ships as package data
@@ -152,7 +153,7 @@ class DigraphRate:
 
     Used for the *absence*-based operationalisation of mazurzenie: measuring the
     rate of the standard sibilant digraphs ``cz/sz/ż/dż`` lets a classifier learn
-    that a conspicuously LOW rate marks the Masovian merger. It does not detect
+    that a conspicuously LOW rate marks the merger. It does not detect
     mazurzenie positively: no positive string can, because the merger deletes
     the very digraphs it would key on.
 

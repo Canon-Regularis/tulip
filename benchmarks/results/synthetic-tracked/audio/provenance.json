@@ -38,7 +38,7 @@
     "inputs": {
       "benchmarks/configs/synthetic_audio_baseline.yaml": "4fe89e9f220b04b0127eaa988686df1d",
       "lexicon:dialect_markers.yaml": "a076c69d8d24b349fd2c432d228eefb2",
-      "lexicon:isoglosses.yaml": "23cffac8cc8c4c46acc0ca2fe15cf42d"
+      "lexicon:isoglosses.yaml": "0bf99ca9aedac9cb8793d3b9cd3228f5"
     },
     "key_dependencies": {
       "numpy": "2.5.1",

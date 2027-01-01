@@ -49,7 +49,7 @@ from tulip.features.text._tokenize import word_tokens
 from tulip.utils.logging import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
 __all__ = [
@@ -83,7 +83,8 @@ class PhonologicalRule:
     A rule rewrites standard graphemes to their dialectal reflex (:attr:`pairs`,
     standard -> dialectal, longest-source-first). It applies only inside tokens
     at :attr:`where`, and never on tokens listed in :attr:`exclude` (the standard
-    words whose letters collide with the rule's clusters).
+    words whose letters collide with the rule's clusters). The forward rewrite also
+    steps over the clusters in :attr:`keep`, which are another rule's reflexes.
 
     ``detectable`` splits the two dialectological cases: a positively
     identifiable change (soft labials) exposes a ``fired`` rate and a working
@@ -107,6 +108,8 @@ class PhonologicalRule:
     _reverse: Mapping[str, str]
     _standard_matcher: re.Pattern[str]
     _dialectal_matcher: re.Pattern[str]
+    # Has a default so that rules pickled before this field existed still work.
+    keep: frozenset[str] = frozenset()
 
     def applicable_rate(self, tokens: Sequence[str]) -> float:
         """Standard-environment occurrences per token (``0.0`` when no tokens)."""
@@ -124,7 +127,8 @@ class PhonologicalRule:
         """The standard-environment substrings this rule matches in ``token``."""
         if token in self.exclude:
             return []
-        return self._standard_matcher.findall(token)
+        found = self._standard_matcher.findall(token)
+        return [cluster for cluster in found if cluster not in self.keep]
 
     def fired_matches(self, token: str) -> list[str]:
         """The dialectal-reflex substrings in ``token`` (empty for a merger)."""
@@ -145,7 +149,8 @@ class PhonologicalRule:
     def _rewrite(self, token: str, matcher: re.Pattern[str], mapping: Mapping[str, str]) -> str:
         if token in self.exclude:
             return token
-        return matcher.sub(lambda match: mapping[match.group()], token)
+        # A cluster in ``keep`` is matched, so nothing inside it is, but not mapped.
+        return matcher.sub(lambda match: mapping.get(match.group(), match.group()), token)
 
 
 def load_phonological_rules(path: str | Path | None = None) -> tuple[PhonologicalRule, ...]:
@@ -156,8 +161,8 @@ def load_phonological_rules(path: str | Path | None = None) -> tuple[Phonologica
             mapping with an integer ``version`` and a non-empty ``rules`` list;
             each entry needs a unique ``name``, a ``map`` of standard -> dialectal
             substitutions, a ``where`` in ``{anywhere, initial, final}``, and a
-            boolean ``detectable``; ``families``/``dialects``/``exclude`` are
-            optional.
+            boolean ``detectable``; ``families``/``dialects``/``exclude``/``keep``
+            are optional.
 
     Returns:
         The rules in file order, each with its matchers compiled.
@@ -250,7 +255,8 @@ def _build_rule(entry: Mapping[str, Any], *, index: int, source: str) -> Phonolo
     if not isinstance(detectable, bool):
         raise ConfigurationError(f"{source}: rule {name!r} field 'detectable' must be a boolean")
     pairs = _coerce_map(entry.get("map"), name=name, source=source)
-    exclude = _coerce_exclude(entry.get("exclude", []), name=name, source=source)
+    exclude = _coerce_words(entry, "exclude", name=name, source=source)
+    keep = _coerce_words(entry, "keep", name=name, source=source)
     prefix, suffix = _ANCHORS[where]
     forward = dict(pairs)
     reverse = {dialectal: standard for standard, dialectal in pairs}
@@ -266,14 +272,15 @@ def _build_rule(entry: Mapping[str, Any], *, index: int, source: str) -> Phonolo
         attestation=str(entry.get("source", "")).strip(),
         _forward=forward,
         _reverse=reverse,
-        _standard_matcher=_alternation(forward, prefix, suffix),
+        _standard_matcher=_alternation({*forward, *keep}, prefix, suffix),
         _dialectal_matcher=_alternation(reverse, prefix, suffix),
+        keep=keep,
     )
 
 
-def _alternation(mapping: Mapping[str, str], prefix: str, suffix: str) -> re.Pattern[str]:
-    """Compile a longest-first alternation over ``mapping``'s keys, anchored."""
-    ordered = sorted(mapping, key=len, reverse=True)
+def _alternation(clusters: Iterable[str], prefix: str, suffix: str) -> re.Pattern[str]:
+    """Compile a longest-first alternation over ``clusters``, anchored."""
+    ordered = sorted(clusters, key=lambda cluster: (-len(cluster), cluster))
     body = "|".join(re.escape(key) for key in ordered)
     return re.compile(f"{prefix}(?:{body}){suffix}")
 
@@ -305,10 +312,13 @@ def _coerce_map(raw: Any, *, name: str, source: str) -> tuple[tuple[str, str], .
     return tuple(pairs)
 
 
-def _coerce_exclude(raw: Any, *, name: str, source: str) -> frozenset[str]:
-    """Validate an ``exclude`` stoplist into a lowercased frozenset."""
+def _coerce_words(
+    entry: Mapping[str, Any], field: str, *, name: str, source: str
+) -> frozenset[str]:
+    """Validate an optional word list, such as ``exclude``, into a lowercased frozenset."""
+    raw = entry.get(field, [])
     if not isinstance(raw, list):
-        raise ConfigurationError(f"{source}: rule {name!r} field 'exclude' must be a list")
+        raise ConfigurationError(f"{source}: rule {name!r} field {field!r} must be a list")
     cleaned = [item.strip().lower() for item in raw if isinstance(item, str) and item.strip()]
     return frozenset(cleaned)
 

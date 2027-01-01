@@ -87,8 +87,8 @@ replace a sound with one that is common in standard Polish too, so finding the n
 sound proves nothing. For those, tulip measures how often the standard spelling
 still appears. If it is rare or missing, the change may be present.
 
-Some of the shipped rules do not match the published descriptions fully. The
-entries below describe the dialects first and then say where the rule differs.
+The entries below describe the dialects first and then say what the rule covers. A
+rule lists a whole region even if only part of it has the change.
 
 ### Mazurzenie
 
@@ -100,11 +100,11 @@ The sounds *sz, ż, cz, dż* are said as *s, z, c, dz*: *jeszcze* → *jesce*,
 
 It is [found](https://gwarypolskie.uw.edu.pl/indexf8d5.html?option=com_content&task=view&id=176)
 in most of the Masovian area, in most of Lesser Poland, and in northern Silesia.
-That includes Kurpie, Masuria, and Podhale. Warmia and eastern Podlasie do not have
-it.
+That includes Kurpie, Masuria, Podhale, Spisz, and Orawa. Warmia and eastern
+Podlasie do not have it.
 
-**In tulip:** the rule lists Warmia and all of Podlasie, which is too broad, and
-does not list northern Silesia.
+**In tulip:** the rule lists all of Podlasie and Silesia, because tulip has no
+separate label for western Podlasie or northern Silesia.
 
 ### Soft labials
 
@@ -114,24 +114,26 @@ In standard Polish the consonants in *pi, bi, wi, mi* are soft. In these dialect
 the softness becomes a separate sound after the consonant: *piwo* → *psiwo*,
 *biały* → *bziały*, *miasto* → *mniasto*.
 
-It is common in Kurpie and often seen as typical of that region. It is
-[also found](https://gwarypolskie.uw.edu.pl/indexdadd.html?option=com_content&task=view&id=506)
-in Warmia, Masuria, and nearby areas.
+It is often seen as typical of Kurpie, but it is
+[just as common](https://gwarypolskie.uw.edu.pl/indexdadd.html?option=com_content&task=view&id=506)
+in farther Mazovia (*Mazowsze dalsze*). It can also be heard in Warmia, Masuria,
+and nearby areas.
 
 **In tulip:** the new spellings are easy to spot, so this rule finds the change
 directly. A list of standard words such as *mnie* and *ziemniak* prevents false
-matches. The rule lists only Kurpie.
+matches. The rule lists Kurpie, Mazovia, Warmia, and Masuria.
 
 ### Final -ch as -k
 
-Rule name: `silesian_final_ch`.
+Rule name: `final_ch_to_k`.
 
 A *-ch* at the end of a word is said as *-k*: *na nogach* → *na nogak*,
-*dach* → *dak*. Despite the rule name, this is a
+*dach* → *dak*. This is a
 [Lesser Polish change](https://gwarypolskie.uw.edu.pl/index96f6.html?option=com_content&task=view&id=138&Itemid=58).
 In [Podhale](https://gwarypolskie.uw.edu.pl/indexaed6.html?option=com_content&task=view&id=442&Itemid=18)
 it affects every final *-ch*. Over a wider area it affects mainly grammatical
-endings.
+endings. Spisz mostly has
+[*-f* instead](https://gwarypolskie.uw.edu.pl/indexea9d.html?option=com_content&task=view&id=401).
 
 Silesian traditionally keeps *-ch*. It has
 [*na nogach* and *byłech*](https://gwarypolskie.uw.edu.pl/index23ce.html?option=com_content&task=view&id=854&Itemid=19)
@@ -142,8 +144,8 @@ The *-ch* in *byłech* is a
 [remnant of an old past tense](https://gwarypolskie.uw.edu.pl/index94f8.html?option=com_content&task=view&id=283&Itemid=58),
 the aorist.
 
-**In tulip:** the features and explanations count this rule under Silesian, which
-the published descriptions do not support. Read those results with care.
+**In tulip:** the rule changes every final *-ch*, as in Podhale. It lists Podhale,
+Orawa, and Lesser Poland, but not Spisz.
 
 ### Kaszubienie
 
@@ -156,8 +158,11 @@ The soft sounds *ś, ź, ć, dź* are
 of Kashubian. It mirrors mazurzenie: a different set of sounds merges into the same
 *s, z, c, dz*.
 
-**In tulip:** the rule looks only for the letters *ś, ź, ć, dź*. Polish also spells
-these sounds *si, zi, ci, dzi* before a vowel, and the rule does not count those.
+Before a vowel Polish spells these sounds *si, zi, ci, dzi*, as in *ziemia* →
+*zemia*.
+
+**In tulip:** the rule covers both spellings. It leaves out words such as *zima*,
+where the *i* is also the vowel and cannot simply be dropped.
 
 ## Podhale markers
 
