@@ -821,7 +821,8 @@ stay on joblib. Until a format is adopted, the only protection is to
 - Ruff: line length 100, rule set in `pyproject.toml`. Run
   `ruff format` + `ruff check` on your files before finishing.
 - Google-style docstrings on every public module/class/function. Explain
-  *why* where non-obvious. Do not narrate the code.
+  *why* where non-obvious. Do not narrate the code. Name other code with a Sphinx
+  role, which [the docs build turns into a link](development.md#naming-other-code-in-docstrings).
 - Logging via `tulip.utils.logging.get_logger(__name__)`. Never `print` in
   library code (CLI/serve output via rich/typer is fine). Log lines go to
   stderr; standard output is for a command's result.

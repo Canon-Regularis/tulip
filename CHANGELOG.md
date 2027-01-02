@@ -171,6 +171,10 @@ Changelog, and the project follows Semantic Versioning.
   spellings `si`, `zi`, `ci` and `dzi` before a vowel. Standard words such as `ziemniak`
   and `mniejszy` no longer count as soft labials once another sound change has altered
   them.
+- The reference pages no longer show raw Sphinx markup such as `:class:` in front of a
+  name. A name with an entry on a reference page is now a link to it. Many return
+  values no longer show a word such as `A` or `Every` from their description as their
+  name. The docs build fails if the markup comes back.
 - The real-corpus runbook no longer puts per-sample and per-speaker results into the
   committed benchmark report. `tulip analyze --aggregates-only` now writes Markdown as
   well as JSON, and `tulip card benchmark --bias` refuses an analysis that lists single
