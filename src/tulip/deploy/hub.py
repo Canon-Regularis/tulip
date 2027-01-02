@@ -274,14 +274,12 @@ def hub_readme(
     Raises:
         ConfigurationError: if ``spec`` is not complete enough to publish.
     """
-    from tulip._jsonio import read_json_object
     from tulip.evaluation.cards import model_card
-    from tulip.models.persistence import METADATA_FILENAME
+    from tulip.models.persistence import read_sidecar
 
     spec.require_publishable()
     revision = hub_tag(entry) if revision is None else revision
-    sidecar_path = artifact_dir / METADATA_FILENAME
-    sidecar = read_json_object(sidecar_path, what="artifact sidecar")
+    sidecar = read_sidecar(artifact_dir, what="artifact sidecar")
 
     stored = sidecar.get("metadata", {})
     is_dialect_classifier = isinstance(stored, dict) and stored.get("kind") == "DialectClassifier"

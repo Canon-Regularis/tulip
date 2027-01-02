@@ -128,9 +128,47 @@ backticks around code. Other markup, such as bold or links, does not show correc
 both places. The reference page is built from that help during the docs build, so there
 is nothing else to write. `mkdocs serve` shows changed help after a restart.
 
+**Document what you add.** A name is public once it has an entry in `docs/reference/`.
+`tests/test_public_api.py`, and `tests/test_docs_configuration.py` for config keys, fail
+until each of these is done. They say which file to change:
+
+- A name in the `__all__` of a public package needs a `:::` entry on a reference page.
+- A new entry, or a new name in `tulip` itself, goes into `tests/public_api.txt`.
+- A component name needs a place on the reference page of its kind.
+- A new config key goes into the example in `docs/reference/configuration.md` and the
+  docstring of its class.
+
 Each addition ships with tests under `tests/`. File names are flat and
 area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
 `pytest.importorskip`.
+
+## Deprecating something
+
+[Public API and deprecations](public-api.md) says what is public and how long a
+deprecation lasts. Nothing public goes, changes its name or breaks without these steps.
+
+1. Keep the old way working, and make it give a notice:
+    - **Python.** Call `warn_deprecated` from `tulip.utils.deprecation` first thing in the
+      old function or constructor, or where the old parameter turns out to be set. For a
+      class that saved models contain, keep the old name importable: unpickling does not
+      run the constructor.
+    - **A command.** Pass `deprecated=True` to `@app.command`, and say in its help what to
+      use instead. Also log `deprecation_message(...)` as a warning, because typer's own
+      message does not say what to use.
+    - **An option.** Start its help with `(deprecated, use --new)`, and log
+      `deprecation_message(...)` as a warning when it is set. Do not use `hidden=True`,
+      which also removes it from the CLI reference.
+    - **A config key or a component name.** Log `deprecation_message(...)` as a warning. A
+      `DeprecationWarning` would not reach people who run commands.
+    - **Anything else**, such as a `--json` field or an endpoint. The changelog is enough.
+2. Add it under "Deprecated" in `CHANGELOG.md`, with the replacement and the first release
+   without it.
+3. Test that the old way still works and gives the notice.
+4. When that release comes, remove it, take it out of the reference page and
+   `tests/public_api.txt`, and list it under "Removed" in the changelog.
+
+A change to a file that tulip reads back may need a higher format number. The
+[policy](public-api.md#files-tulip-writes) says when.
 
 ## Testing philosophy
 

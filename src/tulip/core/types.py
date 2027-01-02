@@ -17,7 +17,7 @@ from tulip.labels.taxonomy import DialectFamily, LabelLevel, family_for
 
 
 class TaskType(str, enum.Enum):
-    """Input modality of a classification task."""
+    """Input modality of a classification task: ``text`` or ``audio``."""
 
     TEXT = "text"
     AUDIO = "audio"
@@ -28,6 +28,13 @@ class DialectLabels(BaseModel):
 
     Any level may be missing; loaders fill in what their corpus provides.
     ``family`` is derived from ``dialect`` automatically when absent.
+
+    Attributes:
+        family: The dialect group, e.g. ``lesser_polish``.
+        dialect: The regional dialect, e.g. ``podhale``.
+        region: The region the corpus names.
+        village: The village the corpus names.
+        voivodeship: The administrative province.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -62,6 +69,15 @@ class Sample(BaseModel):
     is required for leakage-free (speaker-disjoint) train/test splitting;
     loaders should synthesise a stable surrogate ID when the corpus does not
     identify speakers.
+
+    Attributes:
+        id: Identifies the sample.
+        text: What was written or said.
+        audio_path: The recording.
+        speaker_id: Who wrote or said it.
+        labels: The gold labels.
+        source: The corpus the sample comes from.
+        metadata: Anything else the corpus records.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -82,7 +98,12 @@ class Sample(BaseModel):
 
 
 class ClassProbability(BaseModel):
-    """One class with its predicted probability."""
+    """One class with its predicted probability.
+
+    Attributes:
+        label: The class.
+        probability: Between 0 and 1.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -96,6 +117,12 @@ class Prediction(BaseModel):
     ``probabilities`` is always sorted by descending probability. ``label`` is
     ``None`` when the classifier abstained (uncertainty above the configured
     threshold), never silently absent.
+
+    Attributes:
+        label: The predicted class, or ``None``.
+        level: The label level the class belongs to.
+        probabilities: Every class with its probability.
+        abstained: Whether the classifier declined to give a label.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -126,7 +153,14 @@ class Prediction(BaseModel):
 
 
 class TokenAttribution(BaseModel):
-    """How strongly one token/feature pushed the prediction towards a class."""
+    """How strongly one token/feature pushed the prediction towards a class.
+
+    Attributes:
+        token: The token or feature.
+        weight: How strong the evidence is. From ``top_tfidf``, ``lime`` and ``shap`` it is
+            above 0 when it speaks for the class and below 0 when it speaks against.
+            ``attention`` and ``dialect_evidence`` do not relate it to the class.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -135,7 +169,14 @@ class TokenAttribution(BaseModel):
 
 
 class NeighborExample(BaseModel):
-    """A similar training example retrieved as supporting evidence."""
+    """A similar training example retrieved as supporting evidence.
+
+    Attributes:
+        sample_id: The example's ``Sample.id``.
+        label: Its gold label.
+        text: Its text, which ``nearest_examples`` may shorten.
+        similarity: How similar it is to the input; higher is closer.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -151,6 +192,13 @@ class Explanation(BaseModel):
     ``attributions`` covers token/feature-level evidence (SHAP, LIME, linear
     coefficients, attention); ``neighbors`` covers example-level evidence;
     ``details`` carries method-specific extras (e.g. attention matrices).
+
+    Attributes:
+        method: The explainer's name.
+        predicted_label: The class being explained.
+        attributions: Weighted tokens or features.
+        neighbors: Similar training examples.
+        details: Extras that depend on the method.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -168,7 +216,19 @@ class Explanation(BaseModel):
 
 
 class DatasetInfo(BaseModel):
-    """Static metadata describing a source corpus."""
+    """Static metadata describing a source corpus.
+
+    Attributes:
+        name: The corpus's registered name.
+        description: One or two sentences about it.
+        url: Where it comes from.
+        tier: From 1, dialect corpora with fine-grained geography, to 4, general
+            speech corpora with weak dialect labels.
+        tasks: What it can be used for.
+        contents: What it holds, e.g. audio or transcripts.
+        label_levels: The label levels it provides.
+        license: Its licence, as far as known.
+    """
 
     model_config = ConfigDict(frozen=True)
 

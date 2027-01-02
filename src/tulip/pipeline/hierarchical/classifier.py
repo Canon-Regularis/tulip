@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from tulip._jsonio import read_json_object
+from tulip._jsonio import read_json_object, require_known_format
 from tulip._serialize import write_sorted_json
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.core.types import Prediction, TaskType
@@ -66,6 +66,8 @@ _logger = get_logger(__name__)
 _ARTIFACT_KIND = "HierarchicalDialectClassifier"
 #: File name of the hierarchical sidecar written alongside the per-level dirs.
 _SIDECAR_NAME = "hierarchical.json"
+#: Format number of the sidecar; docs/public-api.md says when it goes up.
+_FORMAT_VERSION = 1
 
 __all__ = [
     "HierarchicalConfig",
@@ -251,7 +253,11 @@ class HierarchicalDialectClassifier:
         root.mkdir(parents=True, exist_ok=True)
         for level, classifier in self._classifiers.items():
             classifier.save(root / level.value)
-        sidecar = {"kind": _ARTIFACT_KIND, "config": self._config().model_dump(mode="json")}
+        sidecar = {
+            "format_version": _FORMAT_VERSION,
+            "kind": _ARTIFACT_KIND,
+            "config": self._config().model_dump(mode="json"),
+        }
         write_sorted_json(root / _SIDECAR_NAME, sidecar)
         _logger.info("saved hierarchical classifier (%d levels) to %s", len(self.levels), root)
         return root
@@ -290,6 +296,7 @@ class HierarchicalDialectClassifier:
                 f"artifact at {root} was not saved by HierarchicalDialectClassifier.save() "
                 f"(kind={raw.get('kind')!r})"
             )
+        require_known_format(raw, sidecar_path, what="hierarchical sidecar", known=_FORMAT_VERSION)
         try:
             config = HierarchicalConfig.model_validate(raw.get("config", {}))
         except ValidationError as exc:

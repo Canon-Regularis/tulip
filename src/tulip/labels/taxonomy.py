@@ -19,7 +19,11 @@ import enum
 
 
 class LabelLevel(str, enum.Enum):
-    """Granularity at which a classifier is trained and evaluated."""
+    """Granularity at which a classifier is trained and evaluated.
+
+    From coarse to fine: ``family``, ``dialect``, ``region`` and ``village``, plus the
+    administrative ``voivodeship``.
+    """
 
     FAMILY = "family"
     DIALECT = "dialect"
@@ -29,7 +33,11 @@ class LabelLevel(str, enum.Enum):
 
 
 class DialectFamily(str, enum.Enum):
-    """Major Polish dialect groups."""
+    """Major Polish dialect groups.
+
+    ``greater_polish``, ``lesser_polish``, ``masovian``, ``silesian``, ``kashubian``,
+    and ``standard`` for speech or text that is not dialectal.
+    """
 
     GREATER_POLISH = "greater_polish"
     LESSER_POLISH = "lesser_polish"
@@ -45,6 +53,7 @@ class RegionalDialect(str, enum.Enum):
     The set is intentionally extensible: corpora may carry labels outside this
     enum (as plain strings) and still flow through the pipeline. The enum
     captures the regions with dedicated resources and map geometry.
+    ``REGION_TO_FAMILY`` lists every value with its family.
     """
 
     KURPIE = "kurpie"

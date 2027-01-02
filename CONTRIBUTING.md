@@ -6,6 +6,8 @@ Thanks for considering a contribution! Everyone taking part follows the
 1. Read [docs/architecture.md](docs/architecture.md) (the module contract)
    and [docs/development.md](docs/development.md) for setup, commands, and
    worked examples of adding datasets, features, models, and explainers.
+   [docs/public-api.md](docs/public-api.md) says what is public. Deprecate it before
+   you remove or break it.
 2. Keep the conventions: registry-driven components, lazy optional imports
    (`tulip.utils.optional`), full type hints, Google-style docstrings,
    `TulipError` subclasses, seeded randomness, UTF-8 everywhere.

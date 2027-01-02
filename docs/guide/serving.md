@@ -66,8 +66,8 @@ show that the publisher can be trusted.
 | `POST` | `/predict/audio` | Classify an uploaded audio file. |
 | `GET` | `/metrics` | Prometheus [metrics](#metrics): requests, latency, predictions and abstentions. |
 
-Responses are [`Prediction`](../reference/pipeline.md) JSON: the label, the full
-probability distribution, top-k, and the abstention flag.
+Responses are [`Prediction`](../reference/core.md#tulip.core.types.Prediction) JSON: the
+label, the full probability distribution, top-k, and the abstention flag.
 
 ### Text
 
@@ -83,6 +83,12 @@ text request against an audio-only model is a `400`.
 
 ### Batch text
 
+```bash
+curl -X POST localhost:8000/predict/text/batch \
+  -H "content-type: application/json" \
+  -d '{"texts": ["Jo żech je z Katowic.", "Hej, baca się pyto."], "top_k": 3}'
+```
+
 The batch endpoint takes a list of texts. It returns a list of predictions in the
 same order. This amortises HTTP overhead over many short utterances. One text that
 is blank or over the length cap rejects the whole batch.
@@ -97,6 +103,19 @@ curl -X POST "localhost:8000/predict/audio?format=wav" \
 The upload suffix is checked against the accepted formats (`.wav`, `.mp3`,
 `.flac`, `.ogg`, `.m4a`, `.opus`). Decoding happens later. An undecodable upload
 is a `400`, not a server error.
+
+### Health
+
+`/health` returns these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `ok` |
+| `version` | The tulip version. |
+| `model_version`, `model_digest` | Which model is loaded. |
+| `task`, `target` | The input it takes and the label level it predicts. |
+| `classes`, `n_classes` | The labels it knows, and how many. |
+| `abstain_threshold`, `abstain_enabled` | The threshold below which it gives no label, and whether it has one. |
 
 ## Observability
 
@@ -390,5 +409,5 @@ from tulip.serve import create_app
 app = create_app("artifacts/synthetic-text/model")
 ```
 
-See [`tulip.serve`](../reference/index.md) for the request models and the
-endpoint contract.
+See [`create_app`](../reference/deploy.md#tulip.serve.create_app) for its parameters. The
+running service describes its requests and predictions at `/openapi.json`.

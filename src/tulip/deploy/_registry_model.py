@@ -27,8 +27,9 @@ if TYPE_CHECKING:
 
 __all__ = ["HubPublication", "RegistryEntry", "Stage", "artifact_digest"]
 
-#: Schema version of the on-disk index; bump on a breaking change.
-_INDEX_SCHEMA_VERSION = 1
+#: Schema version of the on-disk index. docs/public-api.md says when it goes up: also
+#: for a new field, because an older tulip would drop it when it saves the index.
+INDEX_SCHEMA_VERSION = 1
 #: The two files that make up a persisted artifact, hashed in this fixed order.
 _ARTIFACT_FILES = (MODEL_FILENAME, METADATA_FILENAME)
 
@@ -105,7 +106,7 @@ def artifact_digest(model_dir: Path | str) -> str:
 class _Index(BaseModel):
     """On-disk registry index (entries in registration order + promotion stacks)."""
 
-    schema_version: int = _INDEX_SCHEMA_VERSION
+    schema_version: int = INDEX_SCHEMA_VERSION
     entries: list[RegistryEntry] = Field(default_factory=list)
     history: dict[str, list[str]] = Field(default_factory=dict)
 

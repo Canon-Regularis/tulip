@@ -19,7 +19,12 @@ from tulip.labels.taxonomy import LabelLevel
 
 
 class ComponentConfig(BaseModel):
-    """A registry component reference: its canonical name plus constructor params."""
+    """A registry component reference: its canonical name plus constructor params.
+
+    Attributes:
+        name: The registered name. It is checked when the component is built.
+        params: Keyword arguments for the component; each component has its own.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -28,7 +33,19 @@ class ComponentConfig(BaseModel):
 
 
 class SplitConfig(BaseModel):
-    """Speaker-disjoint train/validation/test split proportions."""
+    """Speaker-disjoint train/validation/test split proportions.
+
+    Attributes:
+        train: Share of the data to train on, above 0 and below 1. The three shares
+            must add up to 1.
+        validation: Share for validation, at least 0 and below 1.
+        test: Share for testing, above 0 and below 1.
+        group_by: The sample field whose values never cross splits. Keep the default,
+            or scores are measured on speakers the model has already seen.
+        stratify_by: The label level whose mix each split should keep, or ``None`` to
+            ignore labels.
+        seed: Seed of the split.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -48,7 +65,16 @@ class SplitConfig(BaseModel):
 
 
 class DataConfig(BaseModel):
-    """Which corpora to use and how to prepare them."""
+    """Which corpora to use and how to prepare them.
+
+    Attributes:
+        datasets: The corpora, at least one.
+        root: The folder that holds one sub-folder per corpus.
+        clean: Whether to clean the text first.
+        deduplicate: Whether to drop samples whose text repeats or nearly repeats an
+            earlier one.
+        min_text_chars: Drop a text with fewer characters than this; 0 keeps all.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -60,7 +86,15 @@ class DataConfig(BaseModel):
 
 
 class TrainingConfig(BaseModel):
-    """Knobs shared across trainable models; model-specific ones go in model params."""
+    """Knobs shared across trainable models; model-specific ones go in model params.
+
+    Only the models that are fine-tuned read them, such as ``herbert``.
+
+    Attributes:
+        batch_size: Samples per training step, at least 1.
+        epochs: Passes over the training data, at least 1.
+        learning_rate: Step size of the optimiser, above 0.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -70,7 +104,25 @@ class TrainingConfig(BaseModel):
 
 
 class ExperimentConfig(BaseModel):
-    """A complete, reproducible experiment declaration."""
+    """A complete, reproducible experiment declaration.
+
+    Attributes:
+        name: Names the experiment and its folder under ``output_dir``.
+        seed: Seeds Python, NumPy and PyTorch when the run starts. Models that use
+            randomness also take their own ``seed`` in ``model.params``.
+        task: The input: ``text`` or ``audio``.
+        target: The label level to predict: ``family``, ``dialect``, ``region``,
+            ``village`` or ``voivodeship``.
+        data: The corpora and how to prepare them.
+        features: The feature extractors, joined into one matrix. Empty for a model
+            that reads raw text or audio itself.
+        model: The model.
+        training: Settings of the fine-tuned models.
+        split: The train, validation and test shares.
+        output_dir: The folder for everything the run writes.
+        abstain_threshold: Between 0 and 1. The model gives no label when its top
+            probability is below this. ``None`` means it always answers.
+    """
 
     model_config = ConfigDict(extra="forbid")
 

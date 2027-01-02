@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import joblib
 
-from tulip._jsonio import read_json_object
+from tulip._jsonio import read_json_object, require_known_format
 from tulip._serialize import sorted_json_text, tulip_version
 from tulip.core.exceptions import ConfigurationError, DataError
 from tulip.utils.logging import get_logger
@@ -39,7 +39,8 @@ logger = get_logger(__name__)
 MODEL_FILENAME = "model.joblib"
 #: File name of the JSON sidecar inside a model directory.
 METADATA_FILENAME = "metadata.json"
-#: Version of the on-disk artifact layout, recorded in the sidecar.
+#: Version of the on-disk artifact layout, recorded in the sidecar. docs/public-api.md
+#: says when it goes up.
 FORMAT_VERSION = 1
 
 __all__ = [
@@ -47,6 +48,7 @@ __all__ = [
     "METADATA_FILENAME",
     "MODEL_FILENAME",
     "load_model",
+    "read_sidecar",
     "save_model",
 ]
 
@@ -137,6 +139,32 @@ def save_model(model: Any, path: Path | str, metadata: Mapping[str, Any] | None 
     return target
 
 
+def read_sidecar(path: Path | str, *, what: str = "model sidecar") -> dict[str, Any]:
+    """Read a model directory's ``metadata.json`` without loading the model.
+
+    Everything that reads the sidecar goes through here, so a model in an unknown
+    format is refused when it is registered, published or described, and not only
+    when it is loaded.
+
+    Args:
+        path: The artifact directory.
+        what: A short noun for the sidecar, used in the error messages.
+
+    Returns:
+        The parsed sidecar.
+
+    Raises:
+        DataError: If the sidecar is missing, corrupt, or in a format this tulip
+            does not know.
+    """
+    sidecar_path = Path(path) / METADATA_FILENAME
+    if not sidecar_path.is_file():
+        raise DataError(f"{what} not found: {sidecar_path}")
+    sidecar = read_json_object(sidecar_path, what=what)
+    require_known_format(sidecar, sidecar_path, what=what, known=FORMAT_VERSION)
+    return sidecar
+
+
 def load_model(path: Path | str) -> tuple[Any, dict[str, Any]]:
     """Load a model artifact written by :func:`save_model`.
 
@@ -153,8 +181,8 @@ def load_model(path: Path | str) -> tuple[Any, dict[str, Any]]:
         (user metadata lives under its ``"metadata"`` key).
 
     Raises:
-        DataError: If the directory or either file is missing, or a file is
-            corrupt/unparseable.
+        DataError: If the directory or either file is missing, a file is
+            corrupt/unparseable, or the artifact is in an unknown format.
         MissingDependencyError: Propagated from unpickling when the model's
             library (e.g. xgboost) is not installed; not masked as corruption.
     """
@@ -167,7 +195,8 @@ def load_model(path: Path | str) -> tuple[Any, dict[str, Any]]:
     if missing:
         raise DataError(f"model artifact at {target} is incomplete: missing {', '.join(missing)}")
 
-    metadata = read_json_object(metadata_path, what="metadata sidecar")
+    # Before unpickling: a model in an unknown format must not run any code.
+    metadata = read_sidecar(target, what="metadata sidecar")
 
     try:
         model = joblib.load(model_path)
