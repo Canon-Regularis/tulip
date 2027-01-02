@@ -88,7 +88,8 @@ class SelfTrainResult:
             round, in order. Every entry is positive; the running total is
             non-decreasing and its sum equals ``len(pseudo_samples)``.
         classifier: The final classifier, fitted on the labeled seed set plus
-            all accumulated pseudo-labels. Ready to :meth:`predict`.
+            all accumulated pseudo-labels. Ready to
+            :meth:`~tulip.pipeline.DialectClassifier.predict`.
         pseudo_samples: Every pseudo-labeled :class:`Sample` created, each a
             fresh copy carrying ``metadata["pseudo_labeled"] = True``.
     """

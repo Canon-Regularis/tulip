@@ -173,9 +173,9 @@ def create_app(  # noqa: C901 - counts every endpoint defined inside it
     the text endpoints apply them before the classifier runs.
 
     Args:
-        model_path: Directory written by :meth:`DialectClassifier.save`. It is
-            unpickled, which can run code, so only serve models from a source
-            you trust.
+        model_path: Directory written by
+            :meth:`tulip.pipeline.DialectClassifier.save`. It is unpickled,
+            which can run code, so only serve models from a source you trust.
         model_version: Registry version of the model, surfaced as
             ``X-Model-Version`` when set (the serving layer resolves it).
         model_digest: Content digest of the artifact, surfaced as

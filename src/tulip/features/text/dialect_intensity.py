@@ -73,7 +73,7 @@ class DialectIntensityExtractor(DenseTextExtractor):
     ``1 - exp(-signal)`` in ``[0, 1)``, where ``signal`` fuses that scope's
     marker density and detectable-rule fired density:
 
-        ``signal = marker_weight * marker_density + fired_weight * fired_density``
+        signal = marker_weight * marker_density + fired_weight * fired_density
 
     ``marker_density`` is the fraction of tokens matching a dialect marker (of the
     family, or of any family for ``overall``); ``fired_density`` is the summed
