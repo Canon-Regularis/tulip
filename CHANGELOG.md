@@ -164,6 +164,11 @@ Changelog, and the project follows Semantic Versioning.
 
 ### Fixed
 
+- The serving app's `/docs` page shows the API again. With the default security headers
+  it was blank, because they block the files it loads. It now loads one exact version of
+  Swagger UI, checked against a checksum, under a policy that allows only those files.
+  `/redoc` was blank for the same reason and is gone, since it showed the same
+  description.
 - The phonological rules list the dialects that the University of Warsaw guide gives:
   `mazurzenie` loses Warmia and gains the rest of Lesser Poland and Silesia, and
   `soft_labials` gains Mazovia, Warmia and Masuria, so `tulip isogloss-diagnostics` now

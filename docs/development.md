@@ -258,6 +258,30 @@ CI gets the pinned image from AWS's or Google's mirror first, because Docker Hub
 how often GitHub's runners can pull (`.github/scripts/pull_base_images.py`). A local
 `docker build` pulls it from Docker Hub.
 
+### Swagger UI
+
+The service's `/docs` page loads Swagger UI from jsDelivr at the version in
+`src/tulip/serve/_api_docs.py`, and the browser checks each file against the checksum
+there. The version is not in `uv.lock`, so neither Dependabot nor the
+[vulnerability audit](#vulnerability-audit) watches it. Look at the
+[Swagger UI releases](https://github.com/swagger-api/swagger-ui/releases) now and then,
+and move to a newer one by hand:
+
+1. Compute the checksum of both files at the new version:
+
+    ```bash
+    version=5.36.0
+    for file in swagger-ui-bundle.js swagger-ui.css; do
+      echo "$file sha384-$(curl -sSf "https://cdn.jsdelivr.net/npm/swagger-ui-dist@$version/$file" \
+        | openssl dgst -sha384 -binary | openssl base64 -A)"
+    done
+    ```
+
+2. Change the version and both checksums in `_api_docs.py`.
+3. Start the service, open `/docs` in a browser, and send a request with "Try it out".
+   The tests do not use the network, so they cannot notice a wrong checksum. The
+   browser refuses such a file, and its console shows the checksum of the file it got.
+
 ### Pre-commit hooks
 
 The ruff and mypy hooks run the versions in `uv.lock`, the same as CI, whatever your
