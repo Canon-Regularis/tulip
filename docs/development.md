@@ -48,7 +48,7 @@ environment, Docker or the results of other jobs.
 Pull requests skip the slow tests, and run the heavy extras only at their
 [minimum versions](#minimum-versions). The `Extras` workflow
 (`.github/workflows/extras.yml`, job `extras`) covers them: every Monday, and on
-demand with `gh workflow run extras.yml`, it installs CPU torch plus the
+demand with `gh workflow run extras.yml`, it installs CPU torch plus the `docs`,
 `transformers`, `fasttext` and `umap` extras on top of the pull request set, on
 Python 3.12, and runs the whole suite, slow tests included. It sets `TULIP_FORBID_IMPORT_SKIPS=1`, which
 turns any `pytest.importorskip` skip into a failure, so a green run means those
@@ -141,6 +141,26 @@ until each of these is done. They say which file to change:
 Each addition ships with tests under `tests/`. File names are flat and
 area-prefixed, e.g. `test_models_*.py`. Optional-dependency tests guard with
 `pytest.importorskip`.
+
+## Naming other code in docstrings
+
+Write the name as a Sphinx role, such as `` :func:`load_model` ``. The docs build turns it
+into a link if the name has an entry on a reference page, and into plain code if it has
+none. Use `class`, `func`, `meth`, `attr`, `data`, `mod` or `exc`.
+
+- A name is looked up from where the docstring stands: first in the class, then in the
+  module with its imports, then in the packages above it. Any other name needs its full
+  path.
+- `` :func:`~tulip.data.deduplicate_samples` `` shows only the last part,
+  `deduplicate_samples`. Without the `~` the page shows the path as written.
+- The public path and the path of the module that defines the name both work.
+- In a `Raises:` section, write the name of the error as plain text, without a role. It
+  becomes a link by itself.
+
+`.github/scripts/docstring_markup.py` does the conversion. It also checks every page, so
+`mkdocs build --strict` fails when a page still shows Sphinx markup, for example an unknown
+role such as `` :ref:`glossary` ``. The pages themselves are Markdown: link to an entry
+there with `` [`load_model`](reference/models.md#tulip.models.load_model) ``.
 
 ## Deprecating something
 

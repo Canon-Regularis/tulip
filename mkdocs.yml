@@ -29,9 +29,11 @@ theme:
     - content.code.copy
     - toc.follow
 
-# Writes reference/cli.md during the build, so the page is not in docs/.
 hooks:
+  # Writes reference/cli.md during the build, so the page is not in docs/.
   - .github/scripts/cli_reference.py
+  # Warns about Sphinx markup that is still visible on a page.
+  - .github/scripts/docstring_markup.py
 
 plugins:
   - search
@@ -46,6 +48,9 @@ plugins:
             show_source: true
             show_root_heading: true
             members_order: source
+            # Turns the Sphinx markup in docstrings into links and code.
+            extensions:
+              - .github/scripts/docstring_markup.py
 
 markdown_extensions:
   - admonition

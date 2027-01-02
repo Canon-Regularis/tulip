@@ -90,10 +90,9 @@ class EvaluationReport(BaseModel):
     def summary_line(self) -> str:
         """Return a compact single-line summary suitable for logs.
 
-        Returns:
-            A line such as ``"nb/test: n=40 acc=0.8500 bacc=0.8421 f1_macro=0.8397
-            f1_weighted=0.8478 auc=0.9450"``; the ``model/split`` prefix appears
-            only when present in ``metadata``.
+        It looks like ``"nb/test: n=40 acc=0.8500 bacc=0.8421 f1_macro=0.8397
+        f1_weighted=0.8478 auc=0.9450"``. The ``model/split`` prefix appears only
+        when present in ``metadata``.
         """
         prefix_bits = [str(self.metadata[k]) for k in ("model", "split") if self.metadata.get(k)]
         prefix = "/".join(prefix_bits) + ": " if prefix_bits else ""

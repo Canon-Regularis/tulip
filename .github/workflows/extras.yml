@@ -46,9 +46,9 @@ jobs:
       # Linux bundles CUDA and is several GB. With torch already installed, the
       # transformers extra keeps it rather than fetching another build.
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      # The CI test job's extras plus the heavy ones it leaves out. speech and
+      # The CI test job's extras plus docs and the heavy ones it leaves out. speech and
       # anthropic are absent because no test needs them installed.
-      - run: pip install -e ".[dev,boosting,viz,explain,serve,hf,audio,transformers,fasttext,umap]"
+      - run: pip install -e ".[dev,boosting,viz,explain,serve,hf,audio,docs,transformers,fasttext,umap]"
       # No -m filter, so slow tests run too. A module-level importorskip fails at
       # collection; --continue-on-collection-errors keeps the rest of the run
       # going so one missing extra does not hide every other result. No -r flag:

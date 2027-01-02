@@ -47,8 +47,8 @@ class Classifier(Protocol):
     calibration layer so ``predict_proba`` is always available.
 
     Label contract: the pipeline layer always passes labels as strings
-    (:meth:`DialectClassifier.labelled_batch` stringifies them), so wrappers
-    may coerce ``y`` to ``str`` and expose string ``classes_``; code comparing
+    (:meth:`tulip.pipeline.DialectClassifier.labelled_batch` stringifies them), so
+    wrappers may coerce ``y`` to ``str`` and expose string ``classes_``; code comparing
     predictions against gold labels should compare as strings.
     """
 
