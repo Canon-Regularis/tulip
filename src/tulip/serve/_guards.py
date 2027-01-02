@@ -253,7 +253,13 @@ class ConcurrencyLimitMiddleware(_ScopedMiddleware):
 
 
 class SecurityHeadersMiddleware(_ScopedMiddleware):
-    """Add standard security headers to every response."""
+    """Add standard security headers to every response.
+
+    A response that already has a ``Content-Security-Policy`` keeps its own. Only
+    ``/docs`` does, because it loads two files from outside.
+    """
+
+    _POLICY_HEADER = b"content-security-policy"
 
     def __init__(self, app: Any, *, hsts: bool) -> None:
         super().__init__(app)
@@ -265,7 +271,7 @@ class SecurityHeadersMiddleware(_ScopedMiddleware):
             # so 'unsafe-inline' is required for it while every remote origin stays
             # blocked; JSON API responses are unaffected by CSP.
             (
-                b"content-security-policy",
+                self._POLICY_HEADER,
                 b"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
                 b"script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'",
             ),
@@ -278,7 +284,13 @@ class SecurityHeadersMiddleware(_ScopedMiddleware):
         async def send_with_headers(message: dict[str, Any]) -> None:
             if message["type"] == "http.response.start":
                 message = dict(message)
-                message["headers"] = list(message.get("headers", [])) + self._headers
+                headers = list(message.get("headers", []))
+                has_policy = any(name == self._POLICY_HEADER for name, _ in headers)
+                message["headers"] = headers + [
+                    (name, value)
+                    for name, value in self._headers
+                    if not (has_policy and name == self._POLICY_HEADER)
+                ]
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

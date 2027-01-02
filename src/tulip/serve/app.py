@@ -4,6 +4,7 @@
 exposes it over an observable, self-documenting API:
 
 * ``GET /``: a self-contained demo web page (see :mod:`tulip.serve._demo`).
+* ``GET /docs``: the API in a browser (see :mod:`tulip.serve._api_docs`).
 * ``GET /health``: liveness plus model identity and abstention config.
 * ``GET /metrics``: Prometheus text exposition (see :mod:`tulip.serve._metrics`).
 * ``POST /predict/text``: JSON body ``{"text": ..., "top_k": ...}``.
@@ -36,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tulip import __version__
 from tulip.core.exceptions import DataError
 from tulip.core.types import Prediction, TaskType
+from tulip.serve._api_docs import DOCS_CONTENT_SECURITY_POLICY, docs_page
 from tulip.serve._demo import demo_page
 from tulip.serve._guards import install_guards
 from tulip.serve._metrics import CONTENT_TYPE, MetricsRegistry
@@ -216,6 +218,9 @@ def create_app(  # noqa: C901 - counts every endpoint defined inside it
         title="tulip",
         description="Polish dialect detection service",
         version=__version__,
+        # FastAPI's own pages load scripts that the security headers block.
+        docs_url=None,
+        redoc_url=None,
     )
     # Endpoints close over `classifier` directly; only the path is state.
     app.state.model_path = str(model_path)
@@ -322,6 +327,14 @@ def create_app(  # noqa: C901 - counts every endpoint defined inside it
         return json_response(
             status_code=422,
             content={"detail": fastapi.encoders.jsonable_encoder(errors)},
+        )
+
+    @app.get("/docs", include_in_schema=False)
+    def api_docs() -> Any:
+        """Serve the page that shows the API description."""
+        policy = {"Content-Security-Policy": DOCS_CONTENT_SECURITY_POLICY}
+        return fastapi.responses.HTMLResponse(
+            docs_page(), headers=policy if settings.security_headers else None
         )
 
     @app.get(
