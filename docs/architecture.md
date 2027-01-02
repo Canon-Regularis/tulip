@@ -827,6 +827,8 @@ stay on joblib. Until a format is adopted, the only protection is to
 - Google-style docstrings on every public module/class/function. Explain
   *why* where non-obvious. Do not narrate the code. Name other code with a Sphinx
   role, which [the docs build turns into a link](development.md#naming-other-code-in-docstrings).
+  Under `Returns:`, only describe the value. Do not start with its type, or with a word
+  and a colon: the type comes from the signature.
 - Logging via `tulip.utils.logging.get_logger(__name__)`. Never `print` in
   library code (CLI/serve output via rich/typer is fine). Log lines go to
   stderr; standard output is for a command's result.
