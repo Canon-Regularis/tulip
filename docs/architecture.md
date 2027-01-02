@@ -626,7 +626,10 @@ headers. `GET /health` returns model identity, class count, and abstention confi
 latency from the middleware, and predictions per label, abstentions and batch
 sizes from the predict handlers. Labels come from the model's fixed class list,
 so the number of series stays bounded. `GET /` is a self-contained demo UI
-(inline SVG Poland map + probability bars). One HTTP middleware assigns/echoes an
+(inline SVG Poland map + probability bars). `GET /docs` shows the API description
+with Swagger UI. `serve/_api_docs.py` builds that page and its own
+`Content-Security-Policy` from the same constants, because it is the only page that
+loads files from outside. One HTTP middleware assigns/echoes an
 `X-Request-ID`, times each request (`X-Process-Time-Ms`), records the request
 metrics, and emits one structured log line per request.
 
@@ -635,7 +638,8 @@ metrics, and emits one structured log line per request.
 `ServeSettings.from_env()`. `serve/settings.py` reads `TULIP_SERVE_*` into a
 frozen model. `serve/_guards.py` provides one small ASGI middleware per concern
 (bearer auth, token-bucket rate limit, concurrency cap, a pre-buffer body-size
-ceiling that fixes the `/predict/audio` memory-exhaustion DoS, security headers)
+ceiling that fixes the `/predict/audio` memory-exhaustion DoS, security headers,
+which leave a policy that a response already has)
 plus Starlette's reused `CORSMiddleware`. `install_guards` adds them *inside* the
 observability middleware, so a guard-rejected request is still timed, counted,
 logged, and carries the security/CORS headers. Two caps live in the text

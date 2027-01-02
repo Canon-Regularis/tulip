@@ -60,6 +60,8 @@ show that the publisher can be trusted.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/` | Browser demo UI. Paste text and see the prediction. |
+| `GET` | `/docs` | Browser page that lists the endpoints and lets you try them. See [API description](#api-description). |
+| `GET` | `/openapi.json` | The API description, for tools. |
 | `GET` | `/health` | Liveness plus model identity. |
 | `POST` | `/predict/text` | Classify one text. |
 | `POST` | `/predict/text/batch` | Classify many texts in one request. |
@@ -116,6 +118,22 @@ is a `400`, not a server error.
 | `task`, `target` | The input it takes and the label level it predicts. |
 | `classes`, `n_classes` | The labels it knows, and how many. |
 | `abstain_threshold`, `abstain_enabled` | The threshold below which it gives no label, and whether it has one. |
+
+### API description
+
+`/docs` shows every endpoint with its parameters and example requests, and its "Try it
+out" button sends a real request. The page loads Swagger UI from `cdn.jsdelivr.net`, so
+the browser needs internet access. Each file it loads is pinned to one version and
+checked against a checksum. Without internet access, use the demo page at `/` or read
+`/openapi.json`. Neither loads anything from outside.
+
+With `TULIP_SERVE_API_TOKEN` set, `/docs` and `/openapi.json` need the token too. A
+browser does not send one, so `/docs` answers `401` there. Fetch the description with
+`curl` instead:
+
+```bash
+curl -H "Authorization: Bearer $TULIP_SERVE_API_TOKEN" http://127.0.0.1:8000/openapi.json
+```
 
 ## Observability
 
@@ -410,4 +428,5 @@ app = create_app("artifacts/synthetic-text/model")
 ```
 
 See [`create_app`](../reference/deploy.md#tulip.serve.create_app) for its parameters. The
-running service describes its requests and predictions at `/openapi.json`.
+running service [describes its requests and predictions](#api-description) at `/docs` and
+`/openapi.json`.
