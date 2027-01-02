@@ -45,6 +45,9 @@ plugins:
           paths: [src]
           options:
             docstring_style: google
+            docstring_options:
+              # Otherwise each line of a "Returns" text is shown as a separate value.
+              returns_multiple_items: false
             show_source: true
             show_root_heading: true
             members_order: source

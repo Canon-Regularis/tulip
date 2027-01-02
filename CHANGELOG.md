@@ -180,6 +180,8 @@ Changelog, and the project follows Semantic Versioning.
   name. A name with an entry on a reference page is now a link to it. Many return
   values no longer show a word such as `A` or `Every` from their description as their
   name. The docs build fails if the markup comes back.
+- The reference pages show what a function returns as one entry with its full type. A
+  description of several lines used to fill one table row per line.
 - The real-corpus runbook no longer puts per-sample and per-speaker results into the
   committed benchmark report. `tulip analyze --aggregates-only` now writes Markdown as
   well as JSON, and `tulip card benchmark --bias` refuses an analysis that lists single
